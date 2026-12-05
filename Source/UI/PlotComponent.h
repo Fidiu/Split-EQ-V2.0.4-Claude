@@ -96,6 +96,8 @@ public:
     }
 
     // ================================ timer tick (message thread, ~60 Hz) ================================
+    // below -62 dB the display value falls 4x faster (the analyzer floor sits near -78 and would otherwise rest as a flat line), so a cut / empty region leaves through the bottom edge instead of resting on a flat floor line
+    static float softFloor(float v) noexcept { return v < -62.0f ? -62.0f + (v + 62.0f) * 4.0f : v; }
     void tick() {
         readBands();
         analyzer.read(snapData);
@@ -136,12 +138,12 @@ public:
         const auto aud = ps.g.audition.getInt();
         const bool dimN = aud == 1, dimT = aud == 2;
         const auto& pr = prefs();
-        if (!gl && pr.anPre && hasSignal) {
+        if (!gl && pr.anPre && specAlive) {
             if (pr.showN) fillSpectrum(g, dN, pl.sky, dimN ? 0.02f : 0.06f, dimN ? 0.12f : 0.38f);
             if (pr.showT) fillSpectrum(g, dT, pl.amber, dimT ? 0.02f : 0.06f, dimT ? 0.12f : 0.38f);
         }
         if (ps.g.maskingOn.getBool() && pr.anSC) drawMasking(g);
-        if (!gl && pr.anPost && hasSignal) fillSpectrum(g, dO, pl.coral.interpolatedWith(juce::Colours::white, 0.35f), grab.on ? 0.55f : 0.42f, grab.on ? 1.0f : 0.92f, grab.on ? 1.8f : 1.1f, 0.06f);
+        if (!gl && pr.anPost && specAlive) fillSpectrum(g, dO, pl.coral.interpolatedWith(juce::Colours::white, 0.35f), grab.on ? 0.55f : 0.42f, grab.on ? 1.0f : 0.92f, grab.on ? 1.8f : 1.1f, 0.06f);
         const float dimAll = grab.on ? 0.28f : 1.0f;
         g.setOpacity(dimAll);
         for (int i = 0; i < 8; ++i) if (isMulti(i) && bv[(size_t) i].on) fillBand(g, i);
@@ -321,7 +323,7 @@ private:
     static constexpr float kGainTop = 0.03f, kGainSpan = 0.68f, kSpecTop = 0.02f, kSpecSpan = 0.916f;
     float yOf(double db, double R = -1) const { if (R < 0) R = curRange; const auto p = P(); return p.getY() + (kGainTop + (float) ((R - db) / (2 * R)) * kGainSpan) * p.getHeight(); }
     float dbOf(float y) const { const auto p = P(); return (float) (curRange - ((y - p.getY()) / p.getHeight() - kGainTop) / kGainSpan * 2.0 * curRange); }
-    float yS(double db) const { const auto p = P(); return p.getY() + (kSpecTop + (float) std::clamp(-db / 120.0, 0.0, 1.0) * kSpecSpan) * p.getHeight(); }
+    float yS(double db) const { const auto p = P(); return p.getY() + (kSpecTop + (float) std::clamp(-db / 120.0, 0.0, 1.075) * kSpecSpan) * p.getHeight(); }
     void setView(double a, double b) { VF0 = a; VF1 = b; LR = std::log(VF1 / VF0); }
     int edgeZone(float x) const { const auto p = P(); const float w = p.getWidth(); return x < p.getX() + 0.06f * w ? -1 : (x > p.getRight() - 0.06f * w ? 1 : 0); }
 
@@ -335,7 +337,7 @@ private:
         const auto p = P(); colF.resize((size_t) cols); tiltA.resize((size_t) cols);
         for (int i = 0; i < cols; ++i) {
             colF[(size_t) i] = fOf(p.getX() + (float) i * kStep);
-            tiltA[(size_t) i] = (prefs().tilt - 4.5f) * (float) std::log2(colF[(size_t) i] / 1000.0) - 18.0f;
+            tiltA[(size_t) i] = (prefs().tilt - 4.5f) * (float) std::log2(colF[(size_t) i] / 1000.0) - 6.0f;   // display level: highs sit just under the EQ 0 dB line, like Pro-Q
         }
     }
     float targetRange() const {
@@ -368,7 +370,16 @@ private:
         return a[(size_t) i0] + (a[(size_t) i1] - a[(size_t) i0]) * fr;
     }
     void updateSpectra() {
-        for (int i = 0; i < cols; ++i) { const double f = colF[(size_t) i]; specT[(size_t) i] = sampleFine(snapData.fTrans, f); specN[(size_t) i] = sampleFine(snapData.fTonal, f); specP[(size_t) i] = sampleBins(snapData.comp, f); }
+        // When the sound stops the spectrum does not vanish: it decays smoothly (~22 dB/s) until it sinks below the visible floor.
+        const double nowMs = juce::Time::getMillisecondCounterHiRes(); const float dt = (float) juce::jlimit(0.0, 100.0, nowMs - lastSpecMs) * 0.001f; lastSpecMs = nowMs;
+        const float fall = 22.0f * dt; float mx = -200.0f;
+        for (int i = 0; i < cols; ++i) {
+            const size_t k = (size_t) i;
+            if (snapData.hasAudio) { const double f = colF[k]; specT[k] = sampleFine(snapData.fTrans, f); specN[k] = sampleFine(snapData.fTonal, f); specP[k] = sampleBins(snapData.comp, f); }
+            else { specT[k] -= fall; specN[k] -= fall; specP[k] -= fall; }
+            mx = std::max({ mx, specT[k], specN[k], specP[k] });
+        }
+        specAlive = snapData.hasAudio || (mx > -92.0f);
     }
     bool hfAnalog() const { return ps.g.phase.getInt() != 0; }
     double bandDbAt(const BV& b, double f, int s) const {
@@ -400,11 +411,11 @@ private:
         for (int i = 0; i < cols; ++i) {
             const size_t k = (size_t) i;
             liveT[k] += curT[k]; liveN[k] += curN[k];
-            const float t = specT[k] + tiltA[k], n = specN[k] + tiltA[k];
-            dT[k] = t; dN[k] = n;
+            const float t = specT[k] + tiltA[k], n = specN[k] + tiltA[k];     // raw (un-expanded) levels: the Post sum must be formed before the floor expansion
+            dT[k] = softFloor(t); dN[k] = softFloor(n);
             const double pT = sT ? std::pow(10.0, (t + curT[k]) / 10.0) : 0.0, pN = sN ? std::pow(10.0, (n + curN[k]) / 10.0) : 0.0;
-            dO[k] = (float) (10.0 * std::log10(pT + pN + 1e-12));
-            dP[k] = specP[k] + tiltA[k];
+            dO[k] = softFloor((float) (10.0 * std::log10(pT + pN + 1e-12)));
+            dP[k] = softFloor(specP[k] + tiltA[k]);
         }
     }
 
@@ -425,14 +436,15 @@ private:
             for (int i = 0; i < cols; ++i) L.pts.push_back({ (float) getX() + p.getX() + (float) i * kStep, (float) getY() + yS(arr[(size_t) i]) });
             scene.layers.push_back(std::move(L));
         };
-        if (pr.anPre && hasSignal) {
+        if (pr.anPre && specAlive) {
             if (pr.showN) add(dN, pl.sky, dimN ? 0.02f : 0.06f, dimN ? 0.12f : 0.38f, 1.2f);
             if (pr.showT) add(dT, pl.amber, dimT ? 0.02f : 0.06f, dimT ? 0.12f : 0.38f, 1.2f);
         }
-        if (pr.anPost && hasSignal) add(dO, pl.coral.interpolatedWith(juce::Colours::white, 0.35f), grab.on ? 0.55f : 0.42f, grab.on ? 1.0f : 0.92f, grab.on ? 1.8f : 1.1f, 0.06f);
+        if (pr.anPost && specAlive) add(dO, pl.coral.interpolatedWith(juce::Colours::white, 0.35f), grab.on ? 0.55f : 0.42f, grab.on ? 1.0f : 0.92f, grab.on ? 1.8f : 1.1f, 0.06f);
     }
 public:
     int lastTheme = 0;              // set by the editor when the theme changes
+    double lastSpecMs = 0.0; bool specAlive = false;
     bool hasSignal = false;         // analyzer shows nothing while no audio is present
     void setThemeIndex(int t) { lastTheme = t; }
 private:
@@ -470,7 +482,7 @@ private:
     }
     void strokeCurve(juce::Graphics& g, const std::vector<float>& arr, juce::Colour c, float lw, float alpha, bool dashed, bool glow) {
         const auto p = P(); juce::Path path;
-        for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * kStep, y = yOf(std::clamp((double) arr[(size_t) i], -curRange * 1.5, curRange * 1.5)); i ? path.lineTo(x, y) : path.startNewSubPath(x, y); }
+        for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * kStep, y = yOf(std::clamp((double) arr[(size_t) i], -curRange * 8.0, curRange * 8.0)); i ? path.lineTo(x, y) : path.startNewSubPath(x, y); }
         if (glow) { g.setColour(c.withAlpha(0.16f * alpha)); g.strokePath(path, juce::PathStrokeType(lw + 6.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
         g.setColour(c.withAlpha(alpha));
         if (dashed) { juce::Path d; const float dl[2] = { 6.0f, 5.0f }; juce::PathStrokeType(lw).createDashedStroke(d, path, dl, 2); g.fillPath(d); }
@@ -481,7 +493,7 @@ private:
         for (int s = 0; s < 2; ++s) {
             if ((s == 0 && !prefs().showT) || (s == 1 && !prefs().showN) || (!hasGain(b.type) && s == 1)) continue;
             juce::Path pa; pa.startNewSubPath(p.getX(), z);
-            for (int k = 0; k < cols; ++k) pa.lineTo(p.getX() + (float) k * kStep, yOf(std::clamp(bandDbAt(b, colF[(size_t) k], s), -curRange * 1.5, curRange * 1.5)));
+            for (int k = 0; k < cols; ++k) pa.lineTo(p.getX() + (float) k * kStep, yOf(std::clamp(bandDbAt(b, colF[(size_t) k], s), -curRange * 8.0, curRange * 8.0)));
             pa.lineTo(p.getX() + (float) (cols - 1) * kStep, z); pa.closeSubPath();
             g.setColour(col.withAlpha(s == 0 ? 0.3f : 0.2f)); g.fillPath(pa);
         }

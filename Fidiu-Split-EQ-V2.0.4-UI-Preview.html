@@ -1014,19 +1014,26 @@ const xOf=f=>{const p=P();return p.x0+Math.log(f/VF0)/LR*(p.x1-p.x0)};
 const fOf=x=>{const p=P();return VF0*Math.exp(clamp((x-p.x0)/(p.x1-p.x0),0,1)*LR)};
 const yOf=(db,R=curRange)=>{const p=P();return p.y0+(0.03+(R-db)/(2*R)*0.68)*(p.y1-p.y0)};
 const dbOf=(y,R=curRange)=>{const p=P();return R-((y-p.y0)/(p.y1-p.y0)-0.03)/0.68*2*R};
-const yS=db=>{const p=P();return p.y0+(0.02+clamp(-db/120,0,1)*0.916)*(p.y1-p.y0)};
+const yS=db=>{const p=P();return p.y0+(0.02+clamp(-db/120,0,1.075)*0.916)*(p.y1-p.y0)};
 const RANGES=[3,6,12,30];
 let cols=0,colF=[],tiltA,specT,specN,specP,dT,dN,dO,dP,curT,curN,liveT,liveN;
 function calcColF(){const p=P();colF=Array.from({length:cols},(_,i)=>fOf(p.x0+i*2));tiltA=Float32Array.from(colF,f=>S.tilt*Math.log2(f/1000))}
 function allocCols(){const p=P();cols=Math.max(2,Math.floor((p.x1-p.x0)/2)+1);
   [specT,specN,specP,dT,dN,dO,dP]=[0,0,0,0,0,0,0].map(()=>new Float32Array(cols).fill(-100));[curT,curN,liveT,liveN]=[0,0,0,0].map(()=>new Float32Array(cols));calcColF()}
+let specLive=true,specLast=performance.now();
 function updateSpectra(){
+  const nowT=performance.now(),dtS=Math.min(.1,(nowT-specLast)/1000);specLast=nowT;
+  if(!S.demo){ /* sound stopped: the spectrum decays smoothly (~22 dB/s) instead of vanishing */
+    let mx=-200;for(let i=0;i<cols;i++){specT[i]-=22*dtS;specN[i]-=22*dtS;specP[i]-=22*dtS;mx=Math.max(mx,specT[i],specN[i],specP[i])}
+    specLive=mx>-92;return}
+  specLive=true;
   const rel=[.04,.1,.25][S.analyzer],t=F.sim.t,atk=.7;
   for(let i=0;i<cols;i++){const f=colF[i];
     const a=F.dB(F.transLin(f,t)),b=F.dB(F.tonalLin(f,t));specT[i]+=(a-specT[i])*(a>specT[i]?atk:rel);specN[i]+=(b-specN[i])*(b>specN[i]?atk:rel);
     if(S.mask.on){const c=F.dB(F.peerLin(f,t,S.mask.peer));specP[i]+=(c-specP[i])*(c>specP[i]?atk:rel)}}
 }
 const pw10=v=>Math.pow(10,v/10);
+const softFloor=v=>v<-62?-62+(v+62)*4:v;
 function computeCurves(){
   curT.fill(0);curN.fill(0);liveT.fill(0);liveN.fill(0);
   S.bands.forEach((b,bi)=>{if(!b.on)return;
@@ -1035,9 +1042,9 @@ function computeCurves(){
       for(let i=0;i<cols;i++){const m=F.bandDb(b,colF[i],s);arr[i]+=m;
         if(dyn){const m2=hasGain(b.type)?F.magDb(b.type,b.freq,b.q,g+gr,b.slope,colF[i]):F.magDb(0,b.freq,b.q,gr,b.slope,colF[i]);lv[i]+=m2-(hasGain(b.type)?m:0)}}}});
   for(let i=0;i<cols;i++){liveT[i]+=curT[i];liveN[i]+=curN[i];
-    const t=specT[i]+tiltA[i],n=specN[i]+tiltA[i];dT[i]=t;dN[i]=n;
-    dO[i]=10*Math.log10(pw10(t+(S.showT?curT[i]:0))*(S.showT?1:0)+pw10(n+(S.showN?curN[i]:0))*(S.showN?1:0)+1e-12);
-    dP[i]=specP[i]+tiltA[i]}
+    const t=specT[i]+tiltA[i],n=specN[i]+tiltA[i];dT[i]=softFloor(t);dN[i]=softFloor(n);
+    dO[i]=softFloor(10*Math.log10(pw10(t+(S.showT?curT[i]:0))*(S.showT?1:0)+pw10(n+(S.showN?curN[i]:0))*(S.showN?1:0)+1e-12));
+    dP[i]=softFloor(specP[i]+tiltA[i])}
 }
 function targetRange(){if(S.range!=='auto')return +S.range;let m=0;
   for(let i=0;i<cols;i++)m=Math.max(m,Math.abs(curT[i]),Math.abs(curN[i]));S.bands.forEach(b=>{if(b.on&&hasGain(b.type))m=Math.max(m,Math.abs(b.tGain),Math.abs(b.nGain))});
@@ -1071,7 +1078,7 @@ function drawMasking(){
   ctx.globalAlpha=1;ctx.setLineDash([5,4]);ctx.beginPath();for(let i=0;i<cols;i++){const x=p.x0+i*2,y=yS(dP[i]);i?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.strokeStyle=C.coral;ctx.lineWidth=1.4;ctx.stroke();ctx.setLineDash([]);
 }
 function strokeCurve(arr,color,lw,fillA,dash,glow){
-  const p=P(),z=yOf(0);const path=()=>{ctx.beginPath();for(let i=0;i<cols;i++){const x=p.x0+i*2,y=yOf(clamp(arr[i],-curRange*1.5,curRange*1.5));i?ctx.lineTo(x,y):ctx.moveTo(x,y)}};
+  const p=P(),z=yOf(0);const path=()=>{ctx.beginPath();for(let i=0;i<cols;i++){const x=p.x0+i*2,y=yOf(clamp(arr[i],-curRange*8,curRange*8));i?ctx.lineTo(x,y):ctx.moveTo(x,y)}};
   path();
   if(fillA){ctx.save();ctx.lineTo(p.x0+(cols-1)*2,z);ctx.lineTo(p.x0,z);ctx.closePath();ctx.globalAlpha=fillA;ctx.fillStyle=color;ctx.fill();ctx.restore();path()}
   ctx.setLineDash(dash||[]);ctx.strokeStyle=color;ctx.lineWidth=lw;ctx.lineJoin='round';if(glow){ctx.shadowColor=color;ctx.shadowBlur=glow}ctx.stroke();ctx.shadowBlur=0;ctx.setLineDash([]);
@@ -1079,7 +1086,7 @@ function strokeCurve(arr,color,lw,fillA,dash,glow){
 function fillBand(i){
   const b=S.bands[i],p=P(),z=yOf(0),col=bandColor(i);
   [0,1].forEach(s=>{if(s===0&&!S.showT||s===1&&!S.showN||!hasGain(b.type)&&s===1)return;
-    ctx.beginPath();for(let k=0;k<cols;k++){const x=p.x0+k*2,y=yOf(clamp(F.bandDb(b,colF[k],s),-curRange*1.5,curRange*1.5));k?ctx.lineTo(x,y):ctx.moveTo(x,y)}
+    ctx.beginPath();for(let k=0;k<cols;k++){const x=p.x0+k*2,y=yOf(clamp(F.bandDb(b,colF[k],s),-curRange*8,curRange*8));k?ctx.lineTo(x,y):ctx.moveTo(x,y)}
     ctx.lineTo(p.x0+(cols-1)*2,z);ctx.lineTo(p.x0,z);ctx.closePath();ctx.globalAlpha=s===0?.3:.2;ctx.fillStyle=col;ctx.fill();ctx.globalAlpha=1});
 }
 const handles=()=>{const out=[];S.bands.forEach((b,i)=>{if(!b.on||b.freq<VF0*.98||b.freq>VF1*1.02)return;const x=xOf(b.freq);
@@ -1204,9 +1211,9 @@ function draw2d(){
   const p=P();ctx.clearRect(0,0,CW,CH);drawGrid();
   const dimN=S.g.aud===1,dimT=S.g.aud===2;
   ctx.save();ctx.beginPath();ctx.rect(p.x0,p.y0,p.x1-p.x0,p.y1-p.y0);ctx.clip();
-  if(S.anPre){if(S.showN)fillSpectrum(dN,C.sky,dimN?.02:.06,dimN?.12:.38);if(S.showT)fillSpectrum(dT,C.amber,dimT?.02:.06,dimT?.12:.38)}
+  if(S.anPre&&specLive){if(S.showN)fillSpectrum(dN,C.sky,dimN?.02:.06,dimN?.12:.38);if(S.showT)fillSpectrum(dT,C.amber,dimT?.02:.06,dimT?.12:.38)}
   if(S.mask.on&&S.anSC)drawMasking();
-  if(S.anPost)fillSpectrum(dO,'#ff8a93',grab.on?.55:.42,grab.on?1:.92,grab.on?1.8:1.1);
+  if(S.anPost&&specLive)fillSpectrum(dO,'#ff8a93',grab.on?.55:.42,grab.on?1:.92,grab.on?1.8:1.1);
   const dimAll=grab.on?.28:1;ctx.globalAlpha=dimAll;
   multi.forEach(i=>{if(S.bands[i].on)fillBand(i)});
   const bp=S.tracking?.25:1;ctx.globalAlpha=bp*dimAll;
@@ -1705,7 +1712,7 @@ function frame(now){
   updateBubble(now);
   /* Spectrum Grab trigger: mouse resting over the analyzer */
   if(S.grabOn&&!grab.on&&!drag&&!bg&&!sketch.on&&hover.inside&&!hover.h&&hover.y<P().y1&&(S.anPost||S.anPre)&&now-hover.t>1500&&now-lastGrabExit>700&&!$('#instov').classList.contains('show')&&!document.querySelector('.bpop.show')){enterGrab(false)}
-  const active=S.demo||now<dirtyUntil||drag||grab.on||sketch.drawing||$('#instov').classList.contains('show');
+  const active=S.demo||specLive||now<dirtyUntil||drag||grab.on||sketch.drawing||$('#instov').classList.contains('show');
   if(active){F.stepRuntime(dt,S.demo);if(!S.freeze&&!grab.on)updateSpectra();computeCurves();
     const tr=targetRange();curRange+=(tr-curRange)*(S.range==='auto'?.12:.5);if(Math.abs(tr-curRange)<.01)curRange=tr;
     draw();drawMeters();placePanel();drawInstances();domAcc+=dt;
