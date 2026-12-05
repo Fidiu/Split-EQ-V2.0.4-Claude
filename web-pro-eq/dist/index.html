@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fidiu Split EQ · Analyzer lab</title>
+<style>
+:root{--page:#09080c;--bg:#1a1822;--panel:#24212d;--panel2:#2d2a38;--raise:#3a3747;--line:#33303f;--line2:#474355;--text:#ecebf2;--text2:#aeabbd;--text3:#777487;--amber:#ffd23f;--sky:#58c9ff;--green:#3ddc97;--coral:#ff5a6e;--violet:#b266ff;color-scheme:dark;
+ --font-ui:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;--font-num:"JetBrains Mono",ui-monospace,"Cascadia Mono",Consolas,monospace}
+*{box-sizing:border-box}html,body,#root{height:100%;margin:0}body{background:var(--page);color:var(--text);font:13px var(--font-ui)}
+.app{display:flex;flex-direction:column;height:100%;padding:10px 14px;gap:8px}
+header{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;margin-right:10px}.bt{display:flex;flex-direction:column;line-height:1.1}.bt b{font-size:15px}.bt small{color:var(--text3);font-size:10px;letter-spacing:.04em;margin-top:2px}
+button,select,input[type=number],.file{background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:7px;height:28px;padding:0 10px;font:inherit}
+button{cursor:pointer}button:hover,select:hover{background:var(--raise)}
+button.primary{background:var(--amber);color:#17141f;border-color:var(--amber);font-weight:700}
+button.tg{color:var(--text3);height:26px}button.tg.on{color:var(--text);border-color:var(--sky);background:rgba(88,201,255,.14)}
+.file{display:inline-flex;align-items:center;cursor:pointer}.file input{display:none}
+.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 10px}
+.grp{display:inline-flex;align-items:center;gap:6px;color:var(--text3);font-size:11.5px}.grp select{height:26px}.grp b{color:var(--text);font:600 12px var(--font-num);min-width:22px}.grp small{color:var(--text3)}
+.sep{width:1px;height:20px;background:var(--line2)}
+.plot{position:relative;flex:1;min-height:260px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:radial-gradient(130% 100% at 50% 105%,#2b2535 0%,#1c1a25 52%,#15131b 100%)}
+.plot canvas{position:absolute;inset:0;width:100%;height:100%;display:block}#ov{cursor:crosshair;touch-action:none}
+#bandpanel{min-height:44px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:7px 10px;display:flex;align-items:center}
+.bp,.sd{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.dot{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#17141f;font-weight:800;font-size:12px}
+.nf{display:inline-flex;align-items:center;gap:5px;color:var(--text3);font-size:11.5px}.nf input[type=number]{width:74px;font-family:var(--font-num)}.nf em{font-style:normal;color:var(--text3);font-size:11px}
+.hint{color:var(--text3)}.del{margin-left:auto;color:var(--coral)}
+.match{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 10px}
+.msg{color:var(--green);font-size:12px}.small{color:var(--text3);font-size:11px;flex-basis:100%}
+footer{color:var(--text3);font:11px var(--font-num)}
+</style></head>
+<body><div id="root"></div><script type="module" src="./main.js"></script></body></html>

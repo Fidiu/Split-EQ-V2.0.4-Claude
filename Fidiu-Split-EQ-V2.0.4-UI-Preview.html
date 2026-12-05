@@ -522,7 +522,7 @@ table.ov .grc b{position:absolute;inset:0 auto 0 0;background:var(--coral);width
       </div>
       <div class="hintline" id="hint"></div>
       <label class="sel rangebtn"><select id="selRange" aria-label="Display range">
-        <option value="auto">Auto</option><option value="3">3 dB</option><option value="6">6 dB</option><option value="12">12 dB</option><option value="30">30 dB</option></select></label>
+        <option value="auto">Auto</option><option value="3">3 dB</option><option value="6">6 dB</option><option value="12" selected>12 dB</option><option value="30">30 dB</option></select></label>
       <div class="corner">
         <button class="cbtn" id="btnSketch" title="EQ Sketch"><svg viewBox="0 0 16 16"><path d="M2 14c3-1 4-6 7-9M9.5 4.5l2-2 2 2-2 2zM3 13l1.5-.5"/></svg></button>
         <button class="cbtn" id="chPiano" title="Piano display"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M5 3v10M8 3v10M11 3v10M5 3v5M8 3v5M11 3v5" stroke-width="1.2"/></svg></button>
@@ -820,7 +820,7 @@ Object.assign(F.I18N.ro,{copy:'Copiază',help:'Ajutor',instList:'Listă de insta
   hintDefault:'Dublu-click: bandă nouă · Trage curba: bandă nouă · Nemișcat pe spectru: Grab · Rotiță: Q · Click-dreapta: meniu',
   hintGrab:'Spectrum Grab: trage un vârf etichetat ca să creezi o bandă · click pe fundal pentru ieșire',
   hintSketch:'EQ Sketch: desenează curba dorită de la stânga la dreapta',hintCurve:'Click și trage curba ca să adaugi o bandă · dublu-click: bandă la cursor · stânga/dreapta extrem: filtru de tăiere'});
-S.theme='prostudio';S.anPre=true;S.anPost=true;S.anSC=false;S.tilt=4.5;S.freeze=false;S.grabOn=true;
+S.theme='prostudio';S.anPre=true;S.anPost=true;S.anSC=false;S.tilt=4.5;S.range='12';S.freeze=false;S.grabOn=true;
 const UI={k:{}};
 let dynOpen=false;
 const multi=new Set();
@@ -1033,7 +1033,7 @@ function updateSpectra(){
     if(S.mask.on){const c=F.dB(F.peerLin(f,t,S.mask.peer));specP[i]+=(c-specP[i])*(c>specP[i]?atk:rel)}}
 }
 const pw10=v=>Math.pow(10,v/10);
-const softFloor=v=>v<-62?-62+(v+62)*4:v;
+const softFloor=v=>v<-72?-72+(v+72)*3:v;
 function computeCurves(){
   curT.fill(0);curN.fill(0);liveT.fill(0);liveN.fill(0);
   S.bands.forEach((b,bi)=>{if(!b.on)return;

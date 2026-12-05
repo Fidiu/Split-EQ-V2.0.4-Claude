@@ -96,8 +96,8 @@ public:
     }
 
     // ================================ timer tick (message thread, ~60 Hz) ================================
-    // below -62 dB the display value falls 4x faster (the analyzer floor sits near -78 and would otherwise rest as a flat line), so a cut / empty region leaves through the bottom edge instead of resting on a flat floor line
-    static float softFloor(float v) noexcept { return v < -62.0f ? -62.0f + (v + 62.0f) * 4.0f : v; }
+    // below -72 dB the display value falls 3x faster (the analyzer floor sits near -78 and would otherwise rest as a flat line), so a cut / empty region leaves through the bottom edge instead of resting on a flat floor line
+    static float softFloor(float v) noexcept { return v < -72.0f ? -72.0f + (v + 72.0f) * 3.0f : v; }
     void tick() {
         readBands();
         analyzer.read(snapData);

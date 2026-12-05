@@ -14,7 +14,7 @@ struct UiPrefs {
     bool piano = false;
     bool freeze = false;
     float tilt = 4.5f;          // analyzer tilt dB/oct
-    int rangeMode = 0;          // 0 auto, 1 3dB, 2 6dB, 3 12dB, 4 30dB
+    int rangeMode = 3;          // default 12 dB like Pro-Q; 0 auto, 1 3dB, 2 6dB, 3 12dB, 4 30dB
 
     static juce::File file() {
         auto dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)

@@ -1,0 +1,13 @@
+{
+  "name": "split-eq-pro-web",
+  "version": "2.0.4",
+  "private": true,
+  "type": "module",
+  "description": "Split EQ - parametric EQ with real-time FFT analyzer, WebGL2 renderer, AudioWorklet DSP and Spectral Dynamics (Pro-Q 4 inspired)",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-static.mjs",
+    "test": "npm run build && node tests/dsp.test.mjs",
+    "start": "npm run build && node serve.mjs"
+  },
+  "devDependencies": { "typescript": "^5.4.0" }
+}
