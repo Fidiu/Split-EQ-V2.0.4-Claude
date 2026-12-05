@@ -9,6 +9,7 @@
 #include "UI/SpectrumGL.h"
 #include "UI/PlotComponent.h"
 #include "UI/BandPanel.h"
+#include "UI/NodeBubble.h"
 #include "UI/Popovers1.h"
 #include "UI/Popovers2.h"
 
@@ -37,7 +38,7 @@ private:
         void paint(juce::Graphics& g) override { ed.paintRoot(g); }
     };
     struct Meters : juce::Component {
-        FidiuSplitEQAudioProcessor& p; float v[4] = {}, hold[4] = {}; double t[4] = {};
+        FidiuSplitEQAudioProcessor& p; float v[4] = {}, hold[4] = {}; double t[4] = {}; float mapY = 34.0f, mapH = 800.0f;
         explicit Meters(FidiuSplitEQAudioProcessor& pr) : p(pr) { setOpaque(false); }
         void tick();
         void paint(juce::Graphics& g) override;
@@ -55,6 +56,8 @@ private:
     std::unique_ptr<Root> root;
     std::unique_ptr<fidiu::ui::PlotComponent> plot;
     std::unique_ptr<fidiu::ui::BandPanel> panel;
+    std::unique_ptr<fidiu::ui::NodeBubble> bubble; double bubbleSeen = 0; int bubbleCreatedSeen = -1; int bubbleSide = 0;
+    void updateBubble();
     std::unique_ptr<Meters> meters;
     std::unique_ptr<juce::DropShadower> popShadow;
     std::unique_ptr<juce::Component> pop; juce::Component* popAnchor = nullptr; int popKind = -1;

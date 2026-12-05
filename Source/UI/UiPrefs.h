@@ -13,7 +13,7 @@ struct UiPrefs {
     bool showT = true, showN = true;
     bool piano = false;
     bool freeze = false;
-    float tilt = 3.0f;          // analyzer tilt dB/oct
+    float tilt = 4.5f;          // analyzer tilt dB/oct
     int rangeMode = 0;          // 0 auto, 1 3dB, 2 6dB, 3 12dB, 4 30dB
 
     static juce::File file() {

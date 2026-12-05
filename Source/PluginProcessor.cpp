@@ -86,10 +86,12 @@ FidiuSplitEQAudioProcessor::FidiuSplitEQAudioProcessor()
     for (auto& g : bandGainReductionDb) g.store(0.0f);
     for (auto& g : bandTransGrDb) g.store(0.0f);
     for (auto& g : bandTonalGrDb) g.store(0.0f);
+    initCachedParams();
+    apvts.addParameterListener("phaseMode", this);
+    initTrackedPresetParams();
+    applyFactoryPreset(0);   // V2.0.4: start flat, no bands (Fidiu Default)
     slotStateA = apvts.copyState();
     slotStateB = apvts.copyState();
-    initCachedParams();
-    initTrackedPresetParams();
     capturePresetBaseline();
     slotBaselineHashA = presetBaselineHash;
     slotBaselineHashB = presetBaselineHash;
@@ -125,6 +127,8 @@ FidiuSplitEQAudioProcessor::FidiuSplitEQAudioProcessor()
 }
 
 FidiuSplitEQAudioProcessor::~FidiuSplitEQAudioProcessor() {
+    apvts.removeParameterListener("phaseMode", this);
+    cancelPendingUpdate();
     if (aliveToken) {
         aliveToken->store(false, std::memory_order_release);
     }
@@ -223,6 +227,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout FidiuSplitEQAudioProcessor::
     params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ "transientDecay", 1 }, "Transient Decay", 5.0f, 250.0f, 45.0f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ "sensitivity", 1 }, "Sensitivity", -12.0f, 12.0f, 0.0f));
     params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ "hfAnalogMatched", 1 }, "Cramping-Free HF", true));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ "phaseMode", 1 }, "Processing Mode",
+        juce::StringArray{ "Zero Latency", "Natural Phase", "Linear Phase" }, 0));
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{ "analyzerSpeed", 1 }, "Analyzer Speed",
         juce::StringArray{ "Slow", "Medium", "Fast" }, 1));
@@ -491,6 +498,7 @@ void FidiuSplitEQAudioProcessor::initCachedParams() {
     cachedGlobal.transientDecay     = apvts.getRawParameterValue("transientDecay");
     cachedGlobal.sensitivity        = apvts.getRawParameterValue("sensitivity");
     cachedGlobal.hfAnalogMatched    = apvts.getRawParameterValue("hfAnalogMatched");
+    cachedGlobal.phaseMode          = apvts.getRawParameterValue("phaseMode");
     cachedGlobal.globalDynPost      = apvts.getRawParameterValue("globalDynPost");
     cachedGlobal.gTransOn           = apvts.getRawParameterValue("gTransOn");
     cachedGlobal.gTransExp          = apvts.getRawParameterValue("gTransExp");
@@ -756,8 +764,6 @@ void FidiuSplitEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPer
     if (sharedAudioBuffer) {
         sharedAudioBuffer->sampleRate.store(currentSampleRate, std::memory_order_relaxed);
     }
-    setLatencySamples(0);
-
     const int preallocSamples = std::max(8192, samplesPerBlock * 2);
     const int preallocChans = std::max(4, std::max(getTotalNumInputChannels(), getTotalNumOutputChannels()));
     scratchDoubleBuffer.setSize(preallocChans, preallocSamples, false, true, true);
@@ -765,6 +771,12 @@ void FidiuSplitEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPer
     smartAnalyze.prepare(currentSampleRate);
     globalDynamics.prepare(currentSampleRate);
     for (auto& b : bands) b.prepare(currentSampleRate);
+    lpEngine.prepare(currentSampleRate, &bands);
+    lpDryDelay.prepare(6, kLinearPhaseLatency); lpSoloDelay.prepare(4, kLinearPhaseLatency);
+    phaseActive = juce::jlimit(0, 2, static_cast<int>(loadParam(cachedGlobal.phaseMode, 0.0f)));
+    phaseFade = 1.0;
+    for (auto& b : bands) b.setLinearPhase(phaseActive == 2);
+    setLatencySamples(phaseActive == 2 ? kLinearPhaseLatency : 0);
     smoothBypassGain = 1.0;
     smoothBypassMix = fidiu::GlobalTrackingBypassBus::state().load(std::memory_order_relaxed) ? 1.0 : 0.0;
     smoothTransMasterLin = std::pow(10.0, static_cast<double>(loadParam(cachedGlobal.transMasterGain, 0.0f)) / 20.0);
@@ -777,6 +789,11 @@ void FidiuSplitEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPer
     smoothSoloMix = 0.0;
     smoothBandSoloTransGain.fill(0.0);
     smoothBandSoloTonalGain.fill(0.0);
+}
+
+void FidiuSplitEQAudioProcessor::handleAsyncUpdate() {
+    const int m = juce::jlimit(0, 2, static_cast<int>(loadParam(cachedGlobal.phaseMode, 0.0f)));
+    setLatencySamples(m == 2 ? kLinearPhaseLatency : 0);
 }
 
 bool FidiuSplitEQAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
@@ -846,7 +863,9 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
     auto* ringBuf = sharedAudioBuffer.get();
 
     // Pure 0.0 ms zero-latency bypass fast-path once crossfade has fully settled into bypass
-    if (trackingBypassed && smoothBypassMix >= 0.9999) {
+    const int phaseTarget = juce::jlimit(0, 2, static_cast<int>(loadParam(cachedGlobal.phaseMode, 0.0f)));
+    const double phaseStep = 1.0 / std::max(16.0, 0.010 * srSafe);   // 10 ms mode-switch fade
+    if (trackingBypassed && smoothBypassMix >= 0.9999 && phaseActive == phaseTarget && phaseActive != 2) {
         smoothBypassMix = 1.0;
 
         const auto* rL = buffer.getReadPointer(inIdxL);
@@ -897,7 +916,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         loadParam(cachedGlobal.sensitivity, 0.0f)
     );
 
-    const bool analogHF = loadParam(cachedGlobal.hfAnalogMatched, 1.0f) > 0.5f;
+    const bool analogHF = phaseActive != 0;   // Natural Phase / Linear Phase use analog-matched (cramping-free) responses
     const bool globalPost = loadParam(cachedGlobal.globalDynPost, 1.0f) > 0.5f;
     const int audition = juce::jlimit(0, 2, static_cast<int>(loadParam(cachedGlobal.auditionMode, 0.0f)));
     const double transMasterDb = static_cast<double>(loadParam(cachedGlobal.transMasterGain, 0.0f));
@@ -1055,6 +1074,19 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         const double dryTL = tL, dryTR = tR, dryNL = nL, dryNR = nR;
         smartAnalyze.processSample(dryTL, dryTR, dryNL, dryNR);
 
+        // Processing-mode switch: 10 ms fade out -> swap engine state -> fade in
+        if (phaseTarget != phaseActive) {
+            phaseFade -= phaseStep;
+            if (phaseFade <= 0.0) {
+                phaseFade = 0.0; phaseActive = phaseTarget; lpEngine.reset(); lpDryDelay.reset(); lpSoloDelay.reset();
+                for (auto& b : bands) b.setLinearPhase(phaseActive == 2);
+            }
+        } else if (phaseFade < 1.0) phaseFade = std::min(1.0, phaseFade + phaseStep);
+        const bool lpOn = (phaseActive == 2);
+        // time-aligned references (Delta / Tracking Bypass) in Linear Phase mode
+        double refTL = dryTL, refTR = dryTR, refNL = dryNL, refNR = dryNR, bypL = inL, bypR = inR;
+        if (lpOn) { double d[6] = { dryTL, dryTR, dryNL, dryNR, inL, inR }; lpDryDelay.process(d); refTL = d[0]; refTR = d[1]; refNL = d[2]; refNR = d[3]; bypL = d[4]; bypR = d[5]; }
+
         if (!globalPost) globalDynamics.processStereo(tL, tR, nL, nR, gTrans, gTonal);
 
         const double preTL = tL, preTR = tR, preNL = nL, preNR = nR;
@@ -1062,9 +1094,12 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         const double eL = (hasSC && std::isfinite(scL[n])) ? scL[n] : 0.0;
         const double eR = (hasSC && std::isfinite(scR[n])) ? scR[n] : 0.0;
         for (auto& b : bands) b.processStereo(tL, tR, nL, nR, eL, eR);
+        double sTapTL = tL, sTapTR = tR, sTapNL = nL, sTapNR = nR;   // un-delayed post-band tap for Band Solo
+        if (lpOn) lpEngine.process(tL, tR, nL, nR);
 
         if (globalPost) globalDynamics.processStereo(tL, tR, nL, nR, gTrans, gTonal);
 
+        if (!lpOn) { sTapTL = tL; sTapTR = tR; sTapNL = nL; sTapNR = nR; }
         // True frequency-isolated Band Solo audition with independent Transient & Tonal stream routing
         smoothSoloMix += (targetSoloMix - smoothSoloMix) * ctrlRamp;
         if (anySolo || smoothSoloMix > 1.0e-5) {
@@ -1081,8 +1116,8 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
                     const bool usePre = bands[bi].soloUsesPreEqTap();
                     double sTL = 0.0, sTR = 0.0, sNL = 0.0, sNR = 0.0;
                     bands[bi].extractSoloSignal(
-                        usePre ? preTL : tL, usePre ? preTR : tR,
-                        usePre ? preNL : nL, usePre ? preNR : nR,
+                        usePre ? preTL : sTapTL, usePre ? preTR : sTapTR,
+                        usePre ? preNL : sTapNL, usePre ? preNR : sTapNR,
                         sTL, sTR, sNL, sNR);
                     sumSoloTL += sTL * bgT;
                     sumSoloTR += sTR * bgT;
@@ -1090,6 +1125,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
                     sumSoloNR += sNR * bgN;
                 }
             }
+            if (lpOn) { double d[4] = { sumSoloTL, sumSoloTR, sumSoloNL, sumSoloNR }; lpSoloDelay.process(d); sumSoloTL = d[0]; sumSoloTR = d[1]; sumSoloNL = d[2]; sumSoloNR = d[3]; }
             const double dryMix = 1.0 - smoothSoloMix;
             tL = tL * dryMix + sumSoloTL * smoothSoloMix;
             tR = tR * dryMix + sumSoloTR * smoothSoloMix;
@@ -1099,6 +1135,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
             smoothSoloMix = 0.0;
             smoothBandSoloTransGain.fill(0.0);
             smoothBandSoloTonalGain.fill(0.0);
+            if (lpOn) { double d[4] = { 0.0, 0.0, 0.0, 0.0 }; lpSoloDelay.process(d); }
         }
 
         // Click-free per-sample output, split master, audition & bypass crossfade smoothing
@@ -1135,8 +1172,8 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         // In Transient-only or Tonal-only audition: isolates the exact delta on that stream alone.
         const double rawProcL = tL * smoothAudTrans + nL * smoothAudTonal;
         const double rawProcR = tR * smoothAudTrans + nR * smoothAudTonal;
-        const double dryRefL  = dryTL * smoothAudTrans + dryNL * smoothAudTonal;
-        const double dryRefR  = dryTR * smoothAudTrans + dryNR * smoothAudTonal;
+        const double dryRefL  = refTL * smoothAudTrans + refNL * smoothAudTonal;
+        const double dryRefR  = refTR * smoothAudTrans + refNR * smoothAudTonal;
 
         // Gain-compensated phase-aligned Delta subtraction: apply smoothOutLin AFTER subtraction
         // so Output trim scales Delta monitoring volume without breaking -inf dBFS null cancellation.
@@ -1146,16 +1183,16 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         double outL = wetOrDeltaL;
         double outR = wetOrDeltaR;
         if (smoothBypassMix > 1.0e-6) {
-            const double bpL = inL * smoothBypassGain;
-            const double bpR = inR * smoothBypassGain;
+            const double bpL = bypL * smoothBypassGain;
+            const double bpR = bypR * smoothBypassGain;
             outL = wetOrDeltaL + (bpL - wetOrDeltaL) * smoothBypassMix;
             outR = wetOrDeltaR + (bpR - wetOrDeltaR) * smoothBypassMix;
         } else {
             smoothBypassMix = 0.0;
         }
 
-        outL = protectSample(outL);
-        outR = protectSample(outR);
+        outL = protectSample(outL) * phaseFade;
+        outR = protectSample(outR) * phaseFade;
 
         chL[n] = outL;
         chR[n] = outR;

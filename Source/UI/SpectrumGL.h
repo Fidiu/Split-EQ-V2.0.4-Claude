@@ -10,6 +10,7 @@ namespace fidiu::ui {
 struct GLLayer {
     juce::Colour colour;
     float fillAlpha = 0.0f, lineAlpha = 1.0f, lineWidth = 1.2f;
+    float fillBottomMul = 1.0f, gradTop = 0.0f;   // vertical fill gradient: alpha x1 at gradTop -> x fillBottomMul at baseline
     std::vector<juce::Point<float>> pts;   // root (design-space) coordinates, left -> right
     float baseline = 0.0f;                 // y of the fill baseline
 };
@@ -34,7 +35,7 @@ public:
     void newOpenGLContextCreated() override {
         using namespace juce::gl;
         const char* vs = "attribute vec2 p; uniform vec2 r; varying vec2 v; void main(){ v = p; gl_Position = vec4(p.x / r.x * 2.0 - 1.0, 1.0 - p.y / r.y * 2.0, 0.0, 1.0); }";
-        const char* fsFlat = "uniform vec4 c; void main(){ gl_FragColor = c; }";
+        const char* fsFlat = "uniform vec4 c; uniform vec3 gr; varying vec2 v; void main(){ float t = clamp((v.y - gr.x) / max(1.0, gr.y - gr.x), 0.0, 1.0); gl_FragColor = c * mix(1.0, gr.z, t); }";
         const char* fsGrad = "uniform vec2 ctr; uniform vec2 rad; uniform vec4 c0; uniform vec4 c1; uniform vec4 c2; varying vec2 v;"
                              "void main(){ float t = length((v - ctr) / rad); vec4 col = t < 0.52 ? mix(c0, c1, t / 0.52) : mix(c1, c2, min(1.0, (t - 0.52) / 0.48)); gl_FragColor = col; }";
         flat = std::make_unique<juce::OpenGLShaderProgram>(ctx);
@@ -99,7 +100,7 @@ public:
             const size_t n = L.pts.size(); if (n < 2) continue;
             v.clear(); v.reserve(n * 4);
             for (auto& p : L.pts) { v.push_back(p.x * k); v.push_back(p.y * k); v.push_back(p.x * k); v.push_back(L.baseline * k); }
-            setU4(*flat, "c", L.colour, L.fillAlpha);
+            setU4(*flat, "c", L.colour, L.fillAlpha); setU3(*flat, "gr", L.gradTop * k, L.baseline * k, L.fillBottomMul);
             draw(*flat, v.data(), (int) n * 2, GL_TRIANGLE_STRIP);
 
             v.clear(); v.reserve((n - 1) * 12);
@@ -110,7 +111,7 @@ public:
                 const float quad[12] = { x0 + nx, y0 + ny, x0 - nx, y0 - ny, x1 + nx, y1 + ny, x0 - nx, y0 - ny, x1 - nx, y1 - ny, x1 + nx, y1 + ny };
                 v.insert(v.end(), quad, quad + 12);
             }
-            setU4(*flat, "c", L.colour, L.lineAlpha);
+            setU4(*flat, "c", L.colour, L.lineAlpha); setU3(*flat, "gr", 0.0f, 1.0f, 1.0f);
             draw(*flat, v.data(), (int) (n - 1) * 6, GL_TRIANGLES);
         }
         glDisable(GL_SCISSOR_TEST);
@@ -125,6 +126,7 @@ private:
     GLuint vbo = 0, vao = 0;
 
     static void setU2(juce::OpenGLShaderProgram& p, const char* n, float a, float b) { juce::OpenGLShaderProgram::Uniform u(p, n); if (u.uniformID >= 0) u.set(a, b); }
+    static void setU3(juce::OpenGLShaderProgram& p, const char* n, float a, float b, float c) { juce::OpenGLShaderProgram::Uniform u(p, n); if (u.uniformID >= 0) u.set(a, b, c); }
     static void setU4(juce::OpenGLShaderProgram& p, const char* n, juce::Colour c, float alpha = 1.0f) {
         juce::OpenGLShaderProgram::Uniform u(p, n);
         const float a = c.getFloatAlpha() * alpha;

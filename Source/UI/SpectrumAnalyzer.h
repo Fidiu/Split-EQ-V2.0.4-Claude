@@ -12,9 +12,12 @@ public:
     static constexpr size_t kBins = fidiu::PsychoacousticMaskingEngine::kNumBins;
     static constexpr int kFft = FidiuSplitEQAudioProcessor::kFftSize;
     using Arr = std::array<float, kBins>;
+    static constexpr size_t kFine = 1024;            // display-only high-resolution bins (10 Hz..20 kHz, log)
+    using FineArr = std::array<float, kFine>;
 
     struct Snapshot {
         Arr trans{}, tonal{}, comp{}, heat{};
+        FineArr fTrans{}, fTonal{};
         bool hasAudio = false, hasPeer = false;
         uint64_t seq = 0;
     };
@@ -25,7 +28,7 @@ public:
     {
         speedP = proc.apvts.getRawParameterValue("analyzerSpeed");
         maskP = proc.apvts.getRawParameterValue("maskingOn");
-        workT.fill(-70.0f); workN.fill(-70.0f); workC.fill(-72.0f); workH.fill(0.0f);
+        workFT.fill(-70.0f); workFN.fill(-70.0f); workT.fill(-70.0f); workN.fill(-70.0f); workC.fill(-72.0f); workH.fill(0.0f);
         snap[0].trans = snap[1].trans = workT; snap[0].tonal = snap[1].tonal = workN; snap[0].comp = snap[1].comp = workC;
         buildLut();
     }
@@ -48,6 +51,8 @@ private:
     std::atomic<bool> active{ true }, throttled{ false }, frozen{ false };
     mutable juce::SpinLock lock; Snapshot snap[2]; int frontIdx = 0; uint64_t seqCounter = 0;
     Arr workT{}, workN{}, workC{}, workH{};
+    FineArr workFT{}, workFN{}, fineF{}, fineNF{}, fineTilt{};
+    std::array<float, kFft> fineA{}, fineB{};
 
     struct Lut {
         std::array<float, kBins> f{}, nf{}, tilt{};
@@ -63,6 +68,11 @@ private:
             lut.tilt[i] = 4.5f * std::log2(std::max(10.0f, lut.f[i]) / 1000.0f);
         }
         auto gauss = [](float* d, int r) { const float s = (float) r * 0.55f, k = 1.0f / (2 * s * s); for (int j = -r; j <= r; ++j) d[j + r] = std::exp(-(float) (j * j) * k); };
+        for (size_t i = 0; i < kFine; ++i) {
+            const float t = (float) i / (float) (kFine - 1), inv2 = 1.0f / (float) (kFine - 1);
+            fineF[i] = std::pow(10.0f, lo + t * (hi - lo)); fineNF[i] = std::pow(10.0f, lo + std::min(1.0f, t + inv2) * (hi - lo));
+            fineTilt[i] = 4.5f * std::log2(std::max(10.0f, fineF[i]) / 1000.0f);
+        }
         gauss(lut.g6.data(), 6); gauss(lut.g4.data(), 4); gauss(lut.g2.data(), 2);
     }
 
@@ -105,6 +115,28 @@ private:
         }
     }
 
+    // Display-only fine spectrum: log-resolved peaks (Catmull-Rom between FFT bins at low frequencies, band RMS+peak blend above)
+    void fineSpectrum(const std::array<float, kFft>& in, FineArr& out, double sr) {
+        std::vector<float> data((size_t) kFft * 2, 0.0f);
+        std::copy(in.begin(), in.end(), data.begin());
+        window.multiplyWithWindowingTable(data.data(), (size_t) kFft);
+        fft.performFrequencyOnlyForwardTransform(data.data());
+        const float fs = (float) (sr > 8000.0 ? sr : 48000.0), fo = (float) kFft / fs; const int half = kFft / 2; const float invHalf = 1.0f / (float) half;
+        auto db = [&](int b) { const int c = juce::jlimit(1, half - 1, b); return juce::jlimit(-96.0f, 12.0f, std::log(data[(size_t) c] * invHalf + 1e-6f) * 8.685889638f + 18.0f); };
+        for (size_t i = 0; i < kFine; ++i) {
+            const float exact = fineF[i] * fo, span = (fineNF[i] - fineF[i]) * fo; float v;
+            if (span <= 1.0f) { const int b = juce::jlimit(1, half - 3, (int) std::floor(exact)); v = catmull(db(b - 1), db(b), db(b + 1), db(b + 2), juce::jlimit(0.0f, 1.0f, exact - (float) b)); }
+            else {
+                const int b0 = juce::jlimit(1, half - 1, (int) std::floor(exact)), b1 = juce::jlimit(b0, half - 1, (int) std::ceil(exact + span));
+                float sq = 0, pk = 0; int n = 0; for (int b = b0; b <= b1; ++b) { const float m = data[(size_t) b] * invHalf; sq += m * m; pk = std::max(pk, m); ++n; }
+                const float m = 0.5f * std::sqrt(sq / (float) juce::jmax(1, n)) + 0.5f * pk;
+                v = juce::jlimit(-96.0f, 12.0f, std::log(m + 1e-6f) * 8.685889638f + 18.0f);
+            }
+            out[i] = juce::jlimit(-96.0f, 6.0f, v + fineTilt[i]);
+        }
+        FineArr t = out; for (size_t i = 1; i + 1 < kFine; ++i) out[i] = 0.25f * t[i - 1] + 0.5f * t[i] + 0.25f * t[i + 1];   // light 3-tap, keeps narrow peaks
+    }
+
     static void combine(const Arr& t, const Arr& n, Arr& out) {
         for (size_t i = 0; i < kBins; ++i) {
             const double pT = std::exp((double) t[i] * fidiu::PsychoacousticMaskingEngine::kLn10Over10);
@@ -144,6 +176,15 @@ private:
                     } else { workT[i] = workT[i] * (1 - pull) - 70.0f * pull; workN[i] = workN[i] * (1 - pull) - 70.0f * pull; }
                 }
             }
+            if (!fr) {
+                if (self.hasAudio) {
+                    proc.copyFftSamples(fineA, fineB); FineArr ft{}, fn{}; fineSpectrum(fineA, ft, self.sampleRate); fineSpectrum(fineB, fn, self.sampleRate);
+                    for (size_t i = 0; i < kFine; ++i) {
+                        workFT[i] += (ft[i] - workFT[i]) * (ft[i] > workFT[i] ? rise : fall);
+                        workFN[i] += (fn[i] - workFN[i]) * (fn[i] > workFN[i] ? rise : fall);
+                    }
+                } else for (size_t i = 0; i < kFine; ++i) { workFT[i] = workFT[i] * (1 - pull) - 70.0f * pull; workFN[i] = workFN[i] * (1 - pull) - 70.0f * pull; }
+            }
             bool peerOk = false;
             if (!maskOn || peerId == 0) {
                 for (size_t i = 0; i < kBins; ++i) { workC[i] = workC[i] * (1 - pull) - 72.0f * pull; workH[i] *= 0.76f; if (workH[i] < 0.002f) workH[i] = 0; }
@@ -176,7 +217,7 @@ private:
             {
                 const juce::SpinLock::ScopedLockType sl(lock);
                 const int back = 1 - frontIdx; auto& d = snap[back];
-                d.trans = workT; d.tonal = workN; d.comp = workC; d.heat = workH; d.hasAudio = self.hasAudio; d.hasPeer = peerOk; d.seq = ++seqCounter;
+                d.fTrans = workFT; d.fTonal = workFN; d.trans = workT; d.tonal = workN; d.comp = workC; d.heat = workH; d.hasAudio = self.hasAudio; d.hasPeer = peerOk; d.seq = ++seqCounter;
                 frontIdx = back;
             }
             wait(throttled.load(std::memory_order_relaxed) ? 90 : 33);

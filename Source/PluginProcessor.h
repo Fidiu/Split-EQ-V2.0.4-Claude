@@ -12,8 +12,9 @@
 #include "DSP/FactoryPresets.h"
 #include "DSP/InstanceRegistry.h"
 #include "DSP/SmartAnalyzeEngine.h"
+#include "DSP/LinearPhaseEngine.h"
 
-class FidiuSplitEQAudioProcessor : public juce::AudioProcessor {
+class FidiuSplitEQAudioProcessor : public juce::AudioProcessor, private juce::AsyncUpdater, private juce::AudioProcessorValueTreeState::Listener {
 public:
     static constexpr int kFftOrder = 12;              // 4096-point high-res FFT for crisp low-end curves
     static constexpr int kFftSize  = 1 << kFftOrder;  // 4096
@@ -169,6 +170,7 @@ private:
         std::atomic<float>* transientDecay = nullptr;
         std::atomic<float>* sensitivity = nullptr;
         std::atomic<float>* hfAnalogMatched = nullptr;
+        std::atomic<float>* phaseMode = nullptr;
         std::atomic<float>* globalDynPost = nullptr;
         std::atomic<float>* gTransOn = nullptr;
         std::atomic<float>* gTransExp = nullptr;
@@ -192,6 +194,16 @@ private:
         return ptr != nullptr ? ptr->load(std::memory_order_relaxed) : fallback;
     }
 
+    // Phase mode: 0 Zero Latency (classic IIR), 1 Natural Phase (analog-matched IIR), 2 Linear Phase (FIR, reports latency)
+    void handleAsyncUpdate() override;
+    void parameterChanged(const juce::String&, float) override { triggerAsyncUpdate(); }
+    fidiu::LinearPhaseEngine lpEngine;
+    fidiu::LatencyDelay lpDryDelay, lpSoloDelay;      // 6 ch (dry T/N + input L/R), 4 ch (solo sums)
+    int phaseActive = 0;
+    double phaseFade = 1.0;
+public:
+    static constexpr int kLinearPhaseLatency = fidiu::LinearPhaseEngine::kLatency;
+private:
     fidiu::StructuralSplitter64 splitter;
     std::array<fidiu::DynamicSplitBand64, 8> bands;
     fidiu::GlobalDynamics64 globalDynamics;

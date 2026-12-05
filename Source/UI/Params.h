@@ -39,7 +39,7 @@ struct GlobalHandles {
     PH sourceType, separation, decay, sensitivity, hf, analyzerSpeed, maskingOn, gdPost,
        gTransOn, gTransExp, gTransThresh, gTransRatio, gTransRange,
        gTonalOn, gTonalExp, gTonalThresh, gTonalRatio, gTonalRange,
-       audition, transOut, tonalOut, outGain, delta, levelMatch;
+       audition, transOut, tonalOut, outGain, delta, levelMatch, phase;
 };
 
 inline bool hasGain(int type) noexcept { return type <= 2; }
@@ -78,7 +78,7 @@ struct ParamSet {
         G.gTransOn = P("gTransOn"); G.gTransExp = P("gTransExp"); G.gTransThresh = P("gTransThresh"); G.gTransRatio = P("gTransRatio"); G.gTransRange = P("gTransRange");
         G.gTonalOn = P("gTonalOn"); G.gTonalExp = P("gTonalExp"); G.gTonalThresh = P("gTonalThresh"); G.gTonalRatio = P("gTonalRatio"); G.gTonalRange = P("gTonalRange");
         G.audition = P("auditionMode"); G.transOut = P("transMasterGain"); G.tonalOut = P("tonalMasterGain"); G.outGain = P("outputGain");
-        G.delta = P("deltaListen"); G.levelMatch = P("trackingLevelMatch");
+        G.phase = P("phaseMode"); G.delta = P("deltaListen"); G.levelMatch = P("trackingLevelMatch");
     }
 };
 

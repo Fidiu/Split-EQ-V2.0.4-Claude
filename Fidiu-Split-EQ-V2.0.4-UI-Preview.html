@@ -287,7 +287,8 @@ table.ov .grc b{position:absolute;inset:0 auto 0 0;background:var(--coral);width
 
 /* ===================== V2.0.4 · Pro-Q 4 style layout ===================== */
 #app{grid-template-rows:44px 1fr 36px}
-.topbar{height:44px;background:linear-gradient(#2a2733,#201d29);border-bottom:1px solid rgba(255,255,255,.07);gap:8px}
+.topbar{height:44px;background:transparent;border-bottom:0;gap:8px}
+.topbar .brand{background:linear-gradient(#2c2936,#201d29);border:1px solid rgba(255,255,255,.1);border-top:0;border-radius:0 0 16px 16px;padding:0 16px 0 14px;height:48px;margin-top:-4px;box-shadow:0 6px 16px rgba(0,0,0,.45)}
 .topbar .btn,.topbar .seg,.topbar .preset,.topbar .sel select{height:28px}
 .topbar .btn{background:transparent;border-color:transparent}
 .topbar .btn:hover{background:rgba(255,255,255,.07)}
@@ -458,6 +459,18 @@ table.ov .grc b{position:absolute;inset:0 auto 0 0;background:var(--coral);width
 #helpcases summary{cursor:pointer;color:var(--text);font-weight:600;font-size:12px}
 #helpcases p{margin:5px 0 3px;color:var(--text2);font-size:11.5px;line-height:1.5}
 [hidden]{display:none!important}
+.nbub{position:absolute;z-index:6;width:212px;height:92px;box-sizing:border-box;padding:6px 8px;border-radius:10px;background:rgba(22,24,31,.97);border:1px solid var(--line2);box-shadow:0 6px 18px rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .45s ease;font:600 12px var(--font-num);color:var(--text)}
+.nbub.show{opacity:1;pointer-events:auto;transition:opacity .12s ease}
+.nbub>div{display:flex;align-items:center;gap:4px;height:26px;margin-bottom:2px}
+.nbub .f{flex:1;height:24px;line-height:24px;text-align:center;border-radius:5px;background:var(--panel2,#1b1e27);cursor:ns-resize;user-select:none;white-space:nowrap}
+.nbub .f:hover{background:var(--raise,#252936)}.nbub .f.t{color:var(--amber)}.nbub .f.n{color:var(--sky)}.nbub .f.dis{color:var(--text3);cursor:default}
+.nbub .f.q{flex:0 0 74px;text-align:left;padding-left:6px}.nbub i{font:normal 9.5px var(--font-ui);color:var(--text3);flex:1}
+.nbub button{border:0;border-radius:5px;background:var(--panel2,#1b1e27);color:var(--text2);height:20px;min-width:24px;font:700 11px var(--font-ui);cursor:pointer;padding:0}
+.nbub button:hover{color:var(--text)}.nbub .pw{height:24px}.nbub .pw.on{color:var(--green)}.nbub .x{background:none;font-size:16px;height:24px}
+.nbub .sT.on{background:var(--amber);color:#111}.nbub .sN.on{background:var(--sky);color:#111}
+.nbub .nm{font:10.5px var(--font-ui);color:var(--text2);min-width:50px;text-align:center}.nbub input{width:100%;height:22px;box-sizing:border-box;background:#0b0c10;color:var(--text);border:1px solid var(--line2);border-radius:4px;text-align:center;font:inherit}
+.nbub .r1 .f{flex:1}
+.nbub.show.idle{opacity:.86}
 </style>
 
 <div class="pagehead">
@@ -563,7 +576,7 @@ table.ov .grc b{position:absolute;inset:0 auto 0 0;background:var(--coral);width
   </div>
   <div class="kvs">
     <span data-i18n="speed">Speed</span><div class="seg sm" id="anSeg" style="grid-column:2/4"><button data-v="0">Slow</button><button data-v="1" class="on">Medium</button><button data-v="2">Fast</button></div>
-    <span>Tilt</span><input class="hslider" id="tilt" type="range" min="0" max="9" step=".5" value="3" aria-label="Tilt"><span class="hval num" id="tiltV">3.0 dB/oct</span>
+    <span>Tilt</span><input class="hslider" id="tilt" type="range" min="0" max="9" step=".5" value="4.5" aria-label="Tilt"><span class="hval num" id="tiltV">4.5 dB/oct</span>
   </div>
   <div class="togrow"><button class="btn" id="anFreeze"><span data-i18n="freeze">Freeze</span></button><button class="btn on" id="anGrab">Spectrum Grab</button></div>
   <div class="infoline"><span data-i18n="grabHelp">Hold the mouse still over the spectrum, or press and hold to keep Grab on.</span></div>
@@ -803,10 +816,11 @@ Object.assign(F.I18N.ro,{copy:'Copiază',help:'Ajutor',instList:'Listă de insta
   hintDefault:'Dublu-click: bandă nouă · Trage curba: bandă nouă · Nemișcat pe spectru: Grab · Rotiță: Q · Click-dreapta: meniu',
   hintGrab:'Spectrum Grab: trage un vârf etichetat ca să creezi o bandă · click pe fundal pentru ieșire',
   hintSketch:'EQ Sketch: desenează curba dorită de la stânga la dreapta',hintCurve:'Click și trage curba ca să adaugi o bandă · dublu-click: bandă la cursor · stânga/dreapta extrem: filtru de tăiere'});
-S.theme='prostudio';S.anPre=true;S.anPost=true;S.anSC=false;S.tilt=3;S.freeze=false;S.grabOn=true;
+S.theme='prostudio';S.anPre=true;S.anPost=true;S.anSC=false;S.tilt=4.5;S.freeze=false;S.grabOn=true;
 const UI={k:{}};
 let dynOpen=false;
-const multi=new Set([S.sel]);
+const multi=new Set();
+let lastGrabExit=0;
 const selectOnly=i=>{multi.clear();multi.add(i);S.sel=i};
 const selectToggle=i=>{if(multi.has(i)&&multi.size>1){multi.delete(i);if(S.sel===i)S.sel=[...multi][0]}else{multi.add(i);S.sel=i}};
 function applyOthers(field,oldV,newV,mode){
@@ -994,9 +1008,9 @@ let VF0=10,VF1=20000,LR=Math.log(VF1/VF0);
 const setView=(a,b)=>{VF0=a;VF1=b;LR=Math.log(VF1/VF0)};
 const xOf=f=>{const p=P();return p.x0+Math.log(f/VF0)/LR*(p.x1-p.x0)};
 const fOf=x=>{const p=P();return VF0*Math.exp(clamp((x-p.x0)/(p.x1-p.x0),0,1)*LR)};
-const yOf=(db,R=curRange)=>{const p=P();return p.y0+(R-db)/(2*R)*(p.y1-p.y0)};
-const dbOf=(y,R=curRange)=>{const p=P();return R-(y-p.y0)/(p.y1-p.y0)*2*R};
-const yS=db=>{const p=P();return p.y1-clamp((db+104)/118,0,1)*(p.y1-p.y0)};
+const yOf=(db,R=curRange)=>{const p=P();return p.y0+(0.03+(R-db)/(2*R)*0.68)*(p.y1-p.y0)};
+const dbOf=(y,R=curRange)=>{const p=P();return R-((y-p.y0)/(p.y1-p.y0)-0.03)/0.68*2*R};
+const yS=db=>{const p=P();return p.y0+(0.02+clamp(-db/120,0,1)*0.916)*(p.y1-p.y0)};
 const RANGES=[3,6,12,30];
 let cols=0,colF=[],tiltA,specT,specN,specP,dT,dN,dO,dP,curT,curN,liveT,liveN;
 function calcColF(){const p=P();colF=Array.from({length:cols},(_,i)=>fOf(p.x0+i*2));tiltA=Float32Array.from(colF,f=>S.tilt*Math.log2(f/1000))}
@@ -1031,7 +1045,7 @@ function drawGrid(){
   ctx.lineWidth=1;
   for(let v=-Math.floor(R/step)*step;v<=R+1e-6;v+=step){const y=Math.round(yOf(v))+.5;ctx.strokeStyle=C.grid;ctx.beginPath();ctx.moveTo(p.x0,y);ctx.lineTo(p.x1,y);ctx.stroke();
     ctx.fillStyle=v===0?C.amber:'rgba(255,210,63,.78)';ctx.textAlign='left';ctx.fillText(v>0?'+'+v:v<0?'−'+Math.abs(v):'0',p.x1+8,y)}
-  ctx.fillStyle=C.text3;ctx.textAlign='right';for(let d=-10;d>=-100;d-=10){ctx.fillText(d,CW-8,yS(d))}
+  ctx.fillStyle=C.text3;ctx.textAlign='right';for(let d=0;d>=-120;d-=10){ctx.fillText(d,CW-8,yS(d))}
   const span=Math.log2(VF1/VF0);ctx.textAlign='center';
   for(let dec=Math.floor(Math.log10(VF0));dec<=Math.ceil(Math.log10(VF1));dec++)for(let m=1;m<10;m++){const f=m*Math.pow(10,dec);if(f<VF0||f>VF1)continue;
     const x=Math.round(xOf(f))+.5;ctx.strokeStyle=m===1?C.grid2:C.grid;ctx.beginPath();ctx.moveTo(x,p.y0);ctx.lineTo(x,p.y1);ctx.stroke();
@@ -1041,9 +1055,9 @@ function drawGrid(){
     ctx.fillStyle='rgba(20,18,26,.95)';ctx.fillRect(x-w/2,ay-8,w,16);ctx.fillStyle=C.text;ctx.font='700 10.5px "JetBrains Mono",monospace';ctx.fillText(t,x,ay)}
 }
 function fillSpectrum(arr,color,alpha,stroke,lw=1.2){
-  if(GL.on){GL.queue(arr,color,alpha,stroke,lw,P(),yS,cols);return}
+  if(GL.on){GL.queue(arr,color,color==='#ff8a93'?alpha*.45:alpha,stroke,lw,P(),yS,cols);return}
   const p=P();ctx.beginPath();ctx.moveTo(p.x0,p.y1);for(let i=0;i<cols;i++)ctx.lineTo(p.x0+i*2,yS(arr[i]));ctx.lineTo(p.x0+(cols-1)*2,p.y1);ctx.closePath();
-  ctx.globalAlpha=alpha;ctx.fillStyle=color;ctx.fill();ctx.globalAlpha=1;
+  {const gr=ctx.createLinearGradient(0,yS(0),0,p.y1);gr.addColorStop(0,color);gr.addColorStop(1,'rgba(0,0,0,0)');ctx.globalAlpha=alpha;ctx.fillStyle=gr;ctx.fill();ctx.globalAlpha=1}
   ctx.beginPath();for(let i=0;i<cols;i++){const x=p.x0+i*2,y=yS(arr[i]);i?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.strokeStyle=color;ctx.globalAlpha=stroke;ctx.lineWidth=lw;ctx.lineJoin='round';ctx.stroke();ctx.globalAlpha=1;
 }
 function drawMasking(){
@@ -1097,7 +1111,7 @@ const hover={x:-1,y:-1,h:null,inside:false,t:0,curve:false};
 let drag=null,bg=null,rect=null;
 
 /* ---- Spectrum Grab ---- */
-const grab={on:false,perm:false,peaks:[],hov:-1,x0:0,y0:0};
+const grab={leaveAt:0,on:false,perm:false,peaks:[],hov:-1,x0:0,y0:0};
 function findPeaks(){
   const v=dO,cand=[],k=5;
   for(let i=k;i<cols-k;i++){let ok=true;for(let j=1;j<=k;j++){if(v[i]<=v[i-j]||v[i]<v[i+j]){ok=false;break}}
@@ -1108,9 +1122,9 @@ function findPeaks(){
     const w=Math.max(.08,Math.log2(colF[r]/colF[l])||.1);out.push({i:c.i,f:colF[c.i],v:c.v,q:clamp(1.4/w,.8,14)})}
     if(out.length>=6)break}
   return out.sort((a,b)=>a.i-b.i)}
-function enterGrab(perm){const pk=findPeaks();if(!pk.length)return false;grab.on=true;grab.perm=perm;grab.peaks=pk;grab.x0=hover.x;grab.y0=hover.y;grab.hov=-1;
+function enterGrab(perm){const pk=findPeaks();if(!pk.length)return false;grab.on=true;grab.leaveAt=0;grab.perm=perm;grab.peaks=pk;grab.x0=hover.x;grab.y0=hover.y;grab.hov=-1;
   const t=$('#grabtag');t.classList.add('show');t.classList.toggle('perm',perm);t.textContent=perm?'SPECTRUM GRAB · PERMANENT':'SPECTRUM GRAB';setHint('hintGrab');invalidate(400);return true}
-function exitGrab(){if(!grab.on)return;grab.on=false;grab.perm=false;grab.peaks=[];$('#grabtag').classList.remove('show');setHint('hintDefault');invalidate(400)}
+function exitGrab(){if(!grab.on)return;grab.leaveAt=0;grab.on=false;grab.perm=false;grab.peaks=[];$('#grabtag').classList.remove('show');setHint('hintDefault');invalidate(400)}
 const peakXY=pk=>({x:P().x0+pk.i*2,y:yS(pk.v)});
 function peakAt(x,y){let best=-1,bd=16;grab.peaks.forEach((pk,k)=>{const q=peakXY(pk),d=Math.hypot(q.x-x,q.y-y);if(d<bd){bd=d;best=k}});return best}
 function drawGrab(){
@@ -1165,7 +1179,7 @@ function spawn(x,y,{cut,dynamic}={}){
   if(cut&&ez){base.type=ez<0?3:4;base.slope=2;base.freq=Math.round(fOf(ez<0?x+10:x-10)*10)/10}
   else if(!cut&&ez){base.type=ez<0?1:2;base.q=.72}
   if(dynamic){base.dyn[S.dynCh]=Object.assign({},base.dyn[S.dynCh],{on:true,range:6})}
-  S.bands[i]=base;return i}
+  S.bands[i]=base;createdBand=i;createdAt=performance.now();return i}
 
 function drawPreview(){
   if(!hover.inside||drag||bg||grab.on||sketch.on||hover.h)return;const p=P();const x=hover.x,y=hover.y;if(y>p.y1||x>p.x1||x<p.x0)return;
@@ -1184,7 +1198,7 @@ function draw2d(){
   ctx.save();ctx.beginPath();ctx.rect(p.x0,p.y0,p.x1-p.x0,p.y1-p.y0);ctx.clip();
   if(S.anPre){if(S.showN)fillSpectrum(dN,C.sky,dimN?.02:.06,dimN?.12:.38);if(S.showT)fillSpectrum(dT,C.amber,dimT?.02:.06,dimT?.12:.38)}
   if(S.mask.on&&S.anSC)drawMasking();
-  if(S.anPost)fillSpectrum(dO,'#ffffff',grab.on?.12:.06,grab.on?1:.78,grab.on?2:1.3);
+  if(S.anPost)fillSpectrum(dO,'#ff8a93',grab.on?.55:.42,grab.on?1:.92,grab.on?1.8:1.1);
   const dimAll=grab.on?.28:1;ctx.globalAlpha=dimAll;
   multi.forEach(i=>{if(S.bands[i].on)fillBand(i)});
   const bp=S.tracking?.25:1;ctx.globalAlpha=bp*dimAll;
@@ -1297,7 +1311,7 @@ cv.addEventListener('pointermove',e=>{
     showTip(x,y,true);changed();return}
   if(bg){if(!bg.moved&&Math.hypot(x-bg.x,y-bg.y)>5){bg.moved=true;clearTimeout(bg.timer)}if(bg.moved)rect={x0:Math.min(bg.x,x),y0:Math.min(bg.y,y),x1:Math.max(bg.x,x),y1:Math.max(bg.y,y)};invalidate(250);return}
   if(sketch.drawing){const l=sketch.pts[sketch.pts.length-1];if(Math.hypot(x-l.x,y-l.y)>3)sketch.pts.push({x,y});invalidate(250);return}
-  if(grab.on){grab.hov=peakAt(x,y);cv.style.cursor=grab.hov>=0?'grab':'default';if(!grab.perm&&Math.hypot(x-grab.x0,y-grab.y0)>140&&grab.hov<0)exitGrab();invalidate(250);return}
+  if(grab.on){grab.hov=peakAt(x,y);cv.style.cursor=grab.hov>=0?'grab':'default';if(grab.perm||grab.hov>=0||Math.hypot(x-grab.x0,y-grab.y0)<=190)grab.leaveAt=0;else if(!grab.leaveAt)grab.leaveAt=performance.now()+2000;invalidate(250);return}
   if(y>p.y1+(S.piano?PIANO:0)){cv.style.cursor='ns-resize';$('#tip').style.display='none';invalidate(250);return}
   if(S.piano&&y>=p.y1){const m=Math.round(hz2midi(fOf(x)));piano.hover=m;showTipText(x,y-26,noteName(midi2hz(m))+' · '+fmtHz(midi2hz(m)))}
   else{piano.hover=null;const h=hit(x,y);hover.h=h;hover.curve=!h&&curveHit(x,y);cv.style.cursor=sketch.on?'crosshair':h?'grab':hover.curve?'pointer':'crosshair';
@@ -1315,7 +1329,7 @@ function endPointer(e){
     syncAll()}
 }
 cv.addEventListener('pointerup',endPointer);cv.addEventListener('pointercancel',endPointer);
-cv.addEventListener('pointerleave',()=>{hover.inside=false;if(!drag){$('#tip').style.display='none';piano.hover=null;hover.h=null;hover.curve=false;if(grab.on&&!grab.perm)exitGrab();invalidate(200)}});
+cv.addEventListener('pointerleave',()=>{hover.inside=false;if(!drag){$('#tip').style.display='none';piano.hover=null;hover.h=null;hover.curve=false;if(grab.on&&!grab.perm&&!grab.leaveAt)grab.leaveAt=performance.now()+1600;invalidate(200)}});
 cv.addEventListener('dblclick',e=>{const {x,y}=ptr(e),p=P();
   if(y>p.y1+(S.piano?PIANO:0)){setView(10,20000);calcColF();invalidate(500);return}
   const h=hit(x,y);
@@ -1382,6 +1396,76 @@ function renderOverview(){
   const w=$('#ovwrap');const rows=S.bands.map((b,i)=>`<tr data-i="${i}" class="${i===S.sel?'sel':''} ${b.on?'':'off'}" style="--bc:${bandColor(i)}"><td><button class="nb" data-on="${i}">${i+1}</button></td><td>${T('types')[b.type]}</td><td class="num">${fmtHz(b.freq)}</td><td class="num">${hasGain(b.type)?(b.q.toFixed(2)):'—'}</td><td class="num t">${hasGain(b.type)?fmtDb(b.tGain):'—'}</td><td class="num n">${hasGain(b.type)?fmtDb(b.nGain):'—'}</td><td>${T('stereo')[b.st.T.mode]}${b.link?'':' / '+T('stereo')[b.st.N.mode]}</td><td>${b.dyn.T.on?'T ':''}${b.dyn.N.on?'N':''}${!b.dyn.T.on&&!b.dyn.N.on?'—':''}</td><td>${[T('scAll'),T('scSplit'),T('scExt')][b.scSource]} · ${b.scScope?T('inband'):T('broadband')}</td><td><span class="grc"><b data-gt="${i}"></b></span> <span class="grc"><b data-gn="${i}"></b></span></td></tr>`).join('');
   w.innerHTML=`<table class="ov"><thead><tr><th></th><th>${T('shape')}</th><th>${T('freq')}</th><th>Q</th><th class="t">${T('transient')}</th><th class="n">${T('tonal')}</th><th>Stereo</th><th>${T('dynamics')}</th><th>Sidechain</th><th>GR T / N</th></tr></thead><tbody>${rows}</tbody></table>`;
   $$('tr',w).forEach(tr=>tr.addEventListener('click',e=>{const i=+tr.dataset.i;if(e.target.closest('[data-on]')){S.bands[i].on=!S.bands[i].on;changed(true)}selectOnly(i);syncAll();renderOverview()}));
+}
+/* ================= Pro-Q style node quick-edit bubble (mirrors NodeBubble.h) ================= */
+let createdBand=-1,createdAt=0,nbBand=-1,nbSeen=0,nbOver=false,nbDrag=null,nbEdit=false,nbKey='',nbSide=0;
+const NB_W=212,NB_H=92;
+const nbTypes=()=>[L('Bell','Clopot'),L('Low Shelf','Shelf jos'),L('High Shelf','Shelf sus'),L('Low Cut','Tăiere jos'),L('High Cut','Tăiere sus'),'Notch'];
+(function(){
+  const el=document.createElement('div');el.className='nbub';el.id='nb';
+  el.innerHTML='<div class="r1"><button class="pw" data-a="pw" title="Dynamics"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 2v6M4.6 4.4a5 5 0 1 0 6.8 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>'
+   +'<span class="f" data-k="0"></span><button class="sT" data-a="sT">T</button><button class="sN" data-a="sN">N</button><button class="x" data-a="x">&times;</button></div>'
+   +'<div class="r2"><span class="f t" data-k="1"></span><span class="f n" data-k="2"></span></div>'
+   +'<div class="r3"><span class="f q" data-k="3"></span><i>Ctrl</i><button data-a="up">^</button><span class="nm"></span><button data-a="dn">v</button></div>';
+  $('#tip').parentNode.appendChild(el);
+  el.addEventListener('pointerenter',()=>{nbOver=true});el.addEventListener('pointerleave',()=>{nbOver=false});
+  el.addEventListener('pointerdown',e=>{
+    if(nbBand<0)return;const b=S.bands[nbBand],a=e.target.closest('[data-a]'),f=e.target.closest('[data-k]');
+    if(a){const k=a.dataset.a;
+      if(k==='pw'){const on=!(b.dyn.T.on||b.dyn.N.on);b.dyn.T.on=on;b.dyn.N.on=on;changed(true)}
+      else if(k==='sT'||k==='sN'){const f=k==='sT'?'soloT':'soloN',v=!b[f];S.bands.forEach(x=>{x.soloT=false;x.soloN=false});b[f]=v;changed(true)}
+      else if(k==='x'){selectOnly(nbBand);removeSelected();changed(true);nbBand=-1}
+      else{b.type=(b.type+(k==='up'?-1:1)+6)%6;changed(true)}
+      return}
+    if(f&&!nbEdit){const k=+f.dataset.k;if((k===1||k===2)&&!hasGain(b.type))return;el.setPointerCapture(e.pointerId);nbDrag={k,y:e.clientY}}
+  });
+  el.addEventListener('pointermove',e=>{if(!nbDrag||nbBand<0)return;const b=S.bands[nbBand],dy=(e.clientY-nbDrag.y)/(SC||1);if(!dy)return;nbDrag.y=e.clientY;
+    const fine=e.ctrlKey?.2:1;
+    if(nbDrag.k===0)b.freq=clamp(Math.round(b.freq*Math.pow(2,-dy*fine/90)*10)/10,10,20000);
+    else if(nbDrag.k===1)b.tGain=clamp(Math.round((b.tGain-dy*.08*fine)*10)/10,-32,32);
+    else if(nbDrag.k===2)b.nGain=clamp(Math.round((b.nGain-dy*.08*fine)*10)/10,-32,32);
+    else b.q=clamp(Math.round(b.q*Math.pow(2,-dy*fine/70)*1000)/1000,.1,18);
+    nbDrag.moved=true;changed()});
+  const up=()=>{if(nbDrag){const m=nbDrag.moved;nbDrag=null;if(m)changed(true)}};
+  el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
+  el.addEventListener('dblclick',e=>{const f=e.target.closest('[data-k]');if(!f||nbBand<0)return;const k=+f.dataset.k,b=S.bands[nbBand];if((k===1||k===2)&&!hasGain(b.type))return;
+    const inp=document.createElement('input');inp.value=k===0?String(b.freq):String(k===1?b.tGain:k===2?b.nGain:b.q);f.textContent='';f.appendChild(inp);nbEdit=true;inp.focus();inp.select();
+    const fin=ok=>{if(!nbEdit)return;nbEdit=false;if(ok){let v;if(k===0){v=parseFreq(inp.value)}else v=parseFloat(inp.value.replace(',','.'));
+        if(v!=null&&isFinite(v)){if(k===0)b.freq=clamp(v,10,20000);else if(k===3)b.q=clamp(v,.1,18);else b[k===1?'tGain':'nGain']=clamp(v,-32,32);changed(true)}}nbKey='';};
+    inp.addEventListener('keydown',ev=>{if(ev.key==='Enter')fin(true);else if(ev.key==='Escape')fin(false)});inp.addEventListener('blur',()=>fin(true))});
+})();
+function updateBubble(now){
+  const el=$('#nb');if(!el)return;
+  let t=drag&&drag.kind==='band'?drag.i:-1;
+  if(t<0&&hover.inside&&!(grab.on&&grab.hov>=0)&&!sketch.on&&!drag){let bd=44;handles().forEach(h=>{const d=Math.hypot(h.x-hover.x,h.y-hover.y);if(d<bd){bd=d;t=h.i}})}
+  if(t<0&&createdBand>=0&&now-createdAt<2000)t=createdBand;
+  if(t>=0&&!S.bands[t].on)t=-1;
+  if(t>=0){nbBand=t;nbSeen=now}else if(nbOver||nbDrag||nbEdit)nbSeen=now;
+  const show=nbBand>=0&&S.bands[nbBand].on&&now-nbSeen<2000&&!document.querySelector('.bpop.show');
+  el.classList.toggle('show',show);if(!show)return;
+  if(hover.h||drag)$('#tip').style.display='none';
+  const b=S.bands[nbBand],p=P(),hp=(()=>{const h=handles().find(q=>q.i===nbBand);return h?{x:h.x,y:h.y}:{x:xOf(b.freq),y:yOf(hasGain(b.type)?b.tGain:0)}})();
+  if(!nbEdit){
+    /* dynamic placement: above / below / right / left of the node - whichever hides the least (mirrors NodeBubble placement in JUCE) */
+    const gap=30,others=handles().filter(h=>h.i!==nbBand),bp=$('#bp'),pr=bp&&bp.classList.contains('show')?{x:bp.offsetLeft-bp.offsetWidth/2-4,y:bp.offsetTop-4,w:bp.offsetWidth+8,h:bp.offsetHeight+8}:null;
+    const ar={x:p.x0+4,y:p.y0+4,w:p.x1-p.x0-8,h:p.y1-p.y0-8},W=NB_W,H=NB_H;
+    const cand=[{x:hp.x-W/2,y:hp.y-H-gap},{x:hp.x-W/2,y:hp.y+gap},{x:hp.x+gap,y:hp.y-H/2},{x:hp.x-W-gap,y:hp.y-H/2}];
+    let bs=1e9,bk=0,br=cand[0];
+    cand.forEach((c,k)=>{const r={x:clamp(c.x,ar.x,ar.x+ar.w-W),y:clamp(c.y,ar.y,ar.y+ar.h-H)};let sc=(Math.abs(r.x-c.x)+Math.abs(r.y-c.y))*4;
+      if(Math.abs(r.y-c.y)>.5&&k<2)sc+=400;
+      others.forEach(o=>{if(o.x>r.x-14&&o.x<r.x+W+14&&o.y>r.y-14&&o.y<r.y+H+14)sc+=1000});
+      if(pr){const ox=Math.max(0,Math.min(r.x+W,pr.x+pr.w)-Math.max(r.x,pr.x)),oy=Math.max(0,Math.min(r.y+H,pr.y+pr.h)-Math.max(r.y,pr.y));sc+=ox*oy*.05}
+      if(hp.x>r.x-8&&hp.x<r.x+W+8&&hp.y>r.y-8&&hp.y<r.y+H+8)sc+=5000;
+      if(k>=2)sc+=40;if(k!==nbSide)sc+=60;
+      if(sc<bs){bs=sc;bk=k;br=r}});
+    nbSide=bk;el.style.left=br.x+'px';el.style.top=br.y+'px'}
+  el.classList.toggle('idle',!nbOver&&!nbDrag&&!nbEdit);
+  const g=hasGain(b.type),key=[nbBand,b.freq,b.tGain,b.nGain,b.q,b.type,b.soloT,b.soloN,b.dyn.T.on,b.dyn.N.on,g,lang()].join('|');
+  if(key!==nbKey&&!nbEdit){nbKey=key;
+    $('[data-k="0"]',el).textContent=fmtHz(b.freq);const ft=$('[data-k="1"]',el),fn=$('[data-k="2"]',el);
+    ft.textContent=g?'T '+fmtDb(b.tGain):'T --';fn.textContent=g?'N '+fmtDb(b.nGain):'N --';ft.classList.toggle('dis',!g);fn.classList.toggle('dis',!g);
+    $('[data-k="3"]',el).textContent='Q: '+b.q.toFixed(3);$('.nm',el).textContent=nbTypes()[b.type];
+    $('.sT',el).classList.toggle('on',!!b.soloT);$('.sN',el).classList.toggle('on',!!b.soloN);$('.pw',el).classList.toggle('on',b.dyn.T.on||b.dyn.N.on)}
 }
 /* ================= presets ================= */
 let pHi=-1;
@@ -1592,8 +1676,10 @@ window.addEventListener('resize',fit);
 let last=performance.now(),domAcc=0;
 function frame(now){
   const dt=Math.min(.05,(now-last)/1000);last=now;
+  if(grab.on&&!grab.perm&&grab.leaveAt&&now>grab.leaveAt&&grab.hov<0){exitGrab();lastGrabExit=now}
+  updateBubble(now);
   /* Spectrum Grab trigger: mouse resting over the analyzer */
-  if(S.grabOn&&!grab.on&&!drag&&!bg&&!sketch.on&&hover.inside&&!hover.h&&hover.y<P().y1&&(S.anPost||S.anPre)&&now-hover.t>1500&&!$('#instov').classList.contains('show')&&!document.querySelector('.bpop.show')){enterGrab(false)}
+  if(S.grabOn&&!grab.on&&!drag&&!bg&&!sketch.on&&hover.inside&&!hover.h&&hover.y<P().y1&&(S.anPost||S.anPre)&&now-hover.t>1500&&now-lastGrabExit>700&&!$('#instov').classList.contains('show')&&!document.querySelector('.bpop.show')){enterGrab(false)}
   const active=S.demo||now<dirtyUntil||drag||grab.on||sketch.drawing||$('#instov').classList.contains('show');
   if(active){F.stepRuntime(dt,S.demo);if(!S.freeze&&!grab.on)updateSpectra();computeCurves();
     const tr=targetRange();curRange+=(tr-curRange)*(S.range==='auto'?.12:.5);if(Math.abs(tr-curRange)<.01)curRange=tr;

@@ -7,26 +7,25 @@ void FidiuSplitEQAudioProcessorEditor::Meters::tick() {
     const float in[4] = { p.meterInL.load(std::memory_order_relaxed), p.meterInR.load(std::memory_order_relaxed), p.meterOutL.load(std::memory_order_relaxed), p.meterOutR.load(std::memory_order_relaxed) };
     const double now = juce::Time::getMillisecondCounterHiRes();
     for (int i = 0; i < 4; ++i) {
-        const float db = juce::Decibels::gainToDecibels(in[i], -72.0f);
-        v[i] = db > v[i] ? db : v[i] - 1.1f;                 // fast attack, ~66 dB/s release
+        const float db = juce::Decibels::gainToDecibels(in[i], -120.0f);
+        v[i] = db > v[i] ? db : juce::jmax(-120.0f, v[i] - 1.4f);                 // fast attack, ~66 dB/s release
         if (db >= hold[i] || now - t[i] > 1200.0) { hold[i] = db; t[i] = now; }
     }
     repaint();
 }
 void FidiuSplitEQAudioProcessorEditor::Meters::paint(juce::Graphics& g) {
-    const auto& pl = pal(); const float w = (float) getWidth(), top = 38.0f, bot = (float) getHeight() - 28.0f;
-    auto yOf = [&](float db) { return juce::jmap(juce::jlimit(-60.0f, 6.0f, db), 6.0f, -60.0f, top, bot); };
-    g.setFont(uiBold(9.5f)); g.setColour(pl.text3); g.drawText("IN", 4, 14, (int) w / 2 - 4, 14, juce::Justification::centred); g.drawText("OUT", (int) w / 2, 14, (int) w / 2 - 4, 14, juce::Justification::centred);
+    // same dB axis as the analyzer (0 dB at 2% .. -120 dB at 93.6% of the plot area, like Pro-Q)
+    const auto& pl = pal(); const float w = (float) getWidth(); const float top = mapY + 0.02f * mapH, bot = mapY + (0.02f + 0.916f) * mapH;
+    auto yOf = [&](float db) { return juce::jmap(juce::jlimit(-120.0f, 0.0f, db), 0.0f, -120.0f, top, bot); };
     for (int i = 0; i < 4; ++i) {
-        const float x = 7.0f + (float) i * 12.0f + (i >= 2 ? 6.0f : 0.0f), bw = 8.0f; auto tr = juce::Rectangle<float>(x, top, bw, bot - top);
+        const bool outM = i >= 2; const float bw = outM ? 9.0f : 4.0f; const float x = outM ? 20.0f + (float) (i - 2) * 11.0f : 6.0f + (float) i * 6.0f; auto tr = juce::Rectangle<float>(x, top, bw, bot - top);
         g.setColour(juce::Colours::black.withAlpha(pl.light ? 0.08f : 0.35f)); g.fillRoundedRectangle(tr, 2.0f);
-        const float y = yOf(v[i]); juce::ColourGradient gr(pl.coral, 0, top, pl.green, 0, yOf(-18.0f), false); gr.addColour(0.22, pl.amber);
+        const float y = yOf(v[i]); juce::ColourGradient gr(pl.coral, 0, yOf(0.0f), pl.green, 0, yOf(-30.0f), false); gr.addColour(0.35, pl.amber);
         g.setGradientFill(gr); g.fillRoundedRectangle(juce::Rectangle<float>(x, y, bw, bot - y), 2.0f);
         g.setColour(pl.text); g.fillRect(x, yOf(hold[i]), bw, 1.5f);
     }
-    g.setColour(pl.text3); g.setFont(mono(8.5f));
-    for (int d : { 0, -6, -12, -24, -48 }) g.drawText(juce::String(d), 0, (int) yOf((float) d) - 5, 6, 10, juce::Justification::centredRight, false);
-    const float pk = juce::jmax(hold[2], hold[3]); g.setFont(mono(9.5f)); g.setColour(pk > -0.1f ? pl.coral : pl.text2); g.drawText(pk <= -70.0f ? "-inf" : juce::String(pk, 1), 0, getHeight() - 22, (int) w, 14, juce::Justification::centred);
+    const float pk = juce::jmax(hold[2], hold[3]); g.setFont(mono(9.5f)); g.setColour(pk > -0.1f ? pl.coral : pl.text2);
+    g.drawText(pk <= -100.0f ? "-INF" : juce::String(pk, 1), 0, (int) mapY + 6, (int) w, 14, juce::Justification::centred);
 }
 
 // ------------------------------------------------------------------------------------------------ ctor / dtor
@@ -102,7 +101,7 @@ void FidiuSplitEQAudioProcessorEditor::rebuildLater() {
 }
 
 void FidiuSplitEQAudioProcessorEditor::build() {
-    closePop(); panelPtr = nullptr; instOverlay.reset(); panel.reset(); plot.reset(); meters.reset(); root->removeAllChildren();
+    closePop(); panelPtr = nullptr; instOverlay.reset(); bubble.reset(); panel.reset(); plot.reset(); meters.reset(); root->removeAllChildren();
     setCurrentTheme(fidiu::ui::sanitizeThemeIndex(proc.uiTheme.load()));
     static FidiuLookAndFeel laf; juce::Desktop::getInstance().getDefaultLookAndFeel(); root->setLookAndFeel(&laf);
 
@@ -124,6 +123,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     panel = std::make_unique<BandPanel>(proc, ps, *plot, hk); panelPtr = panel.get();
     panel->onLayoutChange = [this] { layoutPanel(); };
     root->addAndMakeVisible(*panel);
+    bubble = std::make_unique<NodeBubble>(ps, *plot); bubble->onCommit = [this] { commit(); }; root->addAndMakeVisible(*bubble); bubbleSeen = 0;
     meters = std::make_unique<Meters>(proc); root->addAndMakeVisible(*meters);
 
     // chips over the plot
@@ -132,7 +132,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     chMask.setButtonText(tr("Masking", "Mascare")); chMask.accent(pal().violet);
     chGpu.accent(pal().green); chGpu.setTooltip(tr("GPU rendering (OpenGL)", "Randare GPU (OpenGL)"));
     chT.onClick = [this] { prefs().showT = !prefs().showT; prefs().save(); }; chN.onClick = [this] { prefs().showN = !prefs().showN; prefs().save(); };
-    chMask.onClick = [this] { ps.g.maskingOn.toggle(); commit(); };
+    chMask.textFn([this] { auto id = proc.getSelectedMaskingPeerId(); auto n = id ? fidiu::InstanceRegistry::getInstance().getDisplayNameForId(id) : juce::String(); return (ps.g.maskingOn.getBool() && n.isNotEmpty()) ? tr("Masking", "Mascare") + "  vs " + n : tr("Masking", "Mascare"); }); chMask.onClick = [this] { showPop(8, chMask); };
     chGpu.onClick = [this] { prefs().gpu = !prefs().gpu; prefs().save(); updateGl(); };
     static const int rangeModes[5] = { 0, 1, 2, 3, 4 }; juce::ignoreUnused(rangeModes);
     bRange.chevron(); bRange.textFn([] { static const char* n[5] = { "Auto", "3 dB", "6 dB", "12 dB", "30 dB" }; return juce::String(n[prefs().rangeMode]); });
@@ -158,11 +158,18 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     bRO.onClick = [this] { if (!prefs().ro) { prefs().ro = true; prefs().save(); rebuildLater(); } }; bEN.onClick = [this] { if (prefs().ro) { prefs().ro = false; prefs().save(); rebuildLater(); } };
     bRO.accent(pal().amber); bEN.accent(pal().amber);
     bHelp.setButtonText(tr("Help", "Ajutor")); bHelp.onClick = [this] { showPop(5, bHelp); };
+    for (auto* b : { &bUndo, &bRedo, &bA, &bB, &bCopy, &pPrev, &pName, &pNext, &bReset, &bDelta, &bTheme, &bHelp }) b->ghostStyle();
+    pName.ghostStyle(false);
     for (auto* b : { &bUndo, &bRedo, &bA, &bB, &bCopy, &pPrev, &pName, &pNext, &bReset, &bDelta, &bTheme, &bRO, &bEN, &bHelp }) root->addAndMakeVisible(*b);
 
     // bottom bar
     bbSrc.leading(tr("Source", "Surs\304\203")); bbSrc.textFn([this] { return sourceLabel(); }); bbSrc.chevron(); bbSrc.onClick = [this] { showPop(0, bbSrc); };
-    bbHF.textFn([] { return tr("HF: Cramping-free", "HF: f\304\203r\304\203 cramping"); }); bbHF.accent(pal().green); bbHF.onClick = [this] { ps.g.hf.toggle(); commit(); };
+    bbHF.textFn([this] { static const char* n[3] = { "Zero Latency", "Natural Phase", "Linear Phase" }; const int m = ps.g.phase.getInt(); juce::String t = n[juce::jlimit(0, 2, m)]; if (m == 2) t += "  " + juce::String(proc.kLinearPhaseLatency * 1000.0 / proc.getSampleRateSafe(), 0) + " ms"; return t; });
+    bbHF.chevron(); bbHF.accent(pal().green);
+    bbHF.onClick = [this] { juce::PopupMenu m; const int cur = ps.g.phase.getInt(); static const char* n[3] = { "Zero Latency", "Natural Phase", "Linear Phase" };
+        static const char* d[3] = { "classic IIR, 0 samples", "analog-matched IIR, 0 samples", "FIR, symmetric kernels, reports latency" };
+        for (int i = 0; i < 3; ++i) m.addItem(juce::String(n[i]) + "   -   " + d[i], true, i == cur, [this, i] { ps.g.phase.commit((float) i); commit(); });
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&bbHF)); };
     bbBands.setButtonText(tr("All bands", "Toate benzile")); bbBands.onClick = [this] { showPop(4, bbBands); };
     bbInst.dot([] { return pal().green; }); bbInst.textFn([this] { return proc.getInstanceDisplayName(); }); bbInst.onClick = [this] { toggleInstOverlay(); };
     bbAn.leading(tr("Analyzer", "Analizor")); bbAn.textFn([this] { return analyzerLabel(); }); bbAn.onClick = [this] { showPop(1, bbAn); };
@@ -191,15 +198,16 @@ void FidiuSplitEQAudioProcessorEditor::layoutRoot() {
     layoutTopBottom(); layoutPanel();
     const auto pb = plot->getBounds();
     int x = pb.getX() + 14; const int y = pb.getY() + 6;
-    for (auto* b : { &chT, &chN, &chGpu, &chMask }) { const int w = juce::jmax(60, b->idealWidth() + 6); b->setBounds(x, y, w, 24); x += w + 6; }
+    for (auto* b : { &chT, &chN, &chGpu, &chMask }) { const int w = juce::jmax(60, b->idealWidth() + 8); b->setBounds(x, y, w, 24); x += w + 6; }
     const juce::String gt = glAttached && !gl->failed.load() ? "GPU" : "CPU"; chGpu.setButtonText(gt);
-    bRange.setBounds(pb.getRight() - 64 - 80, y, 76, 24);
-    bSketch.setBounds(pb.getRight() - 64 - 80 - 34, y, 28, 24); bPiano.setBounds(pb.getRight() - 64 - 80 - 66, y, 28, 24);
+    bRange.setBounds(pb.getRight() - 64 - 6, y, 62, 24);
+    const int iconBase = pb.getBottom() - 26 - (prefs().piano ? (int) PlotComponent::kPianoH : 0);
+    bSketch.setBounds(pb.getX() + 6, iconBase - 58, 28, 26); bPiano.setBounds(pb.getX() + 6, iconBase - 28, 28, 26);
     if (instOverlay) instOverlay->setBounds(pb.getX() + 14, pb.getBottom() - InstanceOverlay::kH - 12, pb.getWidth() - 28, InstanceOverlay::kH);
 }
 
 void FidiuSplitEQAudioProcessorEditor::layoutTopBottom() {
-    int x = 190;   // brand occupies 0..190
+    int x = 266;   // brand plate occupies 0..250
     auto put = [&](juce::Component& c, int w) { c.setBounds(x, 12, w, 28); x += w + 6; };
     put(bUndo, 30); put(bRedo, 30); x += 4; put(bA, 30); put(bB, 30); put(bCopy, bCopy.idealWidth() + 8);
     const int pw = 460; int px = (kW - pw) / 2; pPrev.setBounds(px, 12, 28, 28); pName.setBounds(px + 32, 12, pw - 64, 28); pNext.setBounds(px + pw - 28, 12, 28, 28);
@@ -212,8 +220,51 @@ void FidiuSplitEQAudioProcessorEditor::layoutTopBottom() {
     const int iw = bbInst.idealWidth() + 14; bbInst.setBounds((kW - iw) / 2, by, iw, 30);
 }
 
+void FidiuSplitEQAudioProcessorEditor::updateBubble() {
+    if (!bubble || !plot) return;
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    int tgt = plot->dragBand();
+    if (tgt < 0) tgt = plot->bubbleCandidate();
+    if (tgt < 0 && plot->createdBand >= 0 && now - plot->createdAt < 2000.0) tgt = plot->createdBand;
+    if (tgt >= 0 && !ps.b[(size_t) tgt].on.getBool()) tgt = -1;
+    if (tgt >= 0) { bubble->band = tgt; bubbleSeen = now; }
+    else if (bubble->isMouseOver(true) || bubble->busy()) bubbleSeen = now;
+    bubble->wantShown = bubble->band >= 0 && ps.b[(size_t) bubble->band].on.getBool() && (now - bubbleSeen) < 2000.0 && !pop;
+    if (bubble->band >= 0 && bubble->isVisible()) {
+        const auto pb = plot->getBounds(); const auto hp = plot->handlePosition(bubble->band);
+        const int W = NodeBubble::kW, H = NodeBubble::kH;
+        // dynamic placement: above / below / right / left of the node, whichever hides the least (other nodes, band panel, plot edges)
+        const float hx = (float) pb.getX() + hp.x, hy = (float) pb.getY() + hp.y, gap = 30.0f;
+        const auto others = plot->otherHandlePoints(bubble->band);
+        const juce::Rectangle<float> area = pb.toFloat().reduced(4.0f);
+        const juce::Rectangle<float> pnl = panel->isVisible() ? panel->getBounds().toFloat().expanded(4.0f) : juce::Rectangle<float>();
+        juce::Rectangle<float> cand[4] = {
+            { hx - W * 0.5f, hy - H - gap, (float) W, (float) H }, { hx - W * 0.5f, hy + gap, (float) W, (float) H },
+            { hx + gap, hy - H * 0.5f, (float) W, (float) H },    { hx - W - gap, hy - H * 0.5f, (float) W, (float) H } };
+        float bestScore = 1e9f; int bestSide = 0; juce::Rectangle<float> best = cand[0];
+        for (int k = 0; k < 4; ++k) {
+            auto r = cand[k]; const auto cl = r.constrainedWithin(area); float sc = 0.0f;
+            sc += (std::abs(cl.getX() - r.getX()) + std::abs(cl.getY() - r.getY())) * 4.0f;   // pushed by edges = worse
+            if (std::abs(cl.getY() - r.getY()) > 0.5f && k < 2) sc += 400.0f;                   // would slide over the node
+            r = cl;
+            for (auto& o : others) if (r.expanded(14.0f).contains(o)) sc += 1000.0f;
+            if (! pnl.isEmpty()) { const auto ov = r.getIntersection(pnl); sc += ov.getWidth() * ov.getHeight() * 0.05f; }
+            if (r.expanded(8.0f).contains(juce::Point<float>(hx, hy))) sc += 5000.0f;            // never cover the node itself
+            if (k >= 2) sc += 40.0f;                                                             // prefer vertical placement
+            if (k != bubbleSide) sc += 60.0f;                                                    // hysteresis: avoid flicker while dragging
+            if (sc < bestScore) { bestScore = sc; bestSide = k; best = r; }
+        }
+        bubbleSide = bestSide;
+        const int x = (int) std::round(best.getX()), y = (int) std::round(best.getY());
+        if (! bubble->isEditing() && bubble->getBounds() != juce::Rectangle<int>(x, y, W, H)) bubble->setBounds(x, y, W, H);
+    }
+    plot->bubbleShown = bubble->wantShown && bubble->band >= 0;
+    bubble->tick(); bubble->toFront(false);
+}
+
 void FidiuSplitEQAudioProcessorEditor::layoutPanel() {
     if (!panel || !plot) return;
+    panel->setVisible(plot->hasSelection());
     const int h = panel->wantedHeight(), w = BandPanel::kW; const auto pb = plot->getBounds();
     const float cx = (float) pb.getX() + plot->xCentre(plot->sel);
     int x = juce::jlimit(pb.getX() + 8, pb.getRight() - 64 - w, (int) cx - w / 2);
@@ -228,14 +279,18 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
     const auto& p = pal();
     if (!glAttached || gl->failed.load()) g.fillAll(p.page);
     // top bar
-    juce::ColourGradient tg(p.panel2, 0, 0, p.panel, 0, (float) kTop, false); g.setGradientFill(tg); g.fillRect(0, 0, kW, kTop);
-    g.setColour(p.line); g.fillRect(0, kTop - 1, kW, 1);
-    g.setColour(p.panel); g.fillRect(0, kH - kBottom, kW, kBottom); g.setColour(p.line); g.fillRect(0, kH - kBottom, kW, 1);
+    // Pro-Q style floating header: no bar, controls sit directly on the page; the brand hangs from the top as a plate.
+    juce::ColourGradient tg(p.page.withAlpha(0.0f), 0, (float) kTop - 10, p.page.withAlpha(0.0f), 0, (float) kTop, false); juce::ignoreUnused(tg);
+    g.setColour(p.line.withAlpha(0.55f)); g.fillRect(0, kH - kBottom, kW, 1);
+    {   juce::Path plate; const float x0 = 10.0f, x1 = 250.0f, y1 = (float) kTop - 4.0f; plate.startNewSubPath(x0, -2.0f); plate.lineTo(x1, -2.0f); plate.lineTo(x1, y1 - 16.0f); plate.quadraticTo(x1, y1, x1 - 16.0f, y1); plate.lineTo(x0 + 16.0f, y1); plate.quadraticTo(x0, y1, x0, y1 - 16.0f); plate.closeSubPath();
+        juce::DropShadow(juce::Colours::black.withAlpha(0.45f), 12, { 0, 3 }).drawForPath(g, plate);
+        juce::ColourGradient pg(p.panel2.brighter(p.light ? 0.0f : 0.08f), 0, 0, p.panel, 0, y1, false); g.setGradientFill(pg); g.fillPath(plate);
+        g.setColour(p.light ? juce::Colours::black.withAlpha(0.12f) : juce::Colours::white.withAlpha(0.10f)); g.strokePath(plate, juce::PathStrokeType(1.0f)); }
     // brand: split logo + "Split EQ" + "by Fidiu Audio" + version
-    drawSplitLogo(g, { 14.0f, 9.0f, 34.0f, 34.0f });
-    g.setColour(p.text); g.setFont(uiBold(15.5f)); g.drawText("Split EQ", 56, 8, 92, 20, juce::Justification::centredLeft);
-    g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("by Fidiu Audio", 56, 27, 100, 14, juce::Justification::centredLeft);
-    { const auto vb = juce::Rectangle<float>(142.0f, 11.0f, 44.0f, 17.0f); g.setColour(p.amber.withAlpha(0.14f)); g.fillRoundedRectangle(vb, 8.5f); g.setColour(p.amber); g.setFont(mono(9.5f)); g.drawText("V2.0.4", vb, juce::Justification::centred); }
+    drawSplitLogo(g, { 24.0f, 7.0f, 34.0f, 34.0f });
+    g.setColour(p.text); g.setFont(uiBold(16.5f)); g.drawText("Split EQ", 68, 6, 100, 22, juce::Justification::centredLeft);
+    g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("by Fidiu Audio", 68, 27, 110, 14, juce::Justification::centredLeft);
+    { const auto vb = juce::Rectangle<float>(190.0f, 12.0f, 46.0f, 17.0f); g.setColour(p.amber.withAlpha(0.14f)); g.fillRoundedRectangle(vb, 8.5f); g.setColour(p.amber); g.setFont(mono(9.5f)); g.drawText("V2.0.4", vb, juce::Justification::centred); }
     // A/B highlight handled by the buttons; hint line over the plot
     if (plot) {
         const auto pb = plot->getBounds(); g.setColour(p.text3); g.setFont(ui(11.0f));
@@ -260,15 +315,15 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
 
     proc.pushAnalyzeSpectrumFromUI();
     if (proc.smartAnalyze.consumeAutoReadyTrigger()) { proc.applySmartAnalyzeNow(true); commit(); panelPtr->rebind(); }
-    plot->tick(); meters->tick();
+    plot->tick(); meters->tick(); updateBubble();
     static int n = 0; if ((++n & 3) == 0) {
         panelPtr->refresh(); chT.setOn(prefs().showT); chN.setOn(prefs().showN); chMask.setOn(ps.g.maskingOn.getBool()); chGpu.setOn(plot->glActive.load()); chGpu.setButtonText(plot->glActive.load() ? "GPU" : "CPU");
         bSketch.setOn(plot->sketchOn()); bPiano.setOn(prefs().piano); bA.setOn(proc.getActiveABSlot() == 0); bB.setOn(proc.getActiveABSlot() == 1);
         bDelta.setOn(ps.g.delta.getBool()); bbHF.setOn(ps.g.hf.getBool()); bbTrack.setOn(fidiu::GlobalTrackingBypassBus::state().load()); bbTrack.setWarn(bbTrack.isOn());
         bRO.setOn(prefs().ro); bEN.setOn(!prefs().ro); bbSrc.repaint(); bbAn.repaint(); bbGd.repaint(); bbOut.repaint(); bbInst.repaint(); pName.repaint(); bRange.repaint();
-        layoutPanel(); if (instOverlay) instOverlay->refresh();
+        layoutPanel(); if (instOverlay) instOverlay->refresh(); { const auto pr = plot->plotRect(); meters->mapY = pr.getY(); meters->mapH = pr.getHeight(); }
         if (auto* s = dynamic_cast<SourcePop*>(pop.get())) s->refresh(); else if (auto* a = dynamic_cast<AnalyzerPop*>(pop.get())) a->refresh(); else if (auto* gd = dynamic_cast<GlobalDynPop*>(pop.get())) gd->refresh();
-        else if (auto* o = dynamic_cast<OutputPop*>(pop.get())) o->refresh(); else if (auto* ov = dynamic_cast<OverviewPop*>(pop.get())) ov->refresh(); else if (auto* st = dynamic_cast<StereoPop*>(pop.get())) st->refresh();
+        else if (auto* o = dynamic_cast<OutputPop*>(pop.get())) o->refresh(); else if (auto* ov = dynamic_cast<OverviewPop*>(pop.get())) ov->refresh(); else if (auto* st = dynamic_cast<StereoPop*>(pop.get())) st->refresh(); else if (auto* mk = dynamic_cast<MaskPop*>(pop.get())) mk->refresh();
     }
     if (toastUntil > 0 && juce::Time::getMillisecondCounterHiRes() > toastUntil) { toastUntil = 0; repaint(); }
     if (proc.uiTheme.load() != themeShown) { themeShown = proc.uiTheme.load(); }
@@ -288,6 +343,7 @@ void FidiuSplitEQAudioProcessorEditor::showPop(int kind, juce::Component& anchor
         case 4: { auto o = std::make_unique<OverviewPop>(c, *plot); w = OverviewPop::kW; h = OverviewPop::kH; p = std::move(o); break; }
         case 5: { auto hp = std::make_unique<HelpPop>(); w = HelpPop::kW; h = HelpPop::kH; p = std::move(hp); break; }
         case 6: { auto s = std::make_unique<StereoPop>(c, panelPtr->stereoCh); auto* sp = s.get(); w = StereoPop::kW; s->refresh(); h = s->wantedHeight(); sp->onSizeChange = [this, sp] { if (popKind == 6) { auto b = sp->getBounds(); sp->setBounds(b.withHeight(sp->wantedHeight()).withY(b.getBottom() - sp->wantedHeight())); } }; p = std::move(s); break; }
+        case 8: { auto mp = std::make_unique<MaskPop>(c, [this] { commit(); }); w = MaskPop::kW; h = mp->wantedHeight(); p = std::move(mp); break; }
         case 7: { auto pb = std::make_unique<PresetBrowser>(proc); pb->onPicked = [this] { if (panelPtr) panelPtr->rebind(); closePop(); commit(); }; w = PresetBrowser::kW; h = PresetBrowser::kH; p = std::move(pb); break; }
         default: return;
     }

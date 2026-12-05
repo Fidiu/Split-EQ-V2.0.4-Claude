@@ -722,8 +722,10 @@ public:
         double wetTL = tL, wetTR = tR, wetNL = nL, wetNR = nR;
 
         // 4. Independent Targeted Stereo Processing per stream (Transient and Tonal can use different modes!)
-        processSingleStream(activeTransStereoMode, smoothTransPan, smoothTransWidth, transFilter, imgSplitTrans, wetTL, wetTR);
-        processSingleStream(activeTonalStereoMode, smoothTonalPan, smoothTonalWidth, tonalFilter, imgSplitTonal, wetNL, wetNR);
+        if (!linearPhase) {
+            processSingleStream(activeTransStereoMode, smoothTransPan, smoothTransWidth, transFilter, imgSplitTrans, wetTL, wetTR);
+            processSingleStream(activeTonalStereoMode, smoothTonalPan, smoothTonalWidth, tonalFilter, imgSplitTonal, wetNL, wetNR);
+        }
 
         const double wetMix = smoothEnable * topologyFade;
         tL = dryTL + (wetTL - dryTL) * wetMix;
@@ -783,6 +785,17 @@ public:
         runSoloStream(activeTonalStereoMode, smoothTonalPan, smoothTonalWidth, soloTonalFilter, inNL, inNR, outNL, outNR);
     }
 
+    // ---- linear-phase support (LinearPhaseEngine reads the band state; dynamics detection is unchanged) ----
+    void setLinearPhase(bool lp) noexcept { linearPhase = lp; }
+    double linearMagDb(bool tonal, double f) const noexcept { return (tonal ? tonalFilter[0] : transFilter[0]).getMagnitudeDb(f, sr); }
+    // out[10]: wet mix, freq, Q, effective Transient dB, effective Tonal dB, type, slope, Transient stereo mode, Tonal stereo mode, reserved
+    void linearParams(double* o) const noexcept {
+        o[0] = smoothEnable * topologyFade; o[1] = std::exp(smoothLogFreq); o[2] = smoothQ;
+        o[3] = smoothTransGain + smoothTransDynDb; o[4] = smoothTonalGain + smoothTonalDynDb;
+        o[5] = (double) static_cast<int>(activeType); o[6] = (double) activeSlope;
+        o[7] = (double) static_cast<int>(activeTransStereoMode); o[8] = (double) static_cast<int>(activeTonalStereoMode); o[9] = 0.0;
+    }
+
     double getTransientGainDeltaDb() const noexcept { return lastTransGainDeltaDb; }
     double getTonalGainDeltaDb() const noexcept { return lastTonalGainDeltaDb; }
     double getGainDeltaDb() const noexcept {
@@ -792,6 +805,7 @@ public:
     }
 
 private:
+    bool linearPhase = false;
     static inline void processSingleStream(StereoMode mode, double panPct, double widthPct,
                                            std::array<CascadedFilter64, 2>& flt,
                                            std::array<ZeroPhaseBandSplitter64, 2>& imgSplit,

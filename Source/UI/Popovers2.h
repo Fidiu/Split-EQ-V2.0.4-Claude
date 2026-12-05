@@ -193,4 +193,45 @@ private:
     FidiuSplitEQAudioProcessor& proc; juce::TextEditor filter; FButton close{ "", FButton::Icon }; std::vector<fidiu::PeerInstanceInfo> peers;
 };
 
+// ------------------------------------------------------------------------------------------------
+// Masking picker: choose which other Split EQ instance in the session this track is compared against.
+class MaskPop : public PopCard {
+public:
+    MaskPop(Ctx c, std::function<void()> changed) : cx(c), onChanged(std::move(changed)) { refresh(); }
+    static constexpr int kW = 360;
+    int wantedHeight() const { return 12 + 22 + 34 + 10 + (int) juce::jmax<size_t>(1, peers.size()) * 32 + 40; }
+    void refresh() { peers = fidiu::InstanceRegistry::getInstance().getPeerInstances(cx.proc.getInstanceId()); repaint(); }
+    void paint(juce::Graphics& g) override {
+        PopCard::paint(g); const auto& pl = pal(); drawSection(g, tr("Inter-instance masking", "Mascare \303\256ntre instan\310\233e"), juce::Rectangle<int>(14, 12, getWidth() - 28, 18));
+        const bool on = cx.ps.g.maskingOn.getBool(); auto sw = juce::Rectangle<float>((float) getWidth() - 14 - 46, 34, 46, 24);
+        g.setColour(on ? pl.violet.withAlpha(0.9f) : juce::Colours::black.withAlpha(0.35f)); g.fillRoundedRectangle(sw, 12.0f);
+        g.setColour(juce::Colours::white); g.fillEllipse(sw.getX() + (on ? 24.0f : 3.0f), sw.getY() + 3, 18, 18);
+        g.setColour(pl.text); g.setFont(uiSemi(12.5f)); g.drawText(on ? tr("Masking on", "Mascare activ\304\203") : tr("Masking off", "Mascare oprit\304\203"), juce::Rectangle<int>(14, 34, 180, 24), juce::Justification::centredLeft);
+        const auto sel = cx.proc.getSelectedMaskingPeerId(); int y = 70;
+        if (peers.empty()) { g.setColour(pl.text3); g.setFont(ui(11.5f)); g.drawText(tr("Open Split EQ on another track to compare.", "Deschide Split EQ pe alt\304\203 pist\304\203 pentru comparare."), juce::Rectangle<int>(14, y, getWidth() - 28, 30), juce::Justification::centredLeft, true); y += 32; }
+        for (auto& p : peers) {
+            auto r = juce::Rectangle<float>(10, (float) y, (float) getWidth() - 20, 28); const bool s = p.id == sel;
+            g.setColour(s ? pl.violet.withAlpha(0.18f) : juce::Colours::black.withAlpha(0.2f)); g.fillRoundedRectangle(r, 7.0f); g.setColour(s ? pl.violet : pl.line2); g.drawRoundedRectangle(r, 7.0f, 1.0f);
+            g.setColour(s ? pl.violet : pl.text3); g.fillEllipse(r.getX() + 10, r.getCentreY() - 4, 8, 8);
+            g.setColour(pl.text); g.setFont(uiSemi(12.0f)); g.drawText(p.displayName, r.withTrimmedLeft(28).withTrimmedRight(70), juce::Justification::centredLeft, true);
+            g.setColour(pl.text2); g.setFont(uiSemi(10.5f)); g.drawText(tr("Open", "Deschide"), r.removeFromRight(62), juce::Justification::centred);
+            y += 32;
+        }
+        g.setColour(pl.text3); g.setFont(ui(10.5f)); g.drawText(tr("Red zones show where the chosen track masks this one.", "Zonele ro\310\231ii arat\304\203 unde pista aleas\304\203 mascheaz\304\203 aceast\304\203 pist\304\203."), juce::Rectangle<int>(14, getHeight() - 30, getWidth() - 28, 20), juce::Justification::centredLeft, true);
+    }
+    void mouseDown(const juce::MouseEvent& e) override {
+        if (juce::Rectangle<int>(10, 30, getWidth() - 20, 32).contains(e.getPosition())) { cx.ps.g.maskingOn.toggle(); if (cx.ps.g.maskingOn.getBool()) prefs().anSC = true; onChanged(); repaint(); return; }
+        int y = 70; if (peers.empty()) y += 32;
+        for (auto& p : peers) {
+            if (e.y >= y && e.y < y + 28) {
+                if (e.x > getWidth() - 74) fidiu::InstanceRegistry::getInstance().openInstanceEditor(p.id);
+                else { cx.proc.setSelectedMaskingPeer(p.id, p.displayName); cx.ps.g.maskingOn.commitBool(true); prefs().anSC = true; prefs().save(); onChanged(); }
+                repaint(); return; }
+            y += 32;
+        }
+    }
+private:
+    Ctx cx; std::function<void()> onChanged; std::vector<fidiu::PeerInstanceInfo> peers;
+};
+
 } // namespace fidiu::ui

@@ -151,7 +151,7 @@ public:
         freezeBtn.setButtonText(tr("Freeze", "\303\216nghea\310\233\304\203")); freezeBtn.onClick = [this] { prefs().freeze = !prefs().freeze; onFreeze(prefs().freeze); };
         grabBtn.setButtonText("Spectrum Grab"); grabBtn.onClick = [this] { prefs().grabOn = !prefs().grabOn; prefs().save(); changed(); };
         speed.setItems({ "Slow", "Medium", "Fast" }); speed.setSmall(true); addAndMakeVisible(speed); speed.onChange = [this](int i) { cx.ps.g.analyzerSpeed.commit((float) i); };
-        tilt.setRange(0, 9, 3, 0.5); tilt.accent = pal().amber; addAndMakeVisible(tilt); tilt.onInput = [this](double v) { prefs().tilt = (float) v; prefs().save(); changed(); };
+        tilt.setRange(0, 9, 4.5, 0.5); tilt.accent = pal().amber; addAndMakeVisible(tilt); tilt.onInput = [this](double v) { prefs().tilt = (float) v; prefs().save(); changed(); };
         peerBtn.chevron(); peerBtn.alignLeft(); peerBtn.textFn([this] { return peerName(); }); addAndMakeVisible(peerBtn);
         peerBtn.onClick = [this] { juce::PopupMenu m; auto peers = fidiu::InstanceRegistry::getInstance().getPeerInstances(cx.proc.getInstanceId()); const auto cur = cx.proc.getSelectedMaskingPeerId();
             if (peers.empty()) m.addItem(tr("No other instance", "Nicio alt\304\203 instan\310\233\304\203"), false, false, [] {});

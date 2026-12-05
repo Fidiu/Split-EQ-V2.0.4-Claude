@@ -159,6 +159,7 @@ public:
     FButton& alignLeft(bool b = true) { leftAlign = b; return *this; }
     void setOn(bool b) { if (on != b) { on = b; repaint(); } }
     bool isOn() const noexcept { return on; }
+    FButton& ghostStyle(bool b = true) { ghost = b; repaint(); return *this; }
     void setWarn(bool b) { if (warn != b) { warn = b; repaint(); } }
 
     void paintButton(juce::Graphics& g, bool over, bool down) override {
@@ -175,6 +176,7 @@ public:
         if (over || down) { bg = bg.interpolatedWith(juce::Colours::white, p.light ? 0.0f : 0.07f); if (!on) fg = p.text; }
         if (down) bg = bg.brighter(0.05f);
         if (!isEnabled()) { fg = fg.withAlpha(0.4f); }
+        if (ghost && !on && style != Power) { border = juce::Colours::transparentBlack; if (!(over || down)) bg = juce::Colours::transparentBlack; else border = p.line; }
         if (bg.getAlpha() > 0) { g.setColour(bg); g.fillRoundedRectangle(r, rad); }
         if (border.getAlpha() > 0) { g.setColour(border); g.drawRoundedRectangle(r, rad, 1.0f); }
         if (style == Bar && (over || down)) { g.setColour(p.text.withAlpha(0.06f)); g.fillRoundedRectangle(r, rad); }
@@ -215,7 +217,7 @@ public:
     }
 private:
     Style style; juce::Colour acc; bool useAcc = false; std::function<juce::Colour()> accFn; IconFn iconFn;
-    std::function<juce::Colour()> dotFn; juce::String lead; std::function<juce::String()> trailFn, txtFn; bool hasChevron = false, leftAlign = false, on = false, warn = false;
+    std::function<juce::Colour()> dotFn; juce::String lead; std::function<juce::String()> trailFn, txtFn; bool hasChevron = false, leftAlign = false, on = false, warn = false, ghost = false;
 };
 
 // ----------------------------------------------------------------------------------------------
