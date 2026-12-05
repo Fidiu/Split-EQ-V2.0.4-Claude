@@ -1,0 +1,1021 @@
+#pragma once
+#include <cmath>
+#include <algorithm>
+#include <array>
+
+namespace fidiu {
+
+static constexpr double kInvSqrt2 = 0.70710678118654752440;
+
+enum class FilterType : int { Bell = 0, LowShelf, HighShelf, LowCut, HighCut, Notch };
+enum class StereoMode : int { Stereo = 0, Left, Right, Mid, Side, PanWidth };
+enum class DynamicsTarget : int { Transient = 0, Tonal, Both };
+enum class DynamicsMode : int { Compress = 0, Expand };
+enum class SidechainScope : int { Broadband = 0, InBand };
+enum class SidechainSource : int { All = 0, Split, External };
+
+struct BandSpec {
+    int id;
+    bool enabled;
+    FilterType type;
+    double freqHz;
+    double q;
+    double transientGainDb;
+    double tonalGainDb;
+    StereoMode stereoMode;
+    double pan;
+    double width;
+    bool dynEnabled;
+    double thresholdDb;
+    double ratio;
+    double rangeDb;
+    int slopeIndex = 1; // 0=6, 1=12, 2=18, 3=24, 4=36, 5=48 dB/oct
+    bool separateTonalStereo = false;
+    StereoMode tonalStereoMode = StereoMode::Stereo;
+    double tonalPan = 0.0;
+    double tonalWidth = 100.0;
+};
+
+struct BandDynParams {
+    bool enabled = false;
+    DynamicsMode mode = DynamicsMode::Compress;
+    double rangeDb = 6.0;
+    double ceilingDb = 18.0;
+    double thresholdDb = -18.0;
+    double ratio = 3.0;
+    double attackMs = 12.0;
+    double releaseMs = 110.0;
+};
+
+/**
+ * 64-bit Topology-Preserving Transform (TPT) Zero-Delay Feedback 1-Pole Filter.
+ * Unconditionally stable under fast time-varying frequency sweeps with zero clicks.
+ */
+class FirstOrder64 {
+public:
+    void reset() noexcept { s1 = 0.0; }
+
+    void update(bool isHighPass, double freqHz, double sr) noexcept {
+        constexpr double pi = 3.14159265358979323846;
+        hp = isHighPass;
+        const double f0 = std::clamp(freqHz, 10.0, sr * 0.485);
+        gTan = std::tan(pi * f0 / sr);
+        G = gTan / (1.0 + gTan);
+    }
+
+    inline double process(double x) noexcept {
+        const double v = (x - s1) * G;
+        const double lp = v + s1;
+        s1 = lp + v;
+        return hp ? (x - lp) : lp;
+    }
+
+    double getMagnitudeDb(double evalFreqHz, double sr) const noexcept {
+        constexpr double pi = 3.14159265358979323846;
+        const double w = std::tan(pi * std::clamp(evalFreqHz, 8.0, sr * 0.495) / sr);
+        const double denSq = std::max(1e-18, gTan * gTan + w * w);
+        const double numSq = hp ? (w * w) : (gTan * gTan);
+        return 10.0 * std::log10(std::max(1e-12, numSq / denSq));
+    }
+
+private:
+    bool hp = false;
+    double gTan = 0.01;
+    double G = 0.01;
+    double s1 = 0.0;
+};
+
+/**
+ * 64-bit Cytomic Topology-Preserving Transform (TPT) Zero-Delay Feedback State Variable Filter.
+ * Mastering-grade topology:
+ * - Unconditionally stable under rapid audio-rate modulation (Freq, Q, Dynamic Gain).
+ * - Eliminates Direct-Form II Transposed state spikes, clicks, and low-frequency quantization noise.
+ */
+class Biquad64 {
+public:
+    void reset() noexcept { ic1eq = 0.0; ic2eq = 0.0; }
+
+    void update(FilterType type, double freqHz, double qVal, double gainDb, double sr, bool analogMatchedHF) noexcept {
+        constexpr double pi = 3.14159265358979323846;
+        const double f0 = std::clamp(freqHz, 10.0, sr * 0.485);
+        const double qBase = std::clamp(qVal, 0.2, 18.0);
+        // Gentle analog-matched HF bandwidth compensation near Nyquist while keeping SVF strictly passive
+        const double hfComp = analogMatchedHF
+            ? 1.0 + 0.34 * std::pow(f0 / (sr * 0.5), 2.0)
+            : 1.0;
+        const double Q = std::clamp(qBase / hfComp, 0.2, 18.0);
+        const double A = std::pow(10.0, std::clamp(gainDb, -48.0, 48.0) / 40.0);
+        const double gBase = std::tan(pi * f0 / sr);
+
+        double g = gBase;
+        double k = 1.0 / Q;
+
+        switch (type) {
+            case FilterType::Bell:
+                k = 1.0 / (Q * A);
+                m0 = 1.0;
+                m1 = k * (A * A - 1.0);
+                m2 = 0.0;
+                break;
+            case FilterType::LowShelf:
+                g = gBase / std::sqrt(A);
+                k = 1.0 / Q;
+                m0 = 1.0;
+                m1 = k * (A - 1.0);
+                m2 = A * A - 1.0;
+                break;
+            case FilterType::HighShelf:
+                g = gBase * std::sqrt(A);
+                k = 1.0 / Q;
+                m0 = A * A;
+                m1 = k * (1.0 - A) * A;
+                m2 = 1.0 - A * A;
+                break;
+            case FilterType::LowCut:
+                m0 = 1.0;
+                m1 = -k;
+                m2 = -1.0;
+                break;
+            case FilterType::HighCut:
+                m0 = 0.0;
+                m1 = 0.0;
+                m2 = 1.0;
+                break;
+            case FilterType::Notch:
+                m0 = 1.0;
+                m1 = -k;
+                m2 = 0.0;
+                break;
+        }
+
+        gEff = g;
+        kEff = k;
+        a1 = 1.0 / (1.0 + g * (g + k));
+        a2 = g * a1;
+        a3 = g * a2;
+    }
+
+    void updateBandPass(double freqHz, double qVal, double sr) noexcept {
+        constexpr double pi = 3.14159265358979323846;
+        const double f0 = std::clamp(freqHz, 12.0, sr * 0.485);
+        const double Q = std::clamp(qVal, 0.45, 16.0);
+        const double g = std::tan(pi * f0 / sr);
+        const double k = 1.0 / Q;
+
+        gEff = g;
+        kEff = k;
+        a1 = 1.0 / (1.0 + g * (g + k));
+        a2 = g * a1;
+        a3 = g * a2;
+        // Constant 0 dB peak gain band-pass response
+        m0 = 0.0;
+        m1 = k;
+        m2 = 0.0;
+    }
+
+    inline double process(double v0) noexcept {
+        const double v3 = v0 - ic2eq;
+        const double v1 = a1 * ic1eq + a2 * v3;
+        const double v2 = ic2eq + a2 * ic1eq + a3 * v3;
+        ic1eq = 2.0 * v1 - ic1eq;
+        ic2eq = 2.0 * v2 - ic2eq;
+        return m0 * v0 + m1 * v1 + m2 * v2;
+    }
+
+    double getMagnitudeDb(double evalFreqHz, double sr) const noexcept {
+        constexpr double pi = 3.14159265358979323846;
+        const double w = std::tan(pi * std::clamp(evalFreqHz, 8.0, sr * 0.495) / sr);
+        const double g2 = gEff * gEff;
+        const double denRe = g2 - w * w;
+        const double denIm = kEff * gEff * w;
+        const double numRe = m0 * denRe + m2 * g2;
+        const double numIm = m0 * denIm + m1 * gEff * w;
+        const double numSq = numRe * numRe + numIm * numIm;
+        const double denSq = std::max(1e-18, denRe * denRe + denIm * denIm);
+        return 10.0 * std::log10(std::max(1e-12, numSq / denSq));
+    }
+
+private:
+    double gEff = 0.01, kEff = 1.41421356;
+    double a1 = 1.0, a2 = 0.0, a3 = 0.0;
+    double m0 = 1.0, m1 = 0.0, m2 = 0.0;
+    double ic1eq = 0.0, ic2eq = 0.0;
+};
+
+class CascadedFilter64 {
+public:
+    void reset() noexcept {
+        onePole.reset();
+        for (auto& b : biquads) b.reset();
+    }
+
+    void update(FilterType type, double freqHz, double qVal, double gainDb, int slopeIndex,
+                double sr, bool analogMatchedHF) noexcept {
+        const int sIdx = std::clamp(slopeIndex, 0, 5);
+        useOnePole = false;
+        numBiquads = 1;
+
+        if (type == FilterType::LowCut || type == FilterType::HighCut) {
+            const bool isHP = (type == FilterType::LowCut);
+            switch (sIdx) {
+                case 0: // 6 dB/oct
+                    useOnePole = true;
+                    numBiquads = 0;
+                    onePole.update(isHP, freqHz, sr);
+                    break;
+                case 1: // 12 dB/oct
+                    numBiquads = 1;
+                    biquads[0].update(type, freqHz, qVal, 0.0, sr, analogMatchedHF);
+                    break;
+                case 2: // 18 dB/oct
+                    useOnePole = true;
+                    numBiquads = 1;
+                    onePole.update(isHP, freqHz, sr);
+                    biquads[0].update(type, freqHz, qVal, 0.0, sr, analogMatchedHF);
+                    break;
+                case 3: // 24 dB/oct
+                    numBiquads = 2;
+                    biquads[0].update(type, freqHz, qVal, 0.0, sr, analogMatchedHF);
+                    biquads[1].update(type, freqHz, 0.70710678, 0.0, sr, analogMatchedHF);
+                    break;
+                case 4: // 36 dB/oct
+                    numBiquads = 3;
+                    biquads[0].update(type, freqHz, qVal, 0.0, sr, analogMatchedHF);
+                    biquads[1].update(type, freqHz, 0.70710678, 0.0, sr, analogMatchedHF);
+                    biquads[2].update(type, freqHz, 0.70710678, 0.0, sr, analogMatchedHF);
+                    break;
+                default: // 48 dB/oct
+                    numBiquads = 4;
+                    biquads[0].update(type, freqHz, qVal, 0.0, sr, analogMatchedHF);
+                    biquads[1].update(type, freqHz, 0.70710678, 0.0, sr, analogMatchedHF);
+                    biquads[2].update(type, freqHz, 0.70710678, 0.0, sr, analogMatchedHF);
+                    biquads[3].update(type, freqHz, 0.70710678, 0.0, sr, analogMatchedHF);
+                    break;
+            }
+            return;
+        }
+
+        if (type == FilterType::LowShelf || type == FilterType::HighShelf) {
+            static constexpr double shelfScale[6] = { 0.65, 1.0, 1.35, 1.75, 2.25, 2.80 };
+            if (sIdx >= 3) {
+                numBiquads = 2;
+                const double stageQ = std::clamp(qVal * shelfScale[sIdx] * 0.65, 0.2, 18.0);
+                const double stageGain = gainDb * 0.5;
+                biquads[0].update(type, freqHz, stageQ, stageGain, sr, analogMatchedHF);
+                biquads[1].update(type, freqHz, stageQ, stageGain, sr, analogMatchedHF);
+            } else {
+                numBiquads = 1;
+                const double effQ = std::clamp(qVal * shelfScale[sIdx], 0.2, 18.0);
+                biquads[0].update(type, freqHz, effQ, gainDb, sr, analogMatchedHF);
+            }
+            return;
+        }
+
+        // Bell / Notch: independent Q + Slope skirt steepness
+        if (sIdx <= 2) {
+            static constexpr double bellScale[3] = { 0.74, 1.0, 1.24 };
+            numBiquads = 1;
+            const double effQ = std::clamp(qVal * bellScale[sIdx], 0.2, 18.0);
+            biquads[0].update(type, freqHz, effQ, gainDb, sr, analogMatchedHF);
+        } else {
+            numBiquads = (sIdx == 3) ? 2 : (sIdx == 4 ? 3 : 4);
+            const double stageGain = (type == FilterType::Bell) ? (gainDb / static_cast<double>(numBiquads)) : 0.0;
+            const double effQ = std::clamp(qVal * (1.0 + 0.14 * static_cast<double>(sIdx - 2)), 0.2, 18.0);
+            for (int k = 0; k < numBiquads; ++k) {
+                biquads[static_cast<size_t>(k)].update(type, freqHz, effQ, stageGain, sr, analogMatchedHF);
+            }
+        }
+    }
+
+    inline double process(double x) noexcept {
+        double y = useOnePole ? onePole.process(x) : x;
+        for (int k = 0; k < numBiquads; ++k) {
+            y = biquads[static_cast<size_t>(k)].process(y);
+        }
+        return y;
+    }
+
+    double getMagnitudeDb(double evalFreqHz, double sr) const noexcept {
+        double db = useOnePole ? onePole.getMagnitudeDb(evalFreqHz, sr) : 0.0;
+        for (int k = 0; k < numBiquads; ++k) {
+            db += biquads[static_cast<size_t>(k)].getMagnitudeDb(evalFreqHz, sr);
+        }
+        return db;
+    }
+
+private:
+    bool useOnePole = false;
+    int numBiquads = 1;
+    FirstOrder64 onePole;
+    std::array<Biquad64, 4> biquads;
+};
+
+/**
+ * 64-bit Zero-Phase-Error Complementary Band Splitter for Frequency-Targeted Stereo Imaging.
+ * Splits any input x into targeted band component `band` and exact algebraic complement `rem`:
+ *   1. Amplitude-complementary: H_band(jw) + H_rem(jw) === 1 (zero phase distortion, zero latency, bit-exact unity null).
+ *   2. Power-complementary:     |H_band(jw)|^2 + |H_rem(jw)|^2 === 1 (zero crossover dip or resonant overshoot).
+ *   3. Quadrature-orthogonal:   Re(H_band(jw) * conj(H_rem(jw))) === 0 (zero comb-filtering under pan/width modulation).
+ */
+class ZeroPhaseBandSplitter64 {
+public:
+    enum class Mode : int { Low = 0, High, Band };
+
+    void reset() noexcept {
+        s1 = 0.0;
+        ic1eq = 0.0;
+        ic2eq = 0.0;
+    }
+
+    void update(FilterType type, double freqHz, double qVal, double sr) noexcept {
+        constexpr double pi = 3.14159265358979323846;
+        const double f0 = std::clamp(freqHz, 12.0, sr * 0.485);
+        const double g = std::tan(pi * f0 / sr);
+
+        if (type == FilterType::LowShelf || type == FilterType::LowCut) {
+            mode = Mode::Low;
+            onePoleG = g / (1.0 + g);
+        } else if (type == FilterType::HighShelf || type == FilterType::HighCut) {
+            mode = Mode::High;
+            onePoleG = g / (1.0 + g);
+        } else {
+            mode = Mode::Band;
+            const double Q = std::clamp(qVal, 0.35, 12.0);
+            k = 1.0 / Q;
+            a1 = 1.0 / (1.0 + g * (g + k));
+            a2 = g * a1;
+            a3 = g * a2;
+        }
+    }
+
+    inline void split(double x, double& band, double& rem) noexcept {
+        if (mode == Mode::Band) {
+            const double v3 = x - ic2eq;
+            const double v1 = a1 * ic1eq + a2 * v3;
+            const double v2 = ic2eq + a2 * ic1eq + a3 * v3;
+            ic1eq = 2.0 * v1 - ic1eq;
+            ic2eq = 2.0 * v2 - ic2eq;
+            band = k * v1;
+            rem = x - band;
+            return;
+        }
+
+        const double v = (x - s1) * onePoleG;
+        const double lp = v + s1;
+        s1 = lp + v;
+        if (mode == Mode::Low) {
+            band = lp;
+            rem = x - lp;
+        } else {
+            band = x - lp;
+            rem = lp;
+        }
+    }
+
+private:
+    Mode mode = Mode::Band;
+    double onePoleG = 0.01;
+    double s1 = 0.0;
+    double k = 1.0;
+    double a1 = 1.0, a2 = 0.0, a3 = 0.0;
+    double ic1eq = 0.0, ic2eq = 0.0;
+};
+
+/**
+ * Mastering-grade constant-power True-Stereo Pan + mono-safe orthonormal M/S Width processor.
+ * - Width in [0.0, 2.0]: 0% = mono-safe bass centering (0 dB loudness jump on mono),
+ *   100% = bit-exact unity, 200% = balanced M/S widening (+6 dB Side, -6 dB Mid).
+ * - Pan in [-1.0, +1.0]: exact 0.000 dB constant-power law for centered/mono content
+ *   while folding the opposite stereo channel cleanly into the target side at hard L/R.
+ */
+inline void applyConstantPowerPanWidth(double& l, double& r, double panNorm, double widthNorm) noexcept {
+    const double w = std::clamp(widthNorm, 0.0, 2.0);
+    if (std::abs(w - 1.0) > 1.0e-12) {
+        const double m = (l + r) * kInvSqrt2;
+        const double s = (l - r) * kInvSqrt2;
+        double gM = 1.0;
+        double gS = w;
+        if (w > 1.0) {
+            const double u = w - 1.0;
+            gS = 1.0 + u;
+            gM = 1.0 - 0.5 * u;
+        }
+        const double mW = m * gM;
+        const double sW = s * gS;
+        l = (mW + sW) * kInvSqrt2;
+        r = (mW - sW) * kInvSqrt2;
+    }
+
+    const double pClamped = std::clamp(panNorm, -1.0, 1.0);
+    if (std::abs(pClamped) > 1.0e-12) {
+        constexpr double halfPi = 1.57079632679489661923;
+        const double p = std::abs(pClamped);
+        const double angle = p * halfPi;
+        const double c = std::cos(angle);
+        const double s = std::sin(angle);
+        const double mag = std::sqrt(1.0 + s * s);
+        const double beta = 0.5 * s;
+        const double wKeep = (1.0 - beta) * mag;
+        const double wCross = beta * mag;
+        if (pClamped < 0.0) {
+            const double nl = l * wKeep + r * wCross;
+            const double nr = r * c;
+            l = nl;
+            r = nr;
+        } else {
+            const double nl = l * c;
+            const double nr = r * wKeep + l * wCross;
+            l = nl;
+            r = nr;
+        }
+    }
+}
+
+/**
+ * 64-bit Dynamic Split EQ Band with:
+ * - Cytomic TPT ZDF SVF audio-rate stable filtering
+ * - Orthonormal constant-power M/S matrix + zero-phase-error frequency-targeted Pan/Width imaging
+ * - Stereo-aware targeted sidechain detection (Stereo RMS, Left, Right, Mid, Side, Pan/Width)
+ * - Per-sample parameter smoothing (log-frequency, Q, gains, pan, width)
+ * - Click-free band enable crossfade & click-free topology swap (FilterType / Slope / StereoMode)
+ * - Soft-knee (4 dB) RMS-hybrid independent Transient & Tonal Dynamics with sub-block audio-rate SVF updates
+ */
+class DynamicSplitBand64 {
+public:
+    void prepare(double sampleRate) noexcept {
+        sr = std::max(8000.0, sampleRate);
+        paramSmooth = 1.0 - std::exp(-1.0 / std::max(1.0, 0.006 * sr));  // 6 ms smooth parameter tracking
+        enableSmooth = 1.0 - std::exp(-1.0 / std::max(1.0, 0.007 * sr)); // 7 ms smooth enable crossfade
+        dynSmooth = 1.0 - std::exp(-1.0 / std::max(1.0, 0.002 * sr));    // 2 ms anti-ripple GR smoother
+        topologyStep = 1.0 / std::max(16.0, 0.0035 * sr);                // 3.5 ms linear fade-out/in on topology switch
+        initialized = false;
+        reset();
+    }
+
+    void reset() noexcept {
+        for (int i = 0; i < 2; ++i) {
+            transFilter[i].reset();
+            tonalFilter[i].reset();
+            imgSplitTrans[i].reset();
+            imgSplitTonal[i].reset();
+            scFilterTrans[i].reset();
+            scFilterTonal[i].reset();
+            for (int st = 0; st < 2; ++st) {
+                soloTransFilter[i][st].reset();
+                soloTonalFilter[i][st].reset();
+            }
+        }
+        envEnergyTrans = 0.0;
+        envEnergyTonal = 0.0;
+        smoothTransDynDb = 0.0;
+        smoothTonalDynDb = 0.0;
+        lastTransGainDeltaDb = 0.0;
+        lastTonalGainDeltaDb = 0.0;
+        subBlockCounter = 0;
+        topologyFade = 1.0;
+    }
+
+    void configure(const BandSpec& s, bool analogHF,
+                   const BandDynParams& transDyn, const BandDynParams& tonalDyn,
+                   SidechainScope scScope, SidechainSource scSource) noexcept {
+        spec = s;
+        analogMatchedHF = analogHF;
+        transDynParams = transDyn;
+        tonalDynParams = tonalDyn;
+        const bool scModeChanged = initialized && (scSource != lastScSource || scScope != lastScScope);
+        scope = scScope;
+        source = scSource;
+        lastScScope = scScope;
+        lastScSource = scSource;
+        if (scModeChanged) {
+            scFilterTrans[0].reset();
+            scFilterTrans[1].reset();
+            scFilterTonal[0].reset();
+            scFilterTonal[1].reset();
+            envEnergyTrans = 0.0;
+            envEnergyTonal = 0.0;
+        }
+
+        attCoeffTrans = std::exp(-1.0 / std::max(1.0, std::max(0.8, transDyn.attackMs) * 0.001 * sr));
+        relCoeffTrans = std::exp(-1.0 / std::max(1.0, std::max(10.0, transDyn.releaseMs) * 0.001 * sr));
+        attCoeffTonal = std::exp(-1.0 / std::max(1.0, std::max(1.5, tonalDyn.attackMs) * 0.001 * sr));
+        relCoeffTonal = std::exp(-1.0 / std::max(1.0, std::max(15.0, tonalDyn.releaseMs) * 0.001 * sr));
+
+        targetLogFreq = std::log(std::clamp(s.freqHz, 10.0, sr * 0.485));
+        targetQ = std::clamp(s.q, 0.2, 18.0);
+        targetTransGain = std::clamp(s.transientGainDb, -32.0, 32.0);
+        targetTonalGain = std::clamp(s.tonalGainDb, -32.0, 32.0);
+
+        targetTransStereoMode = s.stereoMode;
+        targetTransPan = std::clamp(s.pan, -100.0, 100.0);
+        targetTransWidth = std::clamp(s.width, 0.0, 200.0);
+
+        targetTonalStereoMode = s.separateTonalStereo ? s.tonalStereoMode : s.stereoMode;
+        targetTonalPan = std::clamp(s.separateTonalStereo ? s.tonalPan : s.pan, -100.0, 100.0);
+        targetTonalWidth = std::clamp(s.separateTonalStereo ? s.tonalWidth : s.width, 0.0, 200.0);
+
+        if (!initialized) {
+            activeType = s.type;
+            activeSlope = std::clamp(s.slopeIndex, 0, 5);
+            activeTransStereoMode = targetTransStereoMode;
+            activeTonalStereoMode = targetTonalStereoMode;
+            smoothEnable = s.enabled ? 1.0 : 0.0;
+            topologyFade = 1.0;
+            smoothLogFreq = targetLogFreq;
+            smoothQ = targetQ;
+            smoothTransGain = targetTransGain;
+            smoothTonalGain = targetTonalGain;
+            smoothTransPan = targetTransPan;
+            smoothTransWidth = targetTransWidth;
+            smoothTonalPan = targetTonalPan;
+            smoothTonalWidth = targetTonalWidth;
+            initialized = true;
+            updateFiltersNow();
+            updateSoloAndScFiltersNow();
+        } else if (!spec.enabled) {
+            // Keep disabled bands' smoothed freq/Q/topology and solo isolation filters synced
+            // so activating Band Solo (T, N, or T+N) on an OFF band isolates the exact frequency immediately.
+            activeType = s.type;
+            activeSlope = std::clamp(s.slopeIndex, 0, 5);
+            activeTransStereoMode = targetTransStereoMode;
+            activeTonalStereoMode = targetTonalStereoMode;
+            smoothLogFreq = targetLogFreq;
+            smoothQ = targetQ;
+            smoothTransGain = targetTransGain;
+            smoothTonalGain = targetTonalGain;
+            smoothTransPan = targetTransPan;
+            smoothTransWidth = targetTransWidth;
+            smoothTonalPan = targetTonalPan;
+            smoothTonalWidth = targetTonalWidth;
+            updateFiltersNow();
+            updateSoloAndScFiltersNow();
+        } else if (s.type != lastSoloType) {
+            updateSoloAndScFiltersNow();
+        }
+    }
+
+    inline void processStereo(double& tL, double& tR, double& nL, double& nR, double extL, double extR) noexcept {
+        // Smooth enable crossfade (prevents pop on Band Bypass / Delete / Solo)
+        const double targetEn = spec.enabled ? 1.0 : 0.0;
+        smoothEnable += (targetEn - smoothEnable) * enableSmooth;
+        if (smoothEnable < 1.0e-6 && !spec.enabled) {
+            smoothEnable = 0.0;
+            envEnergyTrans *= 0.99;
+            envEnergyTonal *= 0.99;
+            smoothTransDynDb *= 0.95;
+            smoothTonalDynDb *= 0.95;
+            lastTransGainDeltaDb = smoothTransDynDb;
+            lastTonalGainDeltaDb = smoothTonalDynDb;
+            // Snap topology silently while completely faded out
+            if (activeType != spec.type
+                || activeSlope != std::clamp(spec.slopeIndex, 0, 5)
+                || activeTransStereoMode != targetTransStereoMode
+                || activeTonalStereoMode != targetTonalStereoMode) {
+                activeType = spec.type;
+                activeSlope = std::clamp(spec.slopeIndex, 0, 5);
+                activeTransStereoMode = targetTransStereoMode;
+                activeTonalStereoMode = targetTonalStereoMode;
+                transFilter[0].reset(); transFilter[1].reset();
+                tonalFilter[0].reset(); tonalFilter[1].reset();
+                imgSplitTrans[0].reset(); imgSplitTrans[1].reset();
+                imgSplitTonal[0].reset(); imgSplitTonal[1].reset();
+                scFilterTrans[0].reset(); scFilterTrans[1].reset();
+                scFilterTonal[0].reset(); scFilterTonal[1].reset();
+                smoothLogFreq = targetLogFreq;
+                smoothQ = targetQ;
+                smoothTransGain = targetTransGain;
+                smoothTonalGain = targetTonalGain;
+                smoothTransPan = targetTransPan;
+                smoothTransWidth = targetTransWidth;
+                smoothTonalPan = targetTonalPan;
+                smoothTonalWidth = targetTonalWidth;
+                updateFiltersNow();
+                updateSoloAndScFiltersNow();
+            }
+            return;
+        }
+
+        // Click-free discrete topology swap (FilterType / Slope / Transient or Tonal StereoMode):
+        // Fade wet contribution to 0 over 3.5 ms, reset & swap filter state silently, fade back in over 3.5 ms.
+        const int targetSlope = std::clamp(spec.slopeIndex, 0, 5);
+        const bool topologyChanged = (activeType != spec.type)
+            || (activeSlope != targetSlope)
+            || (activeTransStereoMode != targetTransStereoMode)
+            || (activeTonalStereoMode != targetTonalStereoMode);
+        if (topologyChanged) {
+            topologyFade = std::max(0.0, topologyFade - topologyStep);
+            if (topologyFade <= 0.0) {
+                activeType = spec.type;
+                activeSlope = targetSlope;
+                activeTransStereoMode = targetTransStereoMode;
+                activeTonalStereoMode = targetTonalStereoMode;
+                transFilter[0].reset(); transFilter[1].reset();
+                tonalFilter[0].reset(); tonalFilter[1].reset();
+                imgSplitTrans[0].reset(); imgSplitTrans[1].reset();
+                imgSplitTonal[0].reset(); imgSplitTonal[1].reset();
+                scFilterTrans[0].reset(); scFilterTrans[1].reset();
+                scFilterTonal[0].reset(); scFilterTonal[1].reset();
+                updateFiltersNow();
+                updateSoloAndScFiltersNow();
+            }
+        } else if (topologyFade < 1.0) {
+            topologyFade = std::min(1.0, topologyFade + topologyStep);
+        }
+
+        // 1. Independent Transient Dynamic Compression / Expansion (stereo-aware soft-knee RMS-hybrid)
+        if (transDynParams.enabled) {
+            double scL = 0.0, scR = 0.0;
+            if (source == SidechainSource::External) {
+                scL = extL; scR = extR;
+            } else if (source == SidechainSource::Split) {
+                scL = tL; scR = tR;
+            } else {
+                scL = tL + nL; scR = tR + nR;
+            }
+
+            if (scope == SidechainScope::InBand) {
+                scL = scFilterTrans[0].process(scL);
+                scR = scFilterTrans[1].process(scR);
+            }
+
+            const double energy = computeTargetedScEnergy(scL, scR, activeTransStereoMode, smoothTransPan);
+            envEnergyTrans = (energy > envEnergyTrans)
+                ? (attCoeffTrans * envEnergyTrans + (1.0 - attCoeffTrans) * energy)
+                : (relCoeffTrans * envEnergyTrans + (1.0 - relCoeffTrans) * energy);
+
+            const double envRms = std::sqrt(std::max(0.0, envEnergyTrans));
+            const double envDb = 20.0 * std::log10(std::max(1e-7, envRms));
+            const double ceilCap = std::clamp(transDynParams.ceilingDb, 0.0, 18.0);
+            const double gr = computeSoftKneeGr(envDb, transDynParams.thresholdDb, transDynParams.ratio, transDynParams.rangeDb, ceilCap);
+            const double targetDyn = (transDynParams.mode == DynamicsMode::Compress) ? -gr : gr;
+            smoothTransDynDb += (targetDyn - smoothTransDynDb) * dynSmooth;
+            smoothTransDynDb = std::clamp(smoothTransDynDb, -ceilCap, ceilCap);
+            lastTransGainDeltaDb = smoothTransDynDb;
+        } else {
+            smoothTransDynDb += (0.0 - smoothTransDynDb) * dynSmooth;
+            if (std::abs(smoothTransDynDb) < 1.0e-5) smoothTransDynDb = 0.0;
+            lastTransGainDeltaDb = smoothTransDynDb;
+        }
+
+        // 2. Independent Tonal Dynamic Compression / Expansion (stereo-aware soft-knee RMS-hybrid)
+        if (tonalDynParams.enabled) {
+            double scL = 0.0, scR = 0.0;
+            if (source == SidechainSource::External) {
+                scL = extL; scR = extR;
+            } else if (source == SidechainSource::Split) {
+                scL = nL; scR = nR;
+            } else {
+                scL = tL + nL; scR = tR + nR;
+            }
+
+            if (scope == SidechainScope::InBand) {
+                scL = scFilterTonal[0].process(scL);
+                scR = scFilterTonal[1].process(scR);
+            }
+
+            const double energy = computeTargetedScEnergy(scL, scR, activeTonalStereoMode, smoothTonalPan);
+            envEnergyTonal = (energy > envEnergyTonal)
+                ? (attCoeffTonal * envEnergyTonal + (1.0 - attCoeffTonal) * energy)
+                : (relCoeffTonal * envEnergyTonal + (1.0 - relCoeffTonal) * energy);
+
+            const double envRms = std::sqrt(std::max(0.0, envEnergyTonal));
+            const double envDb = 20.0 * std::log10(std::max(1e-7, envRms));
+            const double ceilCap = std::clamp(tonalDynParams.ceilingDb, 0.0, 18.0);
+            const double gr = computeSoftKneeGr(envDb, tonalDynParams.thresholdDb, tonalDynParams.ratio, tonalDynParams.rangeDb, ceilCap);
+            const double targetDyn = (tonalDynParams.mode == DynamicsMode::Compress) ? -gr : gr;
+            smoothTonalDynDb += (targetDyn - smoothTonalDynDb) * dynSmooth;
+            smoothTonalDynDb = std::clamp(smoothTonalDynDb, -ceilCap, ceilCap);
+            lastTonalGainDeltaDb = smoothTonalDynDb;
+        } else {
+            smoothTonalDynDb += (0.0 - smoothTonalDynDb) * dynSmooth;
+            if (std::abs(smoothTonalDynDb) < 1.0e-5) smoothTonalDynDb = 0.0;
+            lastTonalGainDeltaDb = smoothTonalDynDb;
+        }
+
+        // 3. Per-sample parameter smoothing + audio-rate (8-sample) TPT SVF coefficient updates
+        smoothLogFreq    += (targetLogFreq - smoothLogFreq) * paramSmooth;
+        smoothQ          += (targetQ - smoothQ) * paramSmooth;
+        smoothTransGain  += (targetTransGain - smoothTransGain) * paramSmooth;
+        smoothTonalGain  += (targetTonalGain - smoothTonalGain) * paramSmooth;
+        smoothTransPan   += (targetTransPan - smoothTransPan) * paramSmooth;
+        smoothTransWidth += (targetTransWidth - smoothTransWidth) * paramSmooth;
+        smoothTonalPan   += (targetTonalPan - smoothTonalPan) * paramSmooth;
+        smoothTonalWidth += (targetTonalWidth - smoothTonalWidth) * paramSmooth;
+
+        if ((subBlockCounter++ & 7) == 0) {
+            const double effTransGain = smoothTransGain + smoothTransDynDb;
+            const double effTonalGain = smoothTonalGain + smoothTonalDynDb;
+            const bool paramsMoved = std::abs(smoothLogFreq - lastCoeffLogFreq) > 1e-6
+                || std::abs(smoothQ - lastCoeffQ) > 1e-5
+                || std::abs(effTransGain - lastCoeffTransGain) > 1e-4
+                || std::abs(effTonalGain - lastCoeffTonalGain) > 1e-4
+                || (analogMatchedHF != lastCoeffAnalogHF);
+            if (paramsMoved) {
+                updateFiltersNow();
+                if (std::abs(smoothLogFreq - lastSoloLogFreq) > 1e-5 || std::abs(smoothQ - lastSoloQ) > 1e-4) {
+                    updateSoloAndScFiltersNow();
+                }
+            }
+        }
+
+        const double dryTL = tL, dryTR = tR, dryNL = nL, dryNR = nR;
+        double wetTL = tL, wetTR = tR, wetNL = nL, wetNR = nR;
+
+        // 4. Independent Targeted Stereo Processing per stream (Transient and Tonal can use different modes!)
+        processSingleStream(activeTransStereoMode, smoothTransPan, smoothTransWidth, transFilter, imgSplitTrans, wetTL, wetTR);
+        processSingleStream(activeTonalStereoMode, smoothTonalPan, smoothTonalWidth, tonalFilter, imgSplitTonal, wetNL, wetNR);
+
+        const double wetMix = smoothEnable * topologyFade;
+        tL = dryTL + (wetTL - dryTL) * wetMix;
+        tR = dryTR + (wetTR - dryTR) * wetMix;
+        nL = dryNL + (wetNL - dryNL) * wetMix;
+        nR = dryNR + (wetNR - dryNR) * wetMix;
+    }
+
+    inline bool soloUsesPreEqTap() const noexcept {
+        return spec.type == FilterType::LowCut
+            || spec.type == FilterType::HighCut
+            || spec.type == FilterType::Notch;
+    }
+
+    inline void extractSoloSignal(double inTL, double inTR, double inNL, double inNR,
+                                  double& outTL, double& outTR, double& outNL, double& outNR) noexcept {
+        auto runSoloStream = [&](StereoMode mode, double panVal, double widthVal,
+                                 std::array<std::array<Biquad64, 2>, 2>& flt,
+                                 double inL, double inR, double& oL, double& oR) noexcept {
+            auto runCh = [&](int ch, double x) noexcept {
+                return flt[static_cast<size_t>(ch)][1].process(
+                    flt[static_cast<size_t>(ch)][0].process(x)) * soloMakeupGain;
+            };
+            switch (mode) {
+                case StereoMode::Left:
+                    oL = runCh(0, inL); oR = 0.0;
+                    break;
+                case StereoMode::Right:
+                    oL = 0.0; oR = runCh(1, inR);
+                    break;
+                case StereoMode::Mid: {
+                    const double m = runCh(0, (inL + inR) * kInvSqrt2) * kInvSqrt2;
+                    oL = m; oR = m;
+                    break;
+                }
+                case StereoMode::Side: {
+                    const double s = runCh(1, (inL - inR) * kInvSqrt2) * kInvSqrt2;
+                    oL = s; oR = -s;
+                    break;
+                }
+                case StereoMode::PanWidth:
+                    oL = runCh(0, inL); oR = runCh(1, inR);
+                    if (soloUsesPreEqTap()) {
+                        applyConstantPowerPanWidth(oL, oR,
+                                                   std::clamp(panVal * 0.01, -1.0, 1.0),
+                                                   std::clamp(widthVal * 0.01, 0.0, 2.0));
+                    }
+                    break;
+                case StereoMode::Stereo:
+                default:
+                    oL = runCh(0, inL); oR = runCh(1, inR);
+                    break;
+            }
+        };
+
+        runSoloStream(activeTransStereoMode, smoothTransPan, smoothTransWidth, soloTransFilter, inTL, inTR, outTL, outTR);
+        runSoloStream(activeTonalStereoMode, smoothTonalPan, smoothTonalWidth, soloTonalFilter, inNL, inNR, outNL, outNR);
+    }
+
+    double getTransientGainDeltaDb() const noexcept { return lastTransGainDeltaDb; }
+    double getTonalGainDeltaDb() const noexcept { return lastTonalGainDeltaDb; }
+    double getGainDeltaDb() const noexcept {
+        return std::abs(lastTransGainDeltaDb) >= std::abs(lastTonalGainDeltaDb)
+            ? lastTransGainDeltaDb
+            : lastTonalGainDeltaDb;
+    }
+
+private:
+    static inline void processSingleStream(StereoMode mode, double panPct, double widthPct,
+                                           std::array<CascadedFilter64, 2>& flt,
+                                           std::array<ZeroPhaseBandSplitter64, 2>& imgSplit,
+                                           double& wetL, double& wetR) noexcept {
+        switch (mode) {
+            case StereoMode::Stereo:
+                wetL = flt[0].process(wetL);
+                wetR = flt[1].process(wetR);
+                break;
+            case StereoMode::Left:
+                wetL = flt[0].process(wetL);
+                break;
+            case StereoMode::Right:
+                wetR = flt[1].process(wetR);
+                break;
+            case StereoMode::Mid: {
+                // Orthonormal constant-power 64-bit Mid/Side matrix (M^2 + S^2 === L^2 + R^2)
+                double m = (wetL + wetR) * kInvSqrt2;
+                const double s = (wetL - wetR) * kInvSqrt2;
+                m = flt[0].process(m);
+                wetL = (m + s) * kInvSqrt2;
+                wetR = (m - s) * kInvSqrt2;
+                break;
+            }
+            case StereoMode::Side: {
+                // Orthonormal constant-power 64-bit Mid/Side matrix (M^2 + S^2 === L^2 + R^2)
+                const double m = (wetL + wetR) * kInvSqrt2;
+                double s = (wetL - wetR) * kInvSqrt2;
+                s = flt[1].process(s);
+                wetL = (m + s) * kInvSqrt2;
+                wetR = (m - s) * kInvSqrt2;
+                break;
+            }
+            case StereoMode::PanWidth: {
+                const double eqL = flt[0].process(wetL);
+                const double eqR = flt[1].process(wetR);
+                double bL = 0.0, rL = 0.0, bR = 0.0, rR = 0.0;
+                imgSplit[0].split(eqL, bL, rL);
+                imgSplit[1].split(eqR, bR, rR);
+                applyConstantPowerPanWidth(bL, bR,
+                                           std::clamp(panPct * 0.01, -1.0, 1.0),
+                                           std::clamp(widthPct * 0.01, 0.0, 2.0));
+                wetL = rL + bL;
+                wetR = rR + bR;
+                break;
+            }
+        }
+    }
+
+    static inline double computeTargetedScEnergy(double l, double r, StereoMode mode, double panPct) noexcept {
+        switch (mode) {
+            case StereoMode::Left:
+                return l * l;
+            case StereoMode::Right:
+                return r * r;
+            case StereoMode::Mid: {
+                const double m = (l + r) * kInvSqrt2;
+                return 0.5 * m * m;
+            }
+            case StereoMode::Side: {
+                const double s = (l - r) * kInvSqrt2;
+                return 0.5 * s * s;
+            }
+            case StereoMode::PanWidth: {
+                const double panNorm = std::clamp(panPct * 0.01, -1.0, 1.0);
+                const double wL = 0.5 * (1.0 - 0.5 * panNorm);
+                const double wR = 0.5 * (1.0 + 0.5 * panNorm);
+                return wL * (l * l) + wR * (r * r);
+            }
+            case StereoMode::Stereo:
+            default:
+                return 0.5 * (l * l + r * r);
+        }
+    }
+
+    static inline double computeSoftKneeGr(double envDb, double threshDb, double ratio,
+                                           double rangeDb, double ceilingDb = 18.0, double kneeDb = 4.0) noexcept {
+        const double r = std::max(1.01, ratio);
+        const double slope = 1.0 - 1.0 / r;
+        const double halfKnee = kneeDb * 0.5;
+        const double diff = envDb - threshDb;
+        double over = 0.0;
+        if (diff <= -halfKnee) {
+            over = 0.0;
+        } else if (diff >= halfKnee) {
+            over = diff;
+        } else {
+            const double x = diff + halfKnee;
+            over = (x * x) / (2.0 * kneeDb);
+        }
+        const double maxGr = std::max(0.0, std::min(rangeDb, ceilingDb));
+        return std::min(maxGr, over * slope);
+    }
+
+    void updateFiltersNow() noexcept {
+        const double fHz = std::exp(smoothLogFreq);
+        const double effT = smoothTransGain + smoothTransDynDb;
+        const double effN = smoothTonalGain + smoothTonalDynDb;
+        for (int i = 0; i < 2; ++i) {
+            transFilter[i].update(activeType, fHz, smoothQ, effT, activeSlope, sr, analogMatchedHF);
+            tonalFilter[i].update(activeType, fHz, smoothQ, effN, activeSlope, sr, analogMatchedHF);
+            imgSplitTrans[i].update(activeType, fHz, smoothQ, sr);
+            imgSplitTonal[i].update(activeType, fHz, smoothQ, sr);
+        }
+        lastCoeffLogFreq = smoothLogFreq;
+        lastCoeffQ = smoothQ;
+        lastCoeffTransGain = effT;
+        lastCoeffTonalGain = effN;
+        lastCoeffAnalogHF = analogMatchedHF;
+    }
+
+    void updateSoloAndScFiltersNow() noexcept {
+        const double fHz = std::exp(smoothLogFreq);
+        if (spec.type == FilterType::LowShelf || spec.type == FilterType::LowCut) {
+            soloMakeupGain = 1.15;
+            for (int ch = 0; ch < 2; ++ch) {
+                for (int st = 0; st < 2; ++st) {
+                    soloTransFilter[ch][st].update(FilterType::HighCut, fHz, 0.70710678, 0.0, sr, analogMatchedHF);
+                    soloTonalFilter[ch][st].update(FilterType::HighCut, fHz, 0.70710678, 0.0, sr, analogMatchedHF);
+                }
+                scFilterTrans[ch].update(FilterType::HighCut, fHz, 0.70710678, 0.0, sr, analogMatchedHF);
+                scFilterTonal[ch].update(FilterType::HighCut, fHz, 0.70710678, 0.0, sr, analogMatchedHF);
+            }
+        } else if (spec.type == FilterType::HighShelf || spec.type == FilterType::HighCut) {
+            soloMakeupGain = 1.15;
+            for (int ch = 0; ch < 2; ++ch) {
+                for (int st = 0; st < 2; ++st) {
+                    soloTransFilter[ch][st].update(FilterType::LowCut, fHz, 0.70710678, 0.0, sr, analogMatchedHF);
+                    soloTonalFilter[ch][st].update(FilterType::LowCut, fHz, 0.70710678, 0.0, sr, analogMatchedHF);
+                }
+                scFilterTrans[ch].update(FilterType::LowCut, fHz, 0.70710678, 0.0, sr, analogMatchedHF);
+                scFilterTonal[ch].update(FilterType::LowCut, fHz, 0.70710678, 0.0, sr, analogMatchedHF);
+            }
+        } else {
+            const double qIso = std::clamp(smoothQ * 1.15, 0.55, 14.0);
+            soloMakeupGain = std::min(2.8, 1.0 + 0.34 * std::sqrt(std::max(0.0, qIso - 0.45)));
+            const double scQ = std::clamp(smoothQ, 0.65, 10.0);
+            for (int ch = 0; ch < 2; ++ch) {
+                for (int st = 0; st < 2; ++st) {
+                    soloTransFilter[ch][st].updateBandPass(fHz, qIso, sr);
+                    soloTonalFilter[ch][st].updateBandPass(fHz, qIso, sr);
+                }
+                scFilterTrans[ch].updateBandPass(fHz, scQ, sr);
+                scFilterTonal[ch].updateBandPass(fHz, scQ, sr);
+            }
+        }
+        lastSoloLogFreq = smoothLogFreq;
+        lastSoloQ = smoothQ;
+        lastSoloType = spec.type;
+    }
+
+    double sr = 48000.0;
+    bool initialized = false;
+    bool analogMatchedHF = true;
+    BandSpec spec{};
+    BandDynParams transDynParams{};
+    BandDynParams tonalDynParams{};
+    SidechainScope scope = SidechainScope::InBand;
+    SidechainSource source = SidechainSource::Split;
+    SidechainScope lastScScope = SidechainScope::InBand;
+    SidechainSource lastScSource = SidechainSource::Split;
+
+    FilterType activeType = FilterType::Bell;
+    FilterType lastSoloType = FilterType::Bell;
+    int activeSlope = 1;
+    StereoMode activeTransStereoMode = StereoMode::Stereo;
+    StereoMode activeTonalStereoMode = StereoMode::Stereo;
+    StereoMode targetTransStereoMode = StereoMode::Stereo;
+    StereoMode targetTonalStereoMode = StereoMode::Stereo;
+
+    double paramSmooth = 0.0035;
+    double enableSmooth = 0.003;
+    double dynSmooth = 0.01;
+    double topologyStep = 0.006;
+
+    double smoothEnable = 0.0;
+    double topologyFade = 1.0;
+
+    double targetLogFreq = 6.907755;
+    double targetQ = 1.0;
+    double targetTransGain = 0.0;
+    double targetTonalGain = 0.0;
+    double targetTransPan = 0.0;
+    double targetTransWidth = 100.0;
+    double targetTonalPan = 0.0;
+    double targetTonalWidth = 100.0;
+
+    double smoothLogFreq = 6.907755;
+    double smoothQ = 1.0;
+    double smoothTransGain = 0.0;
+    double smoothTonalGain = 0.0;
+    double smoothTransPan = 0.0;
+    double smoothTransWidth = 100.0;
+    double smoothTonalPan = 0.0;
+    double smoothTonalWidth = 100.0;
+
+    double lastCoeffLogFreq = -1.0;
+    double lastCoeffQ = -1.0;
+    double lastCoeffTransGain = 999.0;
+    double lastCoeffTonalGain = 999.0;
+    bool lastCoeffAnalogHF = true;
+    double lastSoloLogFreq = -1.0;
+    double lastSoloQ = -1.0;
+    int subBlockCounter = 0;
+
+    double attCoeffTrans = 0.99;
+    double relCoeffTrans = 0.999;
+    double attCoeffTonal = 0.995;
+    double relCoeffTonal = 0.9994;
+    double envEnergyTrans = 0.0;
+    double envEnergyTonal = 0.0;
+    double smoothTransDynDb = 0.0;
+    double smoothTonalDynDb = 0.0;
+    double lastTransGainDeltaDb = 0.0;
+    double lastTonalGainDeltaDb = 0.0;
+    double soloMakeupGain = 1.0;
+    std::array<CascadedFilter64, 2> transFilter;
+    std::array<CascadedFilter64, 2> tonalFilter;
+    std::array<ZeroPhaseBandSplitter64, 2> imgSplitTrans;
+    std::array<ZeroPhaseBandSplitter64, 2> imgSplitTonal;
+    std::array<std::array<Biquad64, 2>, 2> soloTransFilter;
+    std::array<std::array<Biquad64, 2>, 2> soloTonalFilter;
+    std::array<Biquad64, 2> scFilterTrans;
+    std::array<Biquad64, 2> scFilterTonal;
+};
+
+} // namespace fidiu

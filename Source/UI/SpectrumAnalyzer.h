@@ -1,0 +1,187 @@
+#pragma once
+// Background analyzer thread: 4096-pt FFT -> 256 log bins (10 Hz..20 kHz) for Transient / Tonal / own + peer (masking).
+// Publishes self/peer spectra into the shared InstanceRegistry cache (consumed by Smart Analyze and other editors),
+// exactly like V1.0.3, but fully decoupled from painting.  Nothing here touches components.
+#include "../PluginProcessor.h"
+#include <juce_dsp/juce_dsp.h>
+
+namespace fidiu::ui {
+
+class SpectrumAnalyzer : private juce::Thread {
+public:
+    static constexpr size_t kBins = fidiu::PsychoacousticMaskingEngine::kNumBins;
+    static constexpr int kFft = FidiuSplitEQAudioProcessor::kFftSize;
+    using Arr = std::array<float, kBins>;
+
+    struct Snapshot {
+        Arr trans{}, tonal{}, comp{}, heat{};
+        bool hasAudio = false, hasPeer = false;
+        uint64_t seq = 0;
+    };
+
+    explicit SpectrumAnalyzer(FidiuSplitEQAudioProcessor& p)
+        : juce::Thread("Fidiu Spectrum Analyzer"), proc(p), fft(FidiuSplitEQAudioProcessor::kFftOrder),
+          window((size_t) kFft, juce::dsp::WindowingFunction<float>::hann)
+    {
+        speedP = proc.apvts.getRawParameterValue("analyzerSpeed");
+        maskP = proc.apvts.getRawParameterValue("maskingOn");
+        workT.fill(-70.0f); workN.fill(-70.0f); workC.fill(-72.0f); workH.fill(0.0f);
+        snap[0].trans = snap[1].trans = workT; snap[0].tonal = snap[1].tonal = workN; snap[0].comp = snap[1].comp = workC;
+        buildLut();
+    }
+    ~SpectrumAnalyzer() override { stopThread(1500); }
+
+    void start() { if (!isThreadRunning()) startThread(juce::Thread::Priority::low); }
+    void setActive(bool a) noexcept { active.store(a, std::memory_order_relaxed); }
+    void setThrottled(bool t) noexcept { throttled.store(t, std::memory_order_relaxed); }
+    void setFrozen(bool f) noexcept { frozen.store(f, std::memory_order_relaxed); }
+
+    void read(Snapshot& out) const {
+        const juce::SpinLock::ScopedLockType sl(lock);
+        out = snap[frontIdx];
+    }
+
+private:
+    FidiuSplitEQAudioProcessor& proc;
+    juce::dsp::FFT fft; juce::dsp::WindowingFunction<float> window;
+    std::atomic<float>* speedP = nullptr; std::atomic<float>* maskP = nullptr;
+    std::atomic<bool> active{ true }, throttled{ false }, frozen{ false };
+    mutable juce::SpinLock lock; Snapshot snap[2]; int frontIdx = 0; uint64_t seqCounter = 0;
+    Arr workT{}, workN{}, workC{}, workH{};
+
+    struct Lut {
+        std::array<float, kBins> f{}, nf{}, tilt{};
+        std::array<float, 13> g6{}; std::array<float, 9> g4{}; std::array<float, 5> g2{};
+    } lut;
+
+    void buildLut() {
+        const float lo = std::log10(10.0f), hi = std::log10(20000.0f), inv = 1.0f / (float) (kBins - 1);
+        for (size_t i = 0; i < kBins; ++i) {
+            const float t = (float) i * inv;
+            lut.f[i] = std::pow(10.0f, lo + t * (hi - lo));
+            lut.nf[i] = std::pow(10.0f, lo + std::min(1.0f, t + inv) * (hi - lo));
+            lut.tilt[i] = 4.5f * std::log2(std::max(10.0f, lut.f[i]) / 1000.0f);
+        }
+        auto gauss = [](float* d, int r) { const float s = (float) r * 0.55f, k = 1.0f / (2 * s * s); for (int j = -r; j <= r; ++j) d[j + r] = std::exp(-(float) (j * j) * k); };
+        gauss(lut.g6.data(), 6); gauss(lut.g4.data(), 4); gauss(lut.g2.data(), 2);
+    }
+
+    static float catmull(float p0, float p1, float p2, float p3, float t) noexcept {
+        const float t2 = t * t, t3 = t2 * t;
+        return 0.5f * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+    }
+
+    void rawSpectrum(const std::array<float, kFft>& in, Arr& out, double sr) {
+        std::vector<float> data((size_t) kFft * 2, 0.0f);
+        std::copy(in.begin(), in.end(), data.begin());
+        window.multiplyWithWindowingTable(data.data(), (size_t) kFft);
+        fft.performFrequencyOnlyForwardTransform(data.data());
+        const float fs = (float) (sr > 8000.0 ? sr : 48000.0), fo = (float) kFft / fs; const int half = kFft / 2; const float invHalf = 1.0f / (float) half;
+        auto db = [&](int b) { const int c = juce::jlimit(1, half - 1, b); return juce::jlimit(-96.0f, 12.0f, std::log(data[(size_t) c] * invHalf + 1e-6f) * 8.685889638f + 18.0f); };
+        Arr raw{};
+        for (size_t i = 0; i < kBins; ++i) {
+            const float exact = lut.f[i] * fo, span = (lut.nf[i] - lut.f[i]) * fo; float v;
+            if (span <= 1.25f) {
+                const int b = juce::jlimit(1, half - 3, (int) std::floor(exact));
+                v = catmull(db(b - 1), db(b), db(b + 1), db(b + 2), juce::jlimit(0.0f, 1.0f, exact - (float) b));
+            } else {
+                const int b0 = juce::jlimit(1, half - 1, (int) std::floor(exact - 0.5f * span)), b1 = juce::jlimit(b0, half - 1, (int) std::ceil(exact + 0.5f * span));
+                float sq = 0; int n = 0;
+                for (int b = b0; b <= b1; ++b) { const float m = data[(size_t) b] * invHalf; sq += m * m; ++n; }
+                v = juce::jlimit(-96.0f, 12.0f, std::log(std::sqrt(sq / (float) juce::jmax(1, n)) + 1e-6f) * 8.685889638f + 18.0f);
+            }
+            raw[i] = juce::jlimit(-72.0f, 6.0f, v + lut.tilt[i]);
+        }
+        Arr a{};
+        for (int pass = 0; pass < 2; ++pass) {
+            const Arr& src = pass == 0 ? raw : a; Arr& dst = pass == 0 ? a : out;
+            for (int i = 0; i < (int) kBins; ++i) {
+                const int r = i < 75 ? 6 : (i < 135 ? 4 : 2);
+                const float* w = r == 6 ? lut.g6.data() : (r == 4 ? lut.g4.data() : lut.g2.data());
+                float ws = 0, vs = 0;
+                for (int k = -r; k <= r; ++k) { const int idx = juce::jlimit(0, (int) kBins - 1, i + k); vs += src[(size_t) idx] * w[k + r]; ws += w[k + r]; }
+                dst[(size_t) i] = vs / juce::jmax(1e-5f, ws);
+            }
+        }
+    }
+
+    static void combine(const Arr& t, const Arr& n, Arr& out) {
+        for (size_t i = 0; i < kBins; ++i) {
+            const double pT = std::exp((double) t[i] * fidiu::PsychoacousticMaskingEngine::kLn10Over10);
+            const double pN = std::exp((double) n[i] * fidiu::PsychoacousticMaskingEngine::kLn10Over10);
+            out[i] = (float) std::clamp(std::log(std::max(1e-10, pT + pN)) * fidiu::PsychoacousticMaskingEngine::k10OverLn10, -76.0, 6.0);
+        }
+    }
+
+    void run() override {
+        std::array<float, kFft> tB{}, nB{}, pT{}, pN{}, pMix{};
+        Arr primaryComb{}, rawHeat{};
+        auto& reg = fidiu::InstanceRegistry::getInstance();
+        while (!threadShouldExit()) {
+            if (!active.load(std::memory_order_relaxed)) { wait(220); continue; }
+            const int speed = juce::jlimit(0, 2, (int) (speedP ? speedP->load() : 1.0f));
+            const bool maskOn = maskP && maskP->load() > 0.5f;
+            const uint64_t selfId = proc.getInstanceId(), peerId = proc.getSelectedMaskingPeerId();
+            const double now = juce::Time::getMillisecondCounterHiRes();
+
+            fidiu::CachedSpectrum256 self;
+            if (!reg.tryGetCachedSpectrum(selfId, now, 34.0, true, self)) {
+                proc.copyFftSamples(tB, nB);
+                float e = 0; for (float v : tB) e += std::abs(v); for (float v : nB) e += std::abs(v);
+                self.hasAudio = e > 1e-4f; self.hasSplit = true; self.sampleRate = proc.getSampleRateSafe(); self.timestampMs = now;
+                if (self.hasAudio) { rawSpectrum(tB, self.transDb, self.sampleRate); rawSpectrum(nB, self.tonalDb, self.sampleRate); combine(self.transDb, self.tonalDb, self.combinedDb); }
+                else { self.transDb.fill(-70.0f); self.tonalDb.fill(-70.0f); self.combinedDb.fill(-72.0f); }
+                reg.publishCachedSpectrum(selfId, self);
+            }
+            const bool fr = frozen.load(std::memory_order_relaxed);
+            const float rise = speed == 0 ? 0.16f : (speed == 2 ? 0.82f : 0.44f), fall = speed == 0 ? 0.07f : (speed == 2 ? 0.54f : 0.21f);
+            const float pull = speed == 0 ? 0.07f : (speed == 2 ? 0.42f : 0.18f);
+            if (!fr) {
+                for (size_t i = 0; i < kBins; ++i) {
+                    if (self.hasAudio) {
+                        workT[i] += (self.transDb[i] - workT[i]) * (self.transDb[i] > workT[i] ? rise : fall);
+                        workN[i] += (self.tonalDb[i] - workN[i]) * (self.tonalDb[i] > workN[i] ? rise : fall);
+                    } else { workT[i] = workT[i] * (1 - pull) - 70.0f * pull; workN[i] = workN[i] * (1 - pull) - 70.0f * pull; }
+                }
+            }
+            bool peerOk = false;
+            if (!maskOn || peerId == 0) {
+                for (size_t i = 0; i < kBins; ++i) { workC[i] = workC[i] * (1 - pull) - 72.0f * pull; workH[i] *= 0.76f; if (workH[i] < 0.002f) workH[i] = 0; }
+            } else {
+                fidiu::CachedSpectrum256 ps;
+                bool found = reg.tryGetCachedSpectrum(peerId, now, 38.0, false, ps);
+                if (!found) {
+                    double sr = proc.getSampleRateSafe();
+                    found = reg.copyPeerAudioRings(peerId, pT, pN, sr);
+                    if (found) {
+                        float e = 0; for (size_t k = 0; k < (size_t) kFft; ++k) { pMix[k] = pT[k] + pN[k]; e += std::abs(pMix[k]); }
+                        ps.hasAudio = e > 1e-4f; ps.hasSplit = false; ps.sampleRate = sr; ps.timestampMs = now;
+                        if (ps.hasAudio) rawSpectrum(pMix, ps.combinedDb, sr); else ps.combinedDb.fill(-72.0f);
+                        reg.publishCachedSpectrum(peerId, ps);
+                    }
+                }
+                if (!found || !ps.hasAudio) {
+                    for (size_t i = 0; i < kBins; ++i) { workC[i] = workC[i] * (1 - pull) - 72.0f * pull; workH[i] *= 0.78f; if (workH[i] < 0.002f) workH[i] = 0; }
+                } else {
+                    peerOk = true;
+                    for (size_t i = 0; i < kBins; ++i) workC[i] += (ps.combinedDb[i] - workC[i]) * (ps.combinedDb[i] > workC[i] ? rise : fall);
+                    if (self.hasAudio) {
+                        combine(workT, workN, primaryComb);
+                        fidiu::PsychoacousticMaskingEngine::computePsychoacousticMasking256(primaryComb, workC, rawHeat, 0.68f);
+                        const float hr = speed == 0 ? 0.20f : (speed == 2 ? 0.65f : 0.40f), hf = speed == 0 ? 0.09f : (speed == 2 ? 0.35f : 0.18f);
+                        for (size_t i = 0; i < kBins; ++i) workH[i] += (rawHeat[i] - workH[i]) * (rawHeat[i] > workH[i] ? hr : hf);
+                    } else for (size_t i = 0; i < kBins; ++i) { workH[i] *= 0.8f; if (workH[i] < 0.002f) workH[i] = 0; }
+                }
+            }
+            {
+                const juce::SpinLock::ScopedLockType sl(lock);
+                const int back = 1 - frontIdx; auto& d = snap[back];
+                d.trans = workT; d.tonal = workN; d.comp = workC; d.heat = workH; d.hasAudio = self.hasAudio; d.hasPeer = peerOk; d.seq = ++seqCounter;
+                frontIdx = back;
+            }
+            wait(throttled.load(std::memory_order_relaxed) ? 90 : 33);
+        }
+    }
+};
+
+} // namespace fidiu::ui

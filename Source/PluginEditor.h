@@ -1,0 +1,105 @@
+#pragma once
+#include "PluginProcessor.h"
+#include "UI/Theme.h"
+#include "UI/UiPrefs.h"
+#include "UI/Params.h"
+#include "UI/Widgets.h"
+#include "UI/Brand.h"
+#include "UI/SpectrumAnalyzer.h"
+#include "UI/SpectrumGL.h"
+#include "UI/PlotComponent.h"
+#include "UI/BandPanel.h"
+#include "UI/Popovers1.h"
+#include "UI/Popovers2.h"
+
+// Fidiu Split EQ V2.0.4 editor: 1440x900 design space scaled to the window. The plot is drawn by an OpenGL renderer
+// (analyzer + background) with transparent JUCE components above it. Audio processing is untouched.
+class FidiuSplitEQAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer, private juce::OpenGLRenderer
+{
+public:
+    explicit FidiuSplitEQAudioProcessorEditor(FidiuSplitEQAudioProcessor&);
+    ~FidiuSplitEQAudioProcessorEditor() override;
+
+    void paint(juce::Graphics&) override;
+    void resized() override;
+    void mouseDown(const juce::MouseEvent&) override;
+
+    static constexpr int kW = 1440, kH = 900, kTop = 52, kBottom = 42, kRail = 60;
+
+private:
+    // OpenGLRenderer: delegate to the spectrum renderer
+    void newOpenGLContextCreated() override { gl->newOpenGLContextCreated(); }
+    void renderOpenGL() override { gl->renderOpenGL(); }
+    void openGLContextClosing() override { gl->openGLContextClosing(); }
+
+    struct Root : juce::Component {
+        FidiuSplitEQAudioProcessorEditor& ed; explicit Root(FidiuSplitEQAudioProcessorEditor& e) : ed(e) { setOpaque(false); }
+        void paint(juce::Graphics& g) override { ed.paintRoot(g); }
+    };
+    struct Meters : juce::Component {
+        FidiuSplitEQAudioProcessor& p; float v[4] = {}, hold[4] = {}; double t[4] = {};
+        explicit Meters(FidiuSplitEQAudioProcessor& pr) : p(pr) { setOpaque(false); }
+        void tick();
+        void paint(juce::Graphics& g) override;
+    };
+
+    FidiuSplitEQAudioProcessor& proc;
+    fidiu::ui::ParamSet ps;
+    fidiu::ui::SpectrumAnalyzer analyzer;
+    fidiu::ui::GLScene scene;
+    juce::OpenGLContext glContext;
+    std::unique_ptr<fidiu::ui::SpectrumGL> gl;
+    bool glAttached = false;
+    juce::ComponentBoundsConstrainer constrainer;
+
+    std::unique_ptr<Root> root;
+    std::unique_ptr<fidiu::ui::PlotComponent> plot;
+    std::unique_ptr<fidiu::ui::BandPanel> panel;
+    std::unique_ptr<Meters> meters;
+    std::unique_ptr<juce::DropShadower> popShadow;
+    std::unique_ptr<juce::Component> pop; juce::Component* popAnchor = nullptr; int popKind = -1;
+    std::unique_ptr<fidiu::ui::InstanceOverlay> instOverlay;
+    
+    // top bar
+    fidiu::ui::FButton bUndo{ "", fidiu::ui::FButton::Icon }, bRedo{ "", fidiu::ui::FButton::Icon }, bA{ "A", fidiu::ui::FButton::Mini }, bB{ "B", fidiu::ui::FButton::Mini }, bCopy{ "", fidiu::ui::FButton::Flat },
+        pPrev{ "", fidiu::ui::FButton::Icon }, pNext{ "", fidiu::ui::FButton::Icon }, pName{ "", fidiu::ui::FButton::Flat }, bReset{ "", fidiu::ui::FButton::Flat }, bDelta{ "", fidiu::ui::FButton::Flat },
+        bTheme{ "", fidiu::ui::FButton::Flat }, bRO{ "RO", fidiu::ui::FButton::Mini }, bEN{ "EN", fidiu::ui::FButton::Mini }, bHelp{ "", fidiu::ui::FButton::Flat };
+    // plot overlay chips
+    fidiu::ui::FButton chT{ "", fidiu::ui::FButton::Chip }, chN{ "", fidiu::ui::FButton::Chip }, chGpu{ "GPU", fidiu::ui::FButton::Chip }, chMask{ "", fidiu::ui::FButton::Chip },
+        bRange{ "", fidiu::ui::FButton::Chip }, bSketch{ "", fidiu::ui::FButton::Icon }, bPiano{ "", fidiu::ui::FButton::Icon };
+    // bottom bar
+    fidiu::ui::FButton bbSrc{ "", fidiu::ui::FButton::Bar }, bbHF{ "", fidiu::ui::FButton::Bar }, bbBands{ "", fidiu::ui::FButton::Bar }, bbInst{ "", fidiu::ui::FButton::Bar },
+        bbAn{ "", fidiu::ui::FButton::Bar }, bbGd{ "", fidiu::ui::FButton::Bar }, bbTrack{ "", fidiu::ui::FButton::Bar }, bbOut{ "", fidiu::ui::FButton::Bar }, bbSize{ "", fidiu::ui::FButton::Bar };
+    juce::String hintText; juce::String toastText; double toastUntil = 0;
+    fidiu::ui::BandPanel* panelPtr = nullptr;
+    float scale = 1.0f; double glAttachedAt = 0.0; int themeShown = 0;
+
+    // undo / redo (snapshots of the parameter tree)
+    std::vector<juce::ValueTree> history; int histIdx = -1; bool restoring = false;
+    void pushHistory();
+    void undoRedo(int d);
+
+    void build();                       // (re)creates every component for the current theme / language
+    void rebuildLater();
+    void commit();
+    void toast(const juce::String& s) { toastText = s; toastUntil = juce::Time::getMillisecondCounterHiRes() + 2200.0; repaint(); }
+    void timerCallback() override;
+    void layoutRoot();
+    void layoutPanel();
+    void layoutTopBottom();
+    void paintRoot(juce::Graphics& g);
+    void updateGl();
+    fidiu::ui::Ctx ctx();
+    void showPop(int kind, juce::Component& anchor);
+    void closePop();
+    void toggleInstOverlay();
+    void saveSize();
+    void presetStep(int d);
+    void showThemeMenu();
+    void showSizeMenu();
+    juce::String sourceLabel() const;
+    juce::String analyzerLabel() const;
+    juce::String outLabel() const;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FidiuSplitEQAudioProcessorEditor)
+};

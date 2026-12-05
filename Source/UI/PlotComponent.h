@@ -1,0 +1,812 @@
+#pragma once
+// The EQ display: grid, analyzer (GPU layer when OpenGL is active), band curves, handles, Spectrum Grab,
+// EQ Sketch, curve preview, multi-select, frequency-axis zoom, piano display.  Behaviour mirrors the browser preview.
+#include "Widgets.h"
+#include "EqMath.h"
+#include "SpectrumAnalyzer.h"
+#include "SpectrumGL.h"
+#include <set>
+#include <random>
+
+namespace fidiu::ui {
+
+struct PlotHost {
+    std::function<void()> selectionChanged, commit, openDynamics, panelNeedsLayout;
+    std::function<void(const juce::String&)> toast, hint;
+    std::function<int()> dynCh;                       // 0 = Transient, 1 = Tonal
+};
+
+class PlotComponent : public juce::Component {
+public:
+    static constexpr float kPianoH = 22.0f;
+    struct BV {
+        bool on = false; int type = 0; double freq = 1000, q = 1, tG = 0, nG = 0; int slope = 1;
+        bool dTon = false, dNon = false; double grT = 0, grN = 0, rngT = 0, rngN = 0, ceilT = 0, ceilN = 0;
+    };
+
+    PlotComponent(FidiuSplitEQAudioProcessor& p, ParamSet& s, SpectrumAnalyzer& a, GLScene& sc, PlotHost h)
+        : proc(p), ps(s), analyzer(a), scene(sc), host(std::move(h))
+    {
+        setWantsKeyboardFocus(true); setOpaque(false);
+        setMouseClickGrabsKeyboardFocus(true);
+        allocCols();
+    }
+
+    // ----- public state used by the editor / panel -----
+    int sel = 2;                       // selected band
+    uint32_t multi = 1u << 2;          // bitmask of selected bands
+    std::atomic<bool> glActive{ false };
+    bool grabActive() const noexcept { return grab.on; }
+    bool grabPermanent() const noexcept { return grab.perm; }
+    bool sketchOn() const noexcept { return sketch.on; }
+    const std::array<BV, 8>& bands() const noexcept { return bv; }
+    bool isMulti(int i) const noexcept { return (multi >> i) & 1u; }
+    int multiCount() const noexcept { int n = 0; for (int i = 0; i < 8; ++i) n += (int) isMulti(i); return n; }
+    juce::Point<float> handlePosition(int band) const { return { xOf(bv[(size_t) band].freq), yOf(bv[(size_t) band].type <= 2 ? bv[(size_t) band].tG : 0.0) }; }
+    float xCentre(int band) const { return xOf(bv[(size_t) band].freq); }
+    float currentRange() const noexcept { return curRange; }
+
+    void selectOnly(int i) { sel = i; multi = 1u << i; if (host.selectionChanged) host.selectionChanged(); }
+    void selectToggle(int i) { if (isMulti(i) && multiCount() > 1) { multi &= ~(1u << i); if (sel == i) { for (int k = 0; k < 8; ++k) if (isMulti(k)) { sel = k; break; } } } else { multi |= (1u << i); sel = i; } if (host.selectionChanged) host.selectionChanged(); }
+
+    void setSketch(bool on) {
+        sketch.on = on; sketch.pts.clear(); sketch.drawing = false;
+        if (on) exitGrab();
+        setMouseCursor(on ? juce::MouseCursor::CrosshairCursor : juce::MouseCursor::NormalCursor);
+        if (host.hint) host.hint(on ? hintText(3) : hintText(0));
+        repaint();
+    }
+    void togglePiano() { prefs().piano = !prefs().piano; prefs().save(); allocCols(); repaint(); }
+    void removeSelected() {
+        for (int i = 0; i < 8; ++i) if (isMulti(i)) ps.b[(size_t) i].on.commitBool(false);
+        int first = -1; for (int i = 0; i < 8; ++i) if (ps.b[(size_t) i].on.getBool()) { first = i; break; }
+        if (first >= 0) selectOnly(first); else { multi = 0; if (host.selectionChanged) host.selectionChanged(); }
+        if (host.commit) host.commit();
+    }
+    bool enterGrab(bool perm) {
+        const auto pk = findPeaks(); if (pk.empty()) return false;
+        grab.on = true; grab.perm = perm; grab.peaks = pk; grab.x0 = hover.x; grab.y0 = hover.y; grab.hov = -1;
+        if (host.hint) host.hint(hintText(2)); repaint(); return true;
+    }
+    void exitGrab() { if (!grab.on) return; grab.on = false; grab.perm = false; grab.peaks.clear(); if (host.hint) host.hint(hintText(0)); repaint(); }
+    void resetView() { setView(10.0, 20000.0); calcColF(); }
+
+    juce::String hintText(int k) const {
+        switch (k) {
+            case 1: return tr("Drag: frequency + gain  -  Scroll: Q  -  Right-click: menu", "Trage: frecven\310\233\304\203 + c\303\242\310\231tig  -  Rotiț\304\203: Q  -  Click-dreapta: meniu");
+            case 2: return tr("SPECTRUM GRAB: drag a labelled peak to create a Bell", "SPECTRUM GRAB: trage un v\303\242rf etichetat ca s\304\203 creezi un Bell");
+            case 3: return tr("EQ SKETCH: draw the curve you want, left to right", "EQ SKETCH: deseneaz\304\203 curba dorit\304\203, de la st\303\242nga la dreapta");
+            default: return tr("Double-click: add band  -  Hold still on the spectrum: Grab  -  Scroll: Q  -  Right-click: menu",
+                               "Dublu-click: adaug\304\203 band\304\203  -  Treci nemi\310\231cat peste spectru: Grab  -  Rotiț\304\203: Q  -  Click-dreapta: meniu");
+        }
+    }
+
+    // ================================ timer tick (message thread, ~60 Hz) ================================
+    void tick() {
+        readBands();
+        analyzer.read(snapData);
+        updateSpectra();
+        computeCurves();
+        const float tgtR = targetRange();
+        curRange += (tgtR - curRange) * (prefs().rangeMode == 0 ? 0.12f : 0.5f);
+        if (std::abs(tgtR - curRange) < 0.01f) curRange = tgtR;
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        if (hover.inside && !drag.active() && !bgPress.active && !grab.on && !sketch.on && prefs().grabOn && prefs().anPost
+            && now - hover.lastMove > 1500.0 && now - lastGrabExit > 700.0 && !hover.overHandle) {
+            enterGrab(false);
+        }
+        if (bgPress.active && !bgPress.moved && now - bgPress.t0 > 650.0 && prefs().grabOn) {
+            if (enterGrab(true)) { bgPress.active = false; }
+        }
+        pushScene();
+        repaint();
+    }
+
+    // =================================== layout ===================================
+    void resized() override { allocCols(); }
+    juce::Rectangle<float> P() const {
+        const float b = 26.0f + (prefs().piano ? kPianoH : 0.0f);
+        return { 14.0f, 34.0f, (float) getWidth() - 14.0f - 64.0f, (float) getHeight() - 34.0f - b };
+    }
+
+    // =================================== painting ===================================
+    void paint(juce::Graphics& g) override {
+        const auto& pl = pal();
+        const auto p = P();
+        const bool gl = glActive.load();
+        if (!gl) paintBackgroundCpu(g);
+        drawGrid(g);
+        g.saveState(); g.reduceClipRegion(p.toNearestInt());
+        const auto aud = ps.g.audition.getInt();
+        const bool dimN = aud == 1, dimT = aud == 2;
+        const auto& pr = prefs();
+        if (!gl && pr.anPre) {
+            if (pr.showN) fillSpectrum(g, dN, pl.sky, dimN ? 0.02f : 0.06f, dimN ? 0.12f : 0.38f);
+            if (pr.showT) fillSpectrum(g, dT, pl.amber, dimT ? 0.02f : 0.06f, dimT ? 0.12f : 0.38f);
+        }
+        if (ps.g.maskingOn.getBool() && pr.anSC) drawMasking(g);
+        if (!gl && pr.anPost) fillSpectrum(g, dO, juce::Colours::white, grab.on ? 0.12f : 0.06f, grab.on ? 1.0f : 0.78f, grab.on ? 2.0f : 1.3f);
+        const float dimAll = grab.on ? 0.28f : 1.0f;
+        g.setOpacity(dimAll);
+        for (int i = 0; i < 8; ++i) if (isMulti(i) && bv[(size_t) i].on) fillBand(g, i);
+        const bool bypass = fidiu::GlobalTrackingBypassBus::state().load(std::memory_order_relaxed);
+        const float bp = bypass ? 0.25f : 1.0f;
+        if (pr.showN) strokeCurve(g, curN, pl.sky, 2.2f, bp * dimAll, bypass, false);
+        if (pr.showT) strokeCurve(g, curT, pl.amber, 2.8f, bp * dimAll, bypass, !bypass);
+        bool anyLive = false;
+        for (auto& b : bv) if (b.on && ((b.dTon && std::abs(b.grT) > 0.05) || (b.dNon && std::abs(b.grN) > 0.05))) anyLive = true;
+        if (!bypass && anyLive) { if (pr.showN) strokeCurve(g, liveN, pl.text, 1.0f, dimAll, true, false); if (pr.showT) strokeCurve(g, liveT, pl.text, 1.0f, dimAll, true, false); }
+        g.setOpacity(1.0f);
+        drawPreview(g);
+        g.restoreState();
+        drawPiano(g);
+        g.setOpacity((bypass ? 0.35f : 1.0f) * (grab.on ? 0.3f : 1.0f));
+        drawHandles(g);
+        g.setOpacity(1.0f);
+        drawGrab(g);
+        if (rectSel.active) { g.setColour(juce::Colours::white.withAlpha(0.08f)); g.fillRect(rectSel.r()); g.setColour(juce::Colours::white.withAlpha(0.5f)); g.drawRect(rectSel.r(), 1.0f); }
+        if (sketch.on && sketch.pts.size() > 1) {
+            juce::Path sp; for (size_t k = 0; k < sketch.pts.size(); ++k) k ? sp.lineTo(sketch.pts[k]) : sp.startNewSubPath(sketch.pts[k]);
+            g.setColour(pl.amber.withAlpha(0.25f)); g.strokePath(sp, juce::PathStrokeType(8.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour(pl.amber); g.strokePath(sp, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        if (tip.isNotEmpty()) drawTip(g);
+    }
+
+    // =================================== interaction ===================================
+    void mouseMove(const juce::MouseEvent& e) override { onMove(e); }
+    void mouseEnter(const juce::MouseEvent& e) override { onMove(e); }
+    void mouseExit(const juce::MouseEvent&) override {
+        hover.inside = false;
+        if (!drag.active()) { tip = {}; piano.hover = -1; hover.h = Handle{}; hover.curve = false; if (grab.on && !grab.perm) { exitGrab(); } }
+    }
+    void mouseDown(const juce::MouseEvent& e) override {
+        grabKeyboardFocus();
+        const auto pt = e.position; const auto p = P();
+        if (e.mods.isPopupMenu()) { showContext(e); return; }
+        const float axisTop = p.getBottom() + (prefs().piano ? kPianoH : 0.0f);
+        if (pt.y > axisTop && pt.x >= p.getX() && pt.x <= p.getRight()) { drag.kind = Drag::Zoom; drag.x0 = pt.x; drag.y0 = pt.y; drag.v0 = VF0; drag.v1 = VF1; drag.fc = fOf(pt.x); return; }
+        if (prefs().piano && pt.y >= p.getBottom() && pt.x >= p.getX() && pt.x <= p.getRight()) {
+            const double m = std::round(hz2midi(fOf(pt.x))); ps.b[(size_t) sel].freq.commit((float) std::clamp(midi2hz(m), 10.0, 20000.0)); if (host.commit) host.commit(); return;
+        }
+        if (grab.on) { const int k = peakAt(pt); if (k >= 0) startGrabDrag(k, pt); else exitGrab(); return; }
+        if (sketch.on) { sketch.pts.clear(); sketch.pts.push_back(pt); sketch.drawing = true; return; }
+        // Alt+click on a (non stacked) handle = bypass band
+        const auto h = hit(pt);
+        if (h.valid()) {
+            if (e.mods.isAltDown() && e.mods.isCtrlDown()) { auto& b = ps.b[(size_t) h.i]; b.type.commit((float) ((b.type.getInt() + 1) % 6)); selectOnly(h.i); if (host.commit) host.commit(); return; }
+            if (e.mods.isAltDown() && !e.mods.isCtrlDown() && !h.stacked) { auto& b = ps.b[(size_t) h.i]; b.on.toggle(); selectOnly(h.i); if (host.commit) host.commit(); return; }
+            if (e.mods.isCtrlDown() || e.mods.isCommandDown()) selectToggle(h.i);
+            else if (!isMulti(h.i)) selectOnly(h.i); else { sel = h.i; if (host.selectionChanged) host.selectionChanged(); }
+            beginBandDrag(h, pt, e);
+            return;
+        }
+        if (p.contains(pt) && curveHit(pt)) {
+            const int i = spawn(pt, false, e.mods.isAltDown()); if (i < 0) return;
+            selectOnly(i);
+            Drag d; d.kind = Drag::Band; d.i = i; d.created = true; d.moved = false;
+            d.mode = prefs().showT && prefs().showN ? 'B' : (prefs().showT ? 'T' : 'N'); d.s = d.mode == 'N' ? 1 : 0; d.dx = 0; d.dy = pt.y - yOf(0.0f);
+            d.f0 = bv[(size_t) i].freq; drag = d; openGestures(i, {}); return;
+        }
+        if (p.contains(pt)) { bgPress = { true, false, pt, juce::Time::getMillisecondCounterHiRes(), e.mods.isCtrlDown() || e.mods.isCommandDown() }; }
+    }
+    void mouseDrag(const juce::MouseEvent& e) override {
+        const auto pt = e.position; const auto p = P(); setHoverPos(pt);
+        if (drag.kind == Drag::Zoom) {
+            const float dy = pt.y - drag.y0, dx = pt.x - drag.x0;
+            const double span0 = std::log(drag.v1 / drag.v0), span = std::clamp(span0 * std::pow(2.0, dy / 130.0), std::log(2.0), std::log(2000.0));
+            const double frac = std::log(drag.fc / drag.v0) / span0;
+            double l0 = std::log(drag.fc) - frac * span - dx / p.getWidth() * span;
+            l0 = std::clamp(l0, std::log(10.0), std::log(20000.0) - span);
+            setView(std::exp(l0), std::exp(l0 + span)); calcColF(); return;
+        }
+        if (drag.kind == Drag::Band) {
+            drag.moved = true; dragBand(pt); return;
+        }
+        if (bgPress.active) {
+            if (!bgPress.moved && pt.getDistanceFrom(bgPress.p0) > 5.0f) bgPress.moved = true;
+            if (bgPress.moved) rectSel = { true, bgPress.p0, pt };
+            return;
+        }
+        if (sketch.drawing) { if (pt.getDistanceFrom(sketch.pts.back()) > 3.0f) sketch.pts.push_back(pt); return; }
+    }
+    void mouseUp(const juce::MouseEvent&) override {
+        if (drag.kind == Drag::Zoom) { drag = {}; return; }
+        if (drag.kind == Drag::Band) {
+            const auto d = drag; drag = {}; closeGestures(); tip = {};
+            if (d.moved || d.created) if (host.commit) host.commit();
+            if (d.fromGrab) { if (!grab.perm) { exitGrab(); } else { grab.peaks = findPeaks(); grab.on = true; } }
+            return;
+        }
+        if (sketch.drawing) { sketch.drawing = false; const int n = fitSketch(sketch.pts); sketch.pts.clear(); if (n) setSketch(false); return; }
+        if (bgPress.active) {
+            const auto b = bgPress; bgPress.active = false;
+            if (b.moved && rectSel.active) {
+                const auto r = rectSel.r(); rectSel = {};
+                if (!b.add) multi = 0;
+                for (auto& h : handles()) if (r.contains(h.x, h.y)) multi |= (1u << h.i);
+                if (multi && !isMulti(sel)) for (int i = 0; i < 8; ++i) if (isMulti(i)) { sel = i; break; }
+                if (!multi) multi = 1u << sel;
+                if (host.selectionChanged) host.selectionChanged();
+            } else if (!b.add) { multi = 1u << sel; if (host.selectionChanged) host.selectionChanged(); }
+            rectSel = {};
+        }
+    }
+    void mouseDoubleClick(const juce::MouseEvent& e) override {
+        const auto pt = e.position; const auto p = P();
+        if (pt.y > p.getBottom() + (prefs().piano ? kPianoH : 0.0f)) { resetView(); return; }
+        const auto h = hit(pt);
+        if (h.valid()) { auto& b = ps.b[(size_t) h.i]; if (h.s == 0 || h.stacked) b.tGain.commit(0.0f); if (h.s == 1 || h.stacked) b.nGain.commit(0.0f); if (host.commit) host.commit(); return; }
+        if (!p.contains(pt)) return;
+        const int i = spawn(pt, true, e.mods.isAltDown()); if (i < 0) return;
+        const float db = std::clamp(std::round(dbOf(pt.y) * 10.0f) / 10.0f, -30.0f, 30.0f);
+        auto& b = ps.b[(size_t) i];
+        if (b.type.getInt() <= 2) { b.tGain.commit(prefs().showT ? db : 0.0f); b.nGain.commit(prefs().showN ? db : 0.0f); }
+        selectOnly(i); if (host.commit) host.commit();
+    }
+    void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override {
+        const auto h = hit(e.position); int target = h.valid() ? h.i : -1;
+        if (target < 0 && hover.inside) target = bandNear(e.position.x);
+        if (target < 0) return;
+        if (!isMulti(target)) selectOnly(target);
+        sel = target; auto& b = ps.b[(size_t) target]; const int dir = w.deltaY > 0 ? 1 : -1; const int type = b.type.getInt();
+        if (e.mods.isAltDown()) {
+            auto& D = host.dynCh && host.dynCh() == 1 ? b.dynN : b.dynT; D.on.begin(); D.on.set(1.0f); D.on.end();
+            D.range.commit(std::clamp(D.range.get() + dir * 0.5f, 0.0f, 18.0f)); if (host.openDynamics) host.openDynamics();
+        } else if (e.mods.isCtrlDown() || e.mods.isCommandDown()) {
+            if (hasGain(type)) { if (prefs().showT) b.tGain.commit(std::clamp(b.tGain.get() + dir * 0.5f, -32.0f, 32.0f)); if (prefs().showN) b.nGain.commit(std::clamp(b.nGain.get() + dir * 0.5f, -32.0f, 32.0f)); }
+        } else if (type == 3 || type == 4) b.slope.commit((float) std::clamp(b.slope.getInt() + dir, 0, 5));
+        else {
+            const float o = b.q.get(), nq = std::clamp(o * std::pow(1.18f, (float) dir), 0.2f, 18.0f); b.q.commit(nq);
+            for (int i = 0; i < 8; ++i) if (isMulti(i) && i != target) ps.b[(size_t) i].q.commit(std::clamp(ps.b[(size_t) i].q.get() * (nq / o), 0.2f, 18.0f));
+        }
+        if (host.commit) host.commit();
+    }
+    bool keyPressed(const juce::KeyPress& k) override {
+        if (k.getKeyCode() >= '1' && k.getKeyCode() <= '8' && !k.getModifiers().isAnyModifierKeyDown()) { const int i = k.getKeyCode() - '1'; if (bv[(size_t) i].on) selectOnly(i); return true; }
+        if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey) { removeSelected(); return true; }
+        if (k == juce::KeyPress::escapeKey) { if (grab.on) exitGrab(); if (sketch.on) setSketch(false); return true; }
+        return false;
+    }
+
+    // clipboard shared by band menus
+    std::function<void(const juce::MouseEvent&)> extraBgMenu;
+
+private:
+    FidiuSplitEQAudioProcessor& proc; ParamSet& ps; SpectrumAnalyzer& analyzer; GLScene& scene; PlotHost host;
+    std::array<BV, 8> bv;
+    SpectrumAnalyzer::Snapshot snapData;
+    int cols = 2; std::vector<double> colF; std::vector<float> tiltA, specT, specN, specP, dT, dN, dO, dP, curT, curN, liveT, liveN;
+    double VF0 = 10.0, VF1 = 20000.0, LR = std::log(2000.0);
+    float curRange = 6.0f;
+    double sr() const { return proc.getSampleRateSafe(); }
+
+    struct Handle { int i = -1, s = 0; float x = 0, y = 0; bool stacked = false; bool valid() const { return i >= 0; } };
+    struct Peak { int i; float f, v, q; };
+    struct Drag {
+        enum Kind { None, Band, Zoom } kind = None; int i = 0, s = 0; char mode = 'S'; float dx = 0, dy = 0, g0 = 0, t0 = 0, n0 = 0, x0 = 0, y0 = 0; double f0 = 1000, v0 = 10, v1 = 20000, fc = 1000;
+        bool moved = false, created = false, fromGrab = false; struct Other { int i; float f, t, n; }; std::vector<Other> others;
+        bool active() const { return kind != None; }
+    } drag;
+    struct BgPress { bool active = false, moved = false; juce::Point<float> p0; double t0 = 0; bool add = false; } bgPress;
+    struct RectSel { bool active = false; juce::Point<float> a, b; juce::Rectangle<float> r() const { return juce::Rectangle<float>(a, b); } } rectSel;
+    struct Hover { float x = -1, y = -1; bool inside = false, curve = false, overHandle = false; double lastMove = 0; Handle h; } hover;
+    struct Grab { bool on = false, perm = false; std::vector<Peak> peaks; int hov = -1; float x0 = 0, y0 = 0; } grab;
+    struct Sketch { bool on = false, drawing = false; std::vector<juce::Point<float>> pts; } sketch;
+    struct Piano { int hover = -1; } piano;
+    juce::String tip; juce::Point<float> tipPos; double lastGrabExit = 0;
+    std::vector<std::pair<PH, float>> openG;
+
+    // -------------------- coordinate helpers --------------------
+    float xOf(double f) const { const auto p = P(); return p.getX() + (float) (std::log(f / VF0) / LR) * p.getWidth(); }
+    double fOf(float x) const { const auto p = P(); return VF0 * std::exp(std::clamp((double) ((x - p.getX()) / p.getWidth()), 0.0, 1.0) * LR); }
+    float yOf(double db, double R = -1) const { if (R < 0) R = curRange; const auto p = P(); return p.getY() + (float) ((R - db) / (2 * R)) * p.getHeight(); }
+    float dbOf(float y) const { const auto p = P(); return (float) (curRange - (y - p.getY()) / p.getHeight() * 2.0 * curRange); }
+    float yS(double db) const { const auto p = P(); return p.getBottom() - (float) std::clamp((db + 104.0) / 118.0, 0.0, 1.0) * p.getHeight(); }
+    void setView(double a, double b) { VF0 = a; VF1 = b; LR = std::log(VF1 / VF0); }
+    int edgeZone(float x) const { const auto p = P(); const float w = p.getWidth(); return x < p.getX() + 0.06f * w ? -1 : (x > p.getRight() - 0.06f * w ? 1 : 0); }
+
+    void allocCols() {
+        const auto p = P(); cols = std::max(2, (int) std::floor(p.getWidth() / 2.0f) + 1);
+        for (auto* v : { &specT, &specN, &specP, &dT, &dN, &dO, &dP }) v->assign((size_t) cols, -100.0f);
+        for (auto* v : { &curT, &curN, &liveT, &liveN }) v->assign((size_t) cols, 0.0f);
+        calcColF();
+    }
+    void calcColF() {
+        const auto p = P(); colF.resize((size_t) cols); tiltA.resize((size_t) cols);
+        for (int i = 0; i < cols; ++i) {
+            colF[(size_t) i] = fOf(p.getX() + (float) i * 2.0f);
+            tiltA[(size_t) i] = (prefs().tilt - 4.5f) * (float) std::log2(colF[(size_t) i] / 1000.0) - 18.0f;
+        }
+    }
+    float targetRange() const {
+        static const float R[4] = { 3, 6, 12, 30 };
+        const int m = prefs().rangeMode; if (m > 0) return R[m - 1];
+        float mx = 0; for (int i = 0; i < cols; ++i) mx = std::max({ mx, std::abs(curT[(size_t) i]), std::abs(curN[(size_t) i]) });
+        for (auto& b : bv) if (b.on && hasGain(b.type)) mx = std::max({ mx, (float) std::abs(b.tG), (float) std::abs(b.nG) });
+        for (float r : R) if (r >= mx * 1.15f) return r;
+        return 30.0f;
+    }
+
+    // -------------------- data --------------------
+    void readBands() {
+        for (int i = 0; i < 8; ++i) {
+            auto& h = ps.b[(size_t) i]; auto& b = bv[(size_t) i];
+            b.on = h.on.getBool(); b.type = h.type.getInt(); b.freq = h.freq.get(); b.q = h.q.get(); b.tG = h.tGain.get(); b.nG = h.nGain.get(); b.slope = h.slope.getInt();
+            b.dTon = h.dynT.on.getBool(); b.dNon = h.dynN.on.getBool();
+            b.rngT = h.dynT.range.get(); b.rngN = h.dynN.range.get(); b.ceilT = h.dynT.ceiling.get(); b.ceilN = h.dynN.ceiling.get();
+            b.grT = proc.bandTransGrDb[(size_t) i].load(std::memory_order_relaxed); b.grN = proc.bandTonalGrDb[(size_t) i].load(std::memory_order_relaxed);
+        }
+    }
+    static float sampleBins(const SpectrumAnalyzer::Arr& a, double f) {
+        const double t = std::clamp(std::log(f / 10.0) / std::log(2000.0), 0.0, 1.0) * (double) (a.size() - 1);
+        const int i0 = (int) std::floor(t), i1 = std::min((int) a.size() - 1, i0 + 1); const float fr = (float) (t - i0);
+        return a[(size_t) i0] + (a[(size_t) i1] - a[(size_t) i0]) * fr;
+    }
+    void updateSpectra() {
+        for (int i = 0; i < cols; ++i) { const double f = colF[(size_t) i]; specT[(size_t) i] = sampleBins(snapData.trans, f); specN[(size_t) i] = sampleBins(snapData.tonal, f); specP[(size_t) i] = sampleBins(snapData.comp, f); }
+    }
+    bool hfAnalog() const { return ps.g.hf.getBool(); }
+    double bandDbAt(const BV& b, double f, int s) const {
+        if (!b.on) return 0.0;
+        const double g = s == 0 ? b.tG : b.nG;
+        if (!hasGain(b.type)) return eq::magDb(b.type, b.freq, b.q, 0.0, b.slope, f, hfAnalog(), sr());
+        return eq::magDb(b.type, b.freq, b.q, g, b.slope, f, hfAnalog(), sr());
+    }
+    void computeCurves() {
+        std::fill(curT.begin(), curT.end(), 0.0f); std::fill(curN.begin(), curN.end(), 0.0f); std::fill(liveT.begin(), liveT.end(), 0.0f); std::fill(liveN.begin(), liveN.end(), 0.0f);
+        const bool hf = hfAnalog(); const double s = sr();
+        for (int bi = 0; bi < 8; ++bi) {
+            const auto& b = bv[(size_t) bi]; if (!b.on) continue;
+            for (int st = 0; st < 2; ++st) {
+                auto& arr = st == 0 ? curT : curN; auto& lv = st == 0 ? liveT : liveN;
+                const double gr = st == 0 ? b.grT : b.grN; const bool dyn = (st == 0 ? b.dTon : b.dNon) && std::abs(gr) > 0.05;
+                const double g = st == 0 ? b.tG : b.nG;
+                for (int i = 0; i < cols; ++i) {
+                    const double f = colF[(size_t) i]; const double m = bandDbAt(b, f, st);
+                    arr[(size_t) i] += (float) m;
+                    if (dyn) {
+                        const double m2 = hasGain(b.type) ? eq::magDb(b.type, b.freq, b.q, g + gr, b.slope, f, hf, s) : eq::magDb(0, b.freq, b.q, gr, b.slope, f, hf, s);
+                        lv[(size_t) i] += (float) (m2 - (hasGain(b.type) ? m : 0.0));
+                    }
+                }
+            }
+        }
+        const bool sT = prefs().showT, sN = prefs().showN;
+        for (int i = 0; i < cols; ++i) {
+            const size_t k = (size_t) i;
+            liveT[k] += curT[k]; liveN[k] += curN[k];
+            const float t = specT[k] + tiltA[k], n = specN[k] + tiltA[k];
+            dT[k] = t; dN[k] = n;
+            const double pT = sT ? std::pow(10.0, (t + curT[k]) / 10.0) : 0.0, pN = sN ? std::pow(10.0, (n + curN[k]) / 10.0) : 0.0;
+            dO[k] = (float) (10.0 * std::log10(pT + pN + 1e-12));
+            dP[k] = specP[k] + tiltA[k];
+        }
+    }
+
+    // -------------------- scene for the GPU layer --------------------
+    void pushScene() {
+        const auto& pl = pal(); const auto p = P(); const auto& pr = prefs();
+        const juce::SpinLock::ScopedLockType sl(scene.lock);
+        scene.layers.clear();
+        scene.valid = true;
+        scene.plot = juce::Rectangle<float>((float) getX(), (float) getY(), (float) getWidth(), (float) getHeight());
+        scene.page = pl.page;
+        if (lastTheme == 0) { scene.radial = true; scene.bg0 = juce::Colour(0xff2b2535); scene.bg1 = juce::Colour(0xff1c1a25); scene.bg2 = juce::Colour(0xff15131b); }
+        else { scene.radial = false; scene.bg0 = pl.plot; scene.bg1 = pl.plot; scene.bg2 = pl.plot; }
+        const int aud = ps.g.audition.getInt(); const bool dimN = aud == 1, dimT = aud == 2;
+        auto add = [&](const std::vector<float>& arr, juce::Colour c, float fa, float la, float lw) {
+            GLLayer L; L.colour = c; L.fillAlpha = fa; L.lineAlpha = la; L.lineWidth = lw; L.baseline = (float) getY() + p.getBottom();
+            L.pts.reserve((size_t) cols);
+            for (int i = 0; i < cols; ++i) L.pts.push_back({ (float) getX() + p.getX() + (float) i * 2.0f, (float) getY() + yS(arr[(size_t) i]) });
+            scene.layers.push_back(std::move(L));
+        };
+        if (pr.anPre) {
+            if (pr.showN) add(dN, pl.sky, dimN ? 0.02f : 0.06f, dimN ? 0.12f : 0.38f, 1.2f);
+            if (pr.showT) add(dT, pl.amber, dimT ? 0.02f : 0.06f, dimT ? 0.12f : 0.38f, 1.2f);
+        }
+        if (pr.anPost) add(dO, juce::Colours::white, grab.on ? 0.12f : 0.06f, grab.on ? 1.0f : 0.78f, grab.on ? 2.0f : 1.3f);
+    }
+public:
+    int lastTheme = 0;              // set by the editor when the theme changes
+    void setThemeIndex(int t) { lastTheme = t; }
+private:
+
+    // -------------------- drawing helpers --------------------
+    void paintBackgroundCpu(juce::Graphics& g) {
+        const auto& pl = pal(); const auto p = getLocalBounds().toFloat();
+        if (lastTheme == 0) {
+            juce::ColourGradient cg(juce::Colour(0xff2b2535), p.getCentreX(), p.getHeight() * 1.05f, juce::Colour(0xff15131b), p.getCentreX() + p.getWidth() * 1.3f, p.getHeight() * 1.05f, true);
+            cg.addColour(0.52, juce::Colour(0xff1c1a25));
+            juce::FillType ft(cg); ft.transform = juce::AffineTransform::scale(1.0f, p.getHeight() / (p.getWidth() * 1.3f), p.getCentreX(), p.getHeight() * 1.05f);
+            g.setFillType(ft); g.fillAll();
+        } else { g.fillAll(pl.plot); }
+    }
+    void fillSpectrum(juce::Graphics& g, const std::vector<float>& arr, juce::Colour c, float fillA, float strokeA, float lw = 1.2f) {
+        const auto p = P(); juce::Path line; juce::Path area;
+        area.startNewSubPath(p.getX(), p.getBottom());
+        for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * 2.0f, y = yS(arr[(size_t) i]); area.lineTo(x, y); i ? line.lineTo(x, y) : line.startNewSubPath(x, y); }
+        area.lineTo(p.getX() + (float) (cols - 1) * 2.0f, p.getBottom()); area.closeSubPath();
+        g.setColour(c.withAlpha(fillA)); g.fillPath(area);
+        g.setColour(c.withAlpha(strokeA)); g.strokePath(line, juce::PathStrokeType(lw, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+    void drawMasking(juce::Graphics& g) {
+        const auto p = P(); const auto& pl = pal();
+        const bool swap = false;
+        for (int i = 0; i < cols; ++i) {
+            const double f = colF[(size_t) i]; const float heat = sampleBins(snapData.heat, f);
+            const float own = std::max(dT[(size_t) i], dN[(size_t) i]); juce::ignoreUnused(own, swap);
+            const float al = std::clamp(heat, 0.0f, 1.0f) * 0.5f; if (al < 0.02f) continue;
+            g.setColour(pl.coral.withAlpha(al)); g.fillRect(p.getX() + (float) i * 2.0f - 1.0f, p.getY(), 3.0f, p.getHeight());
+        }
+        juce::Path pp; for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * 2.0f, y = yS(dP[(size_t) i]); i ? pp.lineTo(x, y) : pp.startNewSubPath(x, y); }
+        juce::Path dashed; const float dl[2] = { 5.0f, 4.0f }; juce::PathStrokeType(1.4f).createDashedStroke(dashed, pp, dl, 2);
+        g.setColour(pl.coral); g.fillPath(dashed);
+    }
+    void strokeCurve(juce::Graphics& g, const std::vector<float>& arr, juce::Colour c, float lw, float alpha, bool dashed, bool glow) {
+        const auto p = P(); juce::Path path;
+        for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * 2.0f, y = yOf(std::clamp((double) arr[(size_t) i], -curRange * 1.5, curRange * 1.5)); i ? path.lineTo(x, y) : path.startNewSubPath(x, y); }
+        if (glow) { g.setColour(c.withAlpha(0.16f * alpha)); g.strokePath(path, juce::PathStrokeType(lw + 6.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
+        g.setColour(c.withAlpha(alpha));
+        if (dashed) { juce::Path d; const float dl[2] = { 6.0f, 5.0f }; juce::PathStrokeType(lw).createDashedStroke(d, path, dl, 2); g.fillPath(d); }
+        else g.strokePath(path, juce::PathStrokeType(lw, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+    void fillBand(juce::Graphics& g, int i) {
+        const auto& b = bv[(size_t) i]; const auto p = P(); const float z = yOf(0.0); const auto col = bandColour(i);
+        for (int s = 0; s < 2; ++s) {
+            if ((s == 0 && !prefs().showT) || (s == 1 && !prefs().showN) || (!hasGain(b.type) && s == 1)) continue;
+            juce::Path pa; pa.startNewSubPath(p.getX(), z);
+            for (int k = 0; k < cols; ++k) pa.lineTo(p.getX() + (float) k * 2.0f, yOf(std::clamp(bandDbAt(b, colF[(size_t) k], s), -curRange * 1.5, curRange * 1.5)));
+            pa.lineTo(p.getX() + (float) (cols - 1) * 2.0f, z); pa.closeSubPath();
+            g.setColour(col.withAlpha(s == 0 ? 0.3f : 0.2f)); g.fillPath(pa);
+        }
+    }
+    void drawGrid(juce::Graphics& g) {
+        const auto& pl = pal(); const auto p = P(); const float R = curRange; const int step = R <= 3 ? 1 : (R <= 6 ? 2 : (R <= 12 ? 3 : 6));
+        g.setFont(mono(10.5f));
+        for (int v = -((int) std::floor(R / step)) * step; v <= R + 1e-6; v += step) {
+            const float y = std::round(yOf(v)) + 0.5f; g.setColour(pl.grid); g.drawLine(p.getX(), y, p.getRight(), y, 1.0f);
+            g.setColour(v == 0 ? pl.amber : pl.amber.withAlpha(0.78f));
+            g.drawText(v > 0 ? "+" + juce::String(v) : (v < 0 ? juce::String::fromUTF8("\342\210\222") + juce::String(-v) : "0"), juce::Rectangle<float>(p.getRight() + 8, y - 7, 34, 14), juce::Justification::centredLeft);
+        }
+        g.setColour(pl.text3);
+        for (int d = -10; d >= -100; d -= 10) g.drawText(juce::String(d), juce::Rectangle<float>((float) getWidth() - 40, yS(d) - 7, 34, 14), juce::Justification::centredRight);
+        const double span = std::log2(VF1 / VF0); const float axisY = p.getBottom() + (prefs().piano ? kPianoH : 0.0f) + 13.0f;
+        for (int dec = (int) std::floor(std::log10(VF0)); dec <= (int) std::ceil(std::log10(VF1)); ++dec)
+            for (int m = 1; m < 10; ++m) {
+                const double f = m * std::pow(10.0, dec); if (f < VF0 || f > VF1) continue;
+                const float x = std::round(xOf(f)) + 0.5f; g.setColour(m == 1 ? pl.grid2 : pl.grid); g.drawLine(x, p.getY(), x, p.getBottom(), 1.0f);
+                if (m == 1 || m == 2 || m == 5 || span < 4) { g.setColour(pl.text3); g.drawText(f >= 1000 ? juce::String(f / 1000.0, 0) + "k" : juce::String((int) f), juce::Rectangle<float>(x - 20, axisY - 7, 40, 14), juce::Justification::centred); }
+            }
+        const float zy = std::round(yOf(0.0)) + 0.5f; g.setColour(juce::Colour(0x598ca0ff)); g.drawLine(p.getX(), zy, p.getRight(), zy, 1.0f);
+        if (hover.inside && !drag.active()) {
+            const double f = fOf(hover.x); const auto t = prefs().piano ? noteName(f) : fmtHz(f);
+            g.setFont(mono(10.5f)); const float w = mono(10.5f).getStringWidthFloat(t) + 12.0f;
+            g.setColour(juce::Colour(0xf214121a)); g.fillRect(std::round(hover.x) - w / 2, axisY - 8, w, 16.0f);
+            g.setColour(pl.text); g.drawText(t, juce::Rectangle<float>(std::round(hover.x) - w / 2, axisY - 8, w, 16.0f), juce::Justification::centred);
+        }
+    }
+    void drawHandle(juce::Graphics& g, const Handle& h) {
+        const auto& pl = pal(); const auto& b = bv[(size_t) h.i]; const bool selected = isMulti(h.i); const auto c = bandColour(h.i);
+        const auto ring = h.s == 0 ? pl.amber : (h.s == 1 ? pl.sky : juce::Colours::white);
+        if (selected) { g.setColour(c.withAlpha(0.25f)); g.fillEllipse(h.x - 16, h.y - 16, 32, 32); }
+        const bool dynOn = h.s == 0 ? b.dTon : (h.s == 1 ? b.dNon : false);
+        if (h.s < 2 && dynOn) {
+            const double gr = -(h.s == 0 ? b.grT : b.grN), mx = std::max(1.0, std::min(h.s == 0 ? b.rngT : b.rngN, h.s == 0 ? b.ceilT : b.ceilN));
+            juce::Path a0; a0.addCentredArc(h.x, h.y, 12, 12, 0, 0, juce::MathConstants<float>::twoPi, true);
+            g.setColour(pl.coral.withAlpha(0.25f)); g.strokePath(a0, juce::PathStrokeType(2.4f));
+            juce::Path a1; a1.addCentredArc(h.x, h.y, 12, 12, 0, 0, (float) std::clamp(gr / mx, 0.0, 1.0) * juce::MathConstants<float>::twoPi, true);
+            g.setColour(pl.coral); g.strokePath(a1, juce::PathStrokeType(2.4f));
+        }
+        if (h.s == 1) {
+            juce::Path d; d.addRectangle(-5.2f, -5.2f, 10.4f, 10.4f); const auto t = juce::AffineTransform::rotation(juce::MathConstants<float>::pi / 4).translated(h.x, h.y);
+            g.setColour(c); g.fillPath(d, t); g.setColour(ring); g.strokePath(d, juce::PathStrokeType(2.0f), t);
+        } else { g.setColour(c); g.fillEllipse(h.x - 6.8f, h.y - 6.8f, 13.6f, 13.6f); g.setColour(ring); g.drawEllipse(h.x - 6.8f, h.y - 6.8f, 13.6f, 13.6f, 2.0f); }
+        g.setColour(juce::Colour(0xff0b0a10)); g.setFont(mono(9.0f)); g.drawText(juce::String(h.i + 1), juce::Rectangle<float>(h.x - 8, h.y - 6.5f, 16, 14), juce::Justification::centred);
+    }
+    void drawHandles(juce::Graphics& g) {
+        auto hs = handles();
+        for (int i = 0; i < 8; ++i) {
+            const auto& b = bv[(size_t) i]; if (!b.on || !hasGain(b.type) || !prefs().showT || !prefs().showN) continue;
+            const float x = xOf(b.freq), y1 = yOf(b.tG), y2 = yOf(b.nG);
+            if (std::abs(y1 - y2) > 3.0f) { g.setColour(bandColour(i).withAlpha(isMulti(i) ? 0.75f : 0.35f)); g.drawLine(x, y1, x, y2, 1.5f); }
+        }
+        for (auto& h : hs) if (!isMulti(h.i)) drawHandle(g, h);
+        for (auto& h : hs) if (isMulti(h.i) && h.i != sel) drawHandle(g, h);
+        std::vector<Handle> top; for (auto& h : hs) if (h.i == sel) top.push_back(h);
+        std::sort(top.begin(), top.end(), [](const Handle& a, const Handle& b) { return a.s > b.s; });
+        for (auto& h : top) drawHandle(g, h);
+    }
+    void drawPiano(juce::Graphics& g) {
+        if (!prefs().piano) return; const auto& pl = pal(); const auto p = P(); const float y0 = p.getBottom(), h = kPianoH;
+        g.setColour(juce::Colour(0xe608070c)); g.fillRect(p.getX(), y0, p.getWidth(), h);
+        const int m0 = (int) std::floor(hz2midi(VF0)), m1 = (int) std::ceil(hz2midi(VF1));
+        for (int m = m0; m <= m1; ++m) {
+            const int n = ((m % 12) + 12) % 12; const bool black = n == 1 || n == 3 || n == 6 || n == 8 || n == 10;
+            const float a = xOf(midi2hz(m - 0.5)), b = xOf(midi2hz(m + 0.5)); const bool hov = piano.hover == m;
+            g.setColour((hov ? pl.amber : (black ? pl.raise : pl.text3)).withAlpha(hov ? 0.9f : (black ? 1.0f : 0.3f)));
+            g.fillRect(std::max(p.getX(), a) + 0.5f, y0 + 1, std::max(1.0f, std::min(p.getRight(), b) - std::max(p.getX(), a) - 1), black ? h * 0.6f : h - 2);
+            if (m % 12 == 0 && b - a > 4) { g.setColour(pl.text3); g.setFont(mono(9.0f)); g.drawText("C" + juce::String(m / 12 - 1), juce::Rectangle<float>((a + b) / 2 - 12, y0 + h - 12, 24, 11), juce::Justification::centred); }
+        }
+        for (int i = 0; i < 8; ++i) { if (!bv[(size_t) i].on) continue; const float x = xOf(bv[(size_t) i].freq); if (x < p.getX() || x > p.getRight()) continue; g.setColour(bandColour(i)); g.fillEllipse(x - 3.6f, y0 + h - 8.6f, 7.2f, 7.2f); }
+    }
+    void drawPreview(juce::Graphics& g) {
+        if (!hover.inside || drag.active() || bgPress.active || grab.on || sketch.on || hover.h.valid()) return;
+        const auto p = P(); const float x = hover.x, y = hover.y; if (y > p.getBottom() || x > p.getRight() || x < p.getX()) return;
+        if (hover.curve) {
+            const int i = std::clamp((int) std::round((x - p.getX()) / 2.0f), 0, cols - 1); const float yy = yOf(std::clamp((double) curT[(size_t) i], -(double) curRange, (double) curRange));
+            g.setColour(juce::Colours::white.withAlpha(0.8f)); g.drawEllipse(x - 6, yy - 6, 12, 12, 2.0f); return;
+        }
+        const int ez = edgeZone(x); const float gdb = ez ? 0.0f : std::clamp(dbOf(y), -30.0f, 30.0f); const double f0 = fOf(x);
+        juce::Path path;
+        for (int k = 0; k < cols; ++k) {
+            const double f = colF[(size_t) k];
+            const double m = ez ? eq::magDb(ez < 0 ? 3 : 4, fOf(ez < 0 ? x + 10 : x - 10), 0.72, 0, 2, f, hfAnalog(), sr()) : eq::magDb(0, f0, 1.2, gdb, 1, f, hfAnalog(), sr());
+            const float xx = p.getX() + (float) k * 2.0f, yy = yOf(std::clamp(m, -curRange * 1.5, curRange * 1.5)); k ? path.lineTo(xx, yy) : path.startNewSubPath(xx, yy);
+        }
+        juce::Path d; const float dl[2] = { 5.0f, 4.0f }; juce::PathStrokeType(1.4f).createDashedStroke(d, path, dl, 2);
+        g.setColour(juce::Colours::white.withAlpha(0.55f)); g.fillPath(d);
+        if (!ez) { g.setColour(juce::Colours::white.withAlpha(0.7f)); g.fillEllipse(x - 4, yOf(gdb) - 4, 8, 8); }
+    }
+    void drawGrab(juce::Graphics& g) {
+        if (!grab.on) return; const auto& pl = pal(); const auto col = grab.perm ? pl.sky : pl.amber;
+        for (size_t k = 0; k < grab.peaks.size(); ++k) {
+            const auto& pk = grab.peaks[k]; const auto q = peakXY(pk); const bool hv = (int) k == grab.hov;
+            g.setColour(juce::Colour(0xff14121a)); g.fillEllipse(q.x - (hv ? 8.0f : 6.2f), q.y - (hv ? 8.0f : 6.2f), hv ? 16.0f : 12.4f, hv ? 16.0f : 12.4f);
+            g.setColour(col); g.fillEllipse(q.x - (hv ? 6.0f : 4.2f), q.y - (hv ? 6.0f : 4.2f), hv ? 12.0f : 8.4f, hv ? 12.0f : 8.4f);
+            const auto t = prefs().piano ? noteName(pk.f) : fmtHz(pk.f); g.setFont(uiBold(10.5f));
+            const float w = uiBold(10.5f).getStringWidthFloat(t) + 12.0f, x = std::clamp(q.x - w / 2, 6.0f, (float) getWidth() - w - 6.0f), y = q.y - 30.0f;
+            g.setColour(col); g.fillRoundedRectangle(x, y, w, 18, 5.0f); g.setColour(juce::Colour(0xff14121a)); g.drawText(t, juce::Rectangle<float>(x, y, w, 18), juce::Justification::centred);
+        }
+        // tag
+        const auto txt = grab.perm ? juce::String("SPECTRUM GRAB - PERMANENT") : juce::String("SPECTRUM GRAB"); g.setFont(uiBold(10.0f));
+        const float tw = uiBold(10.0f).getStringWidthFloat(txt) + 22.0f; const auto tb = juce::Rectangle<float>(P().getCentreX() - tw / 2, 40.0f, tw, 22.0f);
+        g.setColour(col.withAlpha(0.18f)); g.fillRoundedRectangle(tb, 11.0f); g.setColour(col); g.drawRoundedRectangle(tb, 11.0f, 1.0f); g.drawText(txt, tb, juce::Justification::centred);
+    }
+    void drawTip(juce::Graphics& g) {
+        const auto& pl = pal(); g.setFont(mono(10.5f)); const float w = mono(10.5f).getStringWidthFloat(tip) + 16.0f;
+        const float x = std::clamp(tipPos.x + 14.0f, 4.0f, (float) getWidth() - w - 4.0f), y = std::clamp(tipPos.y - 30.0f, 4.0f, (float) getHeight() - 30.0f);
+        g.setColour(juce::Colour(0xf214121a)); g.fillRoundedRectangle(x, y, w, 20, 5.0f); g.setColour(pl.line2); g.drawRoundedRectangle(x, y, w, 20, 5.0f, 1.0f);
+        g.setColour(pl.text); g.drawText(tip, juce::Rectangle<float>(x, y, w, 20), juce::Justification::centred);
+    }
+
+    // -------------------- hit tests --------------------
+    std::vector<Handle> handles() const {
+        std::vector<Handle> out; const auto& pr = prefs();
+        for (int i = 0; i < 8; ++i) {
+            const auto& b = bv[(size_t) i]; if (!b.on || b.freq < VF0 * 0.98 || b.freq > VF1 * 1.02) continue; const float x = xOf(b.freq);
+            if (hasGain(b.type)) { if (pr.showT) out.push_back({ i, 0, x, yOf(b.tG) }); if (pr.showN) out.push_back({ i, 1, x, yOf(b.nG) }); }
+            else out.push_back({ i, 2, x, yOf(0.0) });
+        }
+        return out;
+    }
+    Handle hit(juce::Point<float> pt) const {
+        Handle best; float bd = 12.0f; auto hs = handles();
+        for (auto& h : hs) { const float d = std::hypot(h.x - pt.x, h.y - pt.y); if (d < bd || (d == bd && best.valid() && h.i == sel)) { bd = d; best = h; } }
+        if (best.valid() && best.s < 2) { for (auto& o : hs) if (o.i == best.i && o.s != best.s && std::abs(o.y - best.y) < 10.0f) best.stacked = true; }
+        return best;
+    }
+    bool curveHit(juce::Point<float> pt) const {
+        const auto p = P(); if (!p.contains(pt)) return false; const int i = std::clamp((int) std::round((pt.x - p.getX()) / 2.0f), 0, cols - 1);
+        return (prefs().showT && std::abs(yOf(std::clamp((double) curT[(size_t) i], -curRange * 1.5, curRange * 1.5)) - pt.y) < 9.0f)
+            || (prefs().showN && std::abs(yOf(std::clamp((double) curN[(size_t) i], -curRange * 1.5, curRange * 1.5)) - pt.y) < 9.0f);
+    }
+    int bandNear(float x) const { int bi = -1; float bd = 18.0f; for (int i = 0; i < 8; ++i) if (bv[(size_t) i].on) { const float d = std::abs(xOf(bv[(size_t) i].freq) - x); if (d < bd) { bd = d; bi = i; } } return bi; }
+    int freeSlot() const { for (int i = 0; i < 8; ++i) if (!bv[(size_t) i].on) return i; return -1; }
+
+    void setHoverPos(juce::Point<float> pt) { const auto p = P(); hover.x = pt.x; hover.y = pt.y; hover.inside = pt.x >= p.getX() && pt.x <= p.getRight() && pt.y >= p.getY() && pt.y <= p.getBottom() + (prefs().piano ? kPianoH : 0.0f); }
+    void onMove(const juce::MouseEvent& e) {
+        const auto pt = e.position; const auto p = P(); setHoverPos(pt); hover.lastMove = juce::Time::getMillisecondCounterHiRes();
+        if (grab.on) {
+            grab.hov = peakAt(pt); setMouseCursor(grab.hov >= 0 ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
+            if (!grab.perm && pt.getDistanceFrom({ grab.x0, grab.y0 }) > 140.0f && grab.hov < 0) { exitGrab(); lastGrabExit = juce::Time::getMillisecondCounterHiRes(); }
+            return;
+        }
+        if (pt.y > p.getBottom() + (prefs().piano ? kPianoH : 0.0f)) { setMouseCursor(juce::MouseCursor::UpDownResizeCursor); tip = {}; return; }
+        if (prefs().piano && pt.y >= p.getBottom()) { piano.hover = (int) std::round(hz2midi(fOf(pt.x))); tip = noteName(midi2hz(piano.hover)) + "  " + fmtHz(midi2hz(piano.hover)); tipPos = { pt.x, pt.y - 26.0f }; hover.overHandle = false; return; }
+        piano.hover = -1; const auto h = hit(pt); hover.h = h; hover.overHandle = h.valid(); hover.curve = !h.valid() && curveHit(pt);
+        setMouseCursor(sketch.on ? juce::MouseCursor::CrosshairCursor : (h.valid() ? juce::MouseCursor::DraggingHandCursor : (hover.curve ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::CrosshairCursor)));
+        if (h.valid()) {
+            const auto& b = bv[(size_t) h.i]; tip = fmtHz(b.freq) + "  " + noteName(b.freq) + "  " + typeName(b.type) + (hasGain(b.type) ? "  T " + sgn1(b.tG) + "  N " + sgn1(b.nG) : juce::String());
+            tipPos = { h.x, h.y - 22.0f }; if (host.hint) host.hint(h.s >= 2 ? hintText(1) : hintText(1));
+        } else { tip = {}; }
+    }
+public:
+    static juce::String typeName(int t) {
+        static const char* en[6] = { "Bell", "Low Shelf", "High Shelf", "Low Cut", "High Cut", "Notch" };
+        static const char* ro[6] = { "Clopot", "Shelf jos", "Shelf sus", "T\304\203iere jos", "T\304\203iere sus", "Notch" };
+        return juce::String::fromUTF8(prefs().ro ? ro[t] : en[t]);
+    }
+private:
+
+    // -------------------- band creation / drag --------------------
+    void resetBandParams(int i) {
+        auto& h = ps.b[(size_t) i];
+        for (PH* q : { &h.solo, &h.soloT, &h.soloN, &h.slope, &h.tGain, &h.nGain, &h.stereo, &h.pan, &h.width, &h.link, &h.nStereo, &h.nPan, &h.nWidth, &h.scScope, &h.scSource })
+            q->reset();
+        for (auto* d : { &h.dynT, &h.dynN })
+            for (PH* q : { &d->on, &d->mode, &d->range, &d->ceiling, &d->thresh, &d->ratio, &d->attack, &d->release, &d->aRange, &d->aThresh, &d->aRatio, &d->aAtt, &d->aRel }) q->reset();
+    }
+    int spawn(juce::Point<float> pt, bool cut, bool dynamic) {
+        const int i = freeSlot(); if (i < 0) { if (host.toast) host.toast("8 / 8"); return -1; }
+        const int ez = edgeZone(pt.x); auto& h = ps.b[(size_t) i]; resetBandParams(i);
+        int type = 0; float q = 1.0f; double freq = std::round(fOf(pt.x) * 10.0) / 10.0; int slope = 1;
+        if (cut && ez) { type = ez < 0 ? 3 : 4; slope = 2; freq = std::round(fOf(ez < 0 ? pt.x + 10 : pt.x - 10) * 10.0) / 10.0; q = 0.72f; }
+        else if (!cut && ez) { type = ez < 0 ? 1 : 2; q = 0.72f; }
+        h.type.commit((float) type); h.freq.commit((float) freq); h.q.commit(q); h.slope.commit((float) slope);
+        if (dynamic) { auto& D = host.dynCh && host.dynCh() == 1 ? h.dynN : h.dynT; D.on.commitBool(true); D.range.commit(6.0f); }
+        h.on.commitBool(true); bv[(size_t) i].on = true; bv[(size_t) i].type = type; bv[(size_t) i].freq = freq; bv[(size_t) i].q = q; bv[(size_t) i].tG = bv[(size_t) i].nG = 0;
+        return i;
+    }
+    void openGestures(int i, const std::vector<int>& others) {
+        closeGestures(); auto& b = ps.b[(size_t) i];
+        for (PH* q : { &b.freq, &b.tGain, &b.nGain }) { q->begin(); openG.push_back({ *q, 0.0f }); }
+        for (int o : others) { auto& c = ps.b[(size_t) o]; for (PH* q : { &c.freq, &c.tGain, &c.nGain }) { q->begin(); openG.push_back({ *q, 0.0f }); } }
+    }
+    void closeGestures() { for (auto& g : openG) g.first.end(); openG.clear(); }
+    void beginBandDrag(const Handle& h, juce::Point<float> pt, const juce::MouseEvent& e) {
+        const auto& b = bv[(size_t) h.i]; Drag d; d.kind = Drag::Band; d.i = h.i; d.s = h.s; d.moved = false; d.dx = pt.x - h.x; d.dy = pt.y - h.y;
+        d.mode = 'S';
+        if (h.s < 2) d.mode = h.stacked ? (e.mods.isShiftDown() ? 'T' : (e.mods.isAltDown() ? 'N' : 'B')) : (e.mods.isShiftDown() ? 'B' : (h.s == 0 ? 'T' : 'N'));
+        d.g0 = h.s == 0 ? (float) b.tG : (h.s == 1 ? (float) b.nG : 0.0f); d.t0 = (float) b.tG; d.n0 = (float) b.nG; d.f0 = b.freq;
+        std::vector<int> oth;
+        for (int i = 0; i < 8; ++i) if (isMulti(i) && i != h.i && bv[(size_t) i].on) { oth.push_back(i); d.others.push_back({ i, (float) bv[(size_t) i].freq, (float) bv[(size_t) i].tG, (float) bv[(size_t) i].nG }); }
+        if (d.mode == 'T') d.s = 0; if (d.mode == 'N') d.s = 1;
+        drag = d; openGestures(h.i, oth);
+    }
+    void dragBand(juce::Point<float> pt) {
+        auto& b = ps.b[(size_t) drag.i]; const int type = b.type.getInt();
+        const double f = std::clamp(fOf(pt.x - drag.dx), 10.0, 20000.0); const float fr = (float) (std::round(f * 10.0) / 10.0);
+        b.freq.set(fr);
+        if (hasGain(type)) {
+            const float db = std::clamp(std::round(dbOf(pt.y - drag.dy) * 10.0f) / 10.0f, -32.0f, 32.0f), d = db - drag.g0;
+            if (drag.mode == 'T') b.tGain.set(db); else if (drag.mode == 'N') b.nGain.set(db);
+            else { b.tGain.set(std::clamp(drag.t0 + d, -32.0f, 32.0f)); b.nGain.set(std::clamp(drag.n0 + d, -32.0f, 32.0f)); }
+        }
+        for (auto& o : drag.others) {
+            auto& c = ps.b[(size_t) o.i]; c.freq.set(std::clamp(o.f * (fr / (float) drag.f0), 10.0f, 20000.0f));
+            if (hasGain(c.type.getInt())) { c.tGain.set(std::clamp(o.t + (b.tGain.get() - drag.t0), -32.0f, 32.0f)); c.nGain.set(std::clamp(o.n + (b.nGain.get() - drag.n0), -32.0f, 32.0f)); }
+        }
+        tip = fmtHz(b.freq.get()) + "  " + noteName(b.freq.get()) + "  " + typeName(type) + (hasGain(type) ? "  T " + sgn1(b.tGain.get()) + "  N " + sgn1(b.nGain.get()) : juce::String());
+        tipPos = { pt.x, pt.y - 22.0f };
+        // keep local copy fresh so the next paint reflects the change before the timer fires
+        readBands(); computeCurves();
+    }
+
+    // -------------------- Spectrum Grab --------------------
+    juce::Point<float> peakXY(const Peak& pk) const { return { P().getX() + (float) pk.i * 2.0f, yS(pk.v) }; }
+    int peakAt(juce::Point<float> pt) const { int best = -1; float bd = 16.0f; for (size_t k = 0; k < grab.peaks.size(); ++k) { const float d = peakXY(grab.peaks[k]).getDistanceFrom(pt); if (d < bd) { bd = d; best = (int) k; } } return best; }
+    std::vector<Peak> findPeaks() const {
+        const auto& v = dO; std::vector<Peak> cand; const int k = 5; struct C { int i; float v, prom; }; std::vector<C> cc;
+        for (int i = k; i < cols - k; ++i) {
+            bool ok = true; for (int j = 1; j <= k; ++j) if (v[(size_t) i] <= v[(size_t) (i - j)] || v[(size_t) i] < v[(size_t) (i + j)]) { ok = false; break; }
+            if (!ok) continue; float mn = 1e9f; for (int j = -14; j <= 14; ++j) mn = std::min(mn, v[(size_t) std::clamp(i + j, 0, cols - 1)]);
+            const float prom = v[(size_t) i] - mn; if (prom < 4.0f || v[(size_t) i] < -92.0f) continue; cc.push_back({ i, v[(size_t) i], prom });
+        }
+        std::sort(cc.begin(), cc.end(), [](const C& a, const C& b) { return a.prom > b.prom; });
+        std::vector<Peak> out;
+        for (auto& c : cc) {
+            bool far = true; for (auto& o : out) if (std::abs(o.i - c.i) <= 30) far = false;
+            if (far) {
+                int l = c.i, r = c.i; while (l > 0 && v[(size_t) l] > c.v - 3.0f) --l; while (r < cols - 1 && v[(size_t) r] > c.v - 3.0f) ++r;
+                const double w = std::max(0.08, std::log2(colF[(size_t) r] / colF[(size_t) l]));
+                out.push_back({ c.i, (float) colF[(size_t) c.i], c.v, (float) std::clamp(1.4 / w, 0.8, 14.0) });
+            }
+            if (out.size() >= 6) break;
+        }
+        std::sort(out.begin(), out.end(), [](const Peak& a, const Peak& b) { return a.i < b.i; });
+        return out;
+    }
+    void startGrabDrag(int k, juce::Point<float> pt) {
+        const auto pk = grab.peaks[(size_t) k]; const int i = freeSlot(); if (i < 0) { if (host.toast) host.toast("8 / 8"); return; }
+        auto& h = ps.b[(size_t) i]; resetBandParams(i); h.type.commit(0.0f); h.freq.commit(std::round(pk.f * 10.0f) / 10.0f); h.q.commit(std::round(pk.q * 100.0f) / 100.0f); h.on.commitBool(true);
+        bv[(size_t) i].on = true; bv[(size_t) i].type = 0; bv[(size_t) i].freq = h.freq.get(); bv[(size_t) i].tG = bv[(size_t) i].nG = 0;
+        selectOnly(i);
+        Drag d; d.kind = Drag::Band; d.i = i; d.moved = true; d.created = true; d.fromGrab = true; d.mode = prefs().showT && prefs().showN ? 'B' : (prefs().showT ? 'T' : 'N'); d.s = d.mode == 'N' ? 1 : 0;
+        d.dx = 0; d.dy = pt.y - yOf(0.0); d.f0 = h.freq.get(); drag = d; openGestures(i, {});
+        grab.peaks.clear();
+    }
+
+    // -------------------- EQ Sketch --------------------
+    int fitSketch(const std::vector<juce::Point<float>>& pts) {
+        const auto p = P();
+        if (pts.size() < 8) { if (host.toast) host.toast(tr("Draw a longer curve", "Deseneaz\304\203 o curb\304\203 mai lung\304\203")); return 0; }
+        const int N = 96; auto sorted = pts; std::sort(sorted.begin(), sorted.end(), [](auto& a, auto& b) { return a.x < b.x; });
+        const float minx = sorted.front().x, maxx = sorted.back().x; std::vector<double> tgt((size_t) N), fs((size_t) N);
+        const bool hold0 = minx < p.getX() + 0.05f * p.getWidth(), hold1 = maxx > p.getRight() - 0.05f * p.getWidth();
+        for (int k = 0; k < N; ++k) {
+            const float x = p.getX() + ((float) k / (float) (N - 1)) * p.getWidth(); fs[(size_t) k] = fOf(x);
+            if ((x < minx && !hold0) || (x > maxx && !hold1)) { tgt[(size_t) k] = 0; continue; }
+            const float xx = std::clamp(x, minx, maxx); size_t j = 0; while (j < sorted.size() - 1 && sorted[j + 1].x < xx) ++j;
+            const auto a = sorted[j], b = sorted[std::min(j + 1, sorted.size() - 1)]; const float t = b.x == a.x ? 0.0f : std::clamp((xx - a.x) / (b.x - a.x), 0.0f, 1.0f);
+            tgt[(size_t) k] = std::clamp((double) dbOf(a.y + (b.y - a.y) * t), -30.0, 30.0);
+        }
+        auto res = tgt; struct M { int slot; int type; double f, q, g; int slope; }; std::vector<M> made;
+        auto sub = [&](int type, double f0, double q, double g, int sl) { for (int k = 0; k < N; ++k) res[(size_t) k] -= eq::magDb(type, f0, q, g, sl, fs[(size_t) k], hfAnalog(), sr()); };
+        auto cross = [&](int from, int dir, double level) { int k = from; while (k > 0 && k < N - 1 && std::abs(res[(size_t) k]) > std::abs(level)) k += dir; return fs[(size_t) std::clamp(k, 0, N - 1)]; };
+        std::vector<int> freeS; for (int i = 0; i < 8; ++i) if (!bv[(size_t) i].on) freeS.push_back(i);
+        size_t slot = 0; auto add = [&](M m) { if (slot < freeS.size()) { m.slot = freeS[slot++]; made.push_back(m); return true; } return false; };
+        if (res[0] < -9) { const double f = cross(0, 1, res[0] / 2); if (add({ 0, 3, f, 0.72, 0, 2 })) sub(3, f, 0.72, 0, 2); }
+        else if (std::abs(res[0]) >= 2.5) { const double gg = res[0], f = cross(0, 1, gg / 2); if (add({ 0, 1, f, 0.72, gg, 1 })) sub(1, f, 0.72, gg, 1); }
+        if (res[(size_t) N - 1] < -9) { const double f = cross(N - 1, -1, res[(size_t) N - 1] / 2); if (add({ 0, 4, f, 0.72, 0, 2 })) sub(4, f, 0.72, 0, 2); }
+        else if (std::abs(res[(size_t) N - 1]) >= 2.5) { const double gg = res[(size_t) N - 1], f = cross(N - 1, -1, gg / 2); if (add({ 0, 2, f, 0.72, gg, 1 })) sub(2, f, 0.72, gg, 1); }
+        for (int n = 0; n < 6; ++n) {
+            int pk = 0; for (int k = 3; k < N - 3; ++k) if (std::abs(res[(size_t) k]) > std::abs(res[(size_t) pk])) pk = k;
+            if (std::abs(res[(size_t) pk]) < 1.5) break;
+            const double gg = res[(size_t) pk]; int l = pk, r = pk;
+            while (l > 0 && std::abs(res[(size_t) l]) > std::abs(gg) * 0.5 && (res[(size_t) l] > 0) == (gg > 0)) --l;
+            while (r < N - 1 && std::abs(res[(size_t) r]) > std::abs(gg) * 0.5 && (res[(size_t) r] > 0) == (gg > 0)) ++r;
+            const double w = std::max(0.12, std::log2(fs[(size_t) r] / fs[(size_t) l])), q = std::clamp(1.4 / w, 0.5, 12.0);
+            if (!add({ 0, 0, fs[(size_t) pk], q, std::round(gg * 10.0) / 10.0, 1 })) break; sub(0, fs[(size_t) pk], q, gg, 1);
+        }
+        if (made.empty()) { if (host.toast) host.toast(tr("Nothing to add", "Nimic de ad\304\203ugat")); return 0; }
+        multi = 0;
+        for (auto& m : made) {
+            auto& h = ps.b[(size_t) m.slot]; resetBandParams(m.slot);
+            h.type.commit((float) m.type); h.freq.commit((float) (std::round(m.f * 10.0) / 10.0)); h.q.commit((float) m.q); h.slope.commit((float) m.slope);
+            h.tGain.commit(prefs().showT ? (float) m.g : 0.0f); h.nGain.commit(prefs().showN ? (float) m.g : 0.0f); h.on.commitBool(true);
+            multi |= 1u << m.slot; sel = m.slot;
+        }
+        if (host.selectionChanged) host.selectionChanged(); if (host.commit) host.commit(); return (int) made.size();
+    }
+
+    // -------------------- context menus --------------------
+    struct BandSnap { std::vector<float> v; };
+    static std::vector<PH> allHandles(BandHandles& h) {
+        std::vector<PH> v { h.soloT, h.soloN, h.type, h.freq, h.q, h.slope, h.tGain, h.nGain, h.stereo, h.pan, h.width, h.link, h.nStereo, h.nPan, h.nWidth, h.scScope, h.scSource };
+        for (auto* d : { &h.dynT, &h.dynN }) for (PH q : { d->on, d->mode, d->range, d->ceiling, d->thresh, d->ratio, d->attack, d->release, d->aRange, d->aThresh, d->aRatio, d->aAtt, d->aRel }) v.push_back(q);
+        return v;
+    }
+    static inline std::vector<std::vector<float>>& clip() { static std::vector<std::vector<float>> c; return c; }
+    void copyBands(bool all) {
+        clip().clear();
+        for (int i = 0; i < 8; ++i) if ((all ? bv[(size_t) i].on : isMulti(i))) { std::vector<float> v; for (auto& q : allHandles(ps.b[(size_t) i])) v.push_back(q.get()); clip().push_back(v); }
+        if (host.toast) host.toast(tr("Copied", "Copiat"));
+    }
+    void pasteBands() {
+        if (clip().empty()) return; std::vector<int> freeS; for (int i = 0; i < 8; ++i) if (!bv[(size_t) i].on) freeS.push_back(i);
+        if (freeS.empty()) { if (host.toast) host.toast("8 / 8"); return; }
+        multi = 0;
+        for (size_t k = 0; k < clip().size() && k < freeS.size(); ++k) {
+            const int i = freeS[k]; auto hs = allHandles(ps.b[(size_t) i]);
+            for (size_t j = 0; j < hs.size() && j < clip()[k].size(); ++j) hs[j].commit(clip()[k][j]);
+            ps.b[(size_t) i].on.commitBool(true); multi |= 1u << i; sel = i;
+        }
+        if (host.selectionChanged) host.selectionChanged(); if (host.commit) host.commit();
+    }
+    void showContext(const juce::MouseEvent& e) {
+        const auto h = hit(e.position); juce::PopupMenu m; const auto minus = juce::String::fromUTF8("\342\210\222");
+        juce::ignoreUnused(minus);
+        if (h.valid()) {
+            if (!isMulti(h.i)) selectOnly(h.i);
+            const int bi = h.i; auto& b = ps.b[(size_t) bi]; const int type = b.type.getInt();
+            m.addItem(tr("Copy", "Copiaz\304\203"), [this] { copyBands(false); });
+            m.addItem(tr("Paste", "Lipe\310\231te"), !clip().empty(), false, [this] { pasteBands(); });
+            m.addSeparator();
+            m.addItem(tr("Make dynamic", "F\304\203 dinamic\304\203"), [this, bi] { auto& D = host.dynCh && host.dynCh() == 1 ? ps.b[(size_t) bi].dynN : ps.b[(size_t) bi].dynT; D.on.commitBool(true); if (D.range.get() < 1.0f) D.range.commit(6.0f); if (host.openDynamics) host.openDynamics(); if (host.commit) host.commit(); });
+            m.addItem(tr("Clear dynamics", "\310\230terge dinamica"), [this] { for (int i = 0; i < 8; ++i) if (isMulti(i)) { ps.b[(size_t) i].dynT.on.commitBool(false); ps.b[(size_t) i].dynN.on.commitBool(false); } if (host.commit) host.commit(); });
+            m.addSeparator();
+            m.addItem(tr("Solo Transient", "Solo Transient"), true, b.soloT.getBool(), [this, bi] { soloExclusive(bi, true); });
+            m.addItem(tr("Solo Tonal", "Solo Tonal"), true, b.soloN.getBool(), [this, bi] { soloExclusive(bi, false); });
+            m.addSeparator();
+            for (int t = 0; t < 6; ++t) m.addItem(typeName(t), true, type == t, [this, t] { for (int i = 0; i < 8; ++i) if (isMulti(i)) { ps.b[(size_t) i].type.commit((float) t); ps.b[(size_t) i].on.commitBool(true); } if (host.commit) host.commit(); });
+            m.addSeparator();
+            m.addItem(tr("Reset", "Resetare"), [this] { for (int i = 0; i < 8; ++i) if (isMulti(i)) { resetBandParams(i); ps.b[(size_t) i].tGain.reset(); } if (host.commit) host.commit(); });
+            m.addItem(tr("Remove", "\310\230terge"), [this] { removeSelected(); });
+        } else {
+            m.addItem(tr("Paste", "Lipe\310\231te"), !clip().empty(), false, [this] { pasteBands(); });
+            m.addItem(tr("Copy all bands", "Copiaz\304\203 toate benzile"), [this] { copyBands(true); });
+            m.addSeparator();
+            m.addItem("EQ Sketch", true, sketch.on, [this] { setSketch(!sketch.on); });
+            m.addItem("Spectrum Grab", [this] { if (!enterGrab(true) && host.toast) host.toast(tr("No peaks to grab", "Niciun v\303\242rf de prins")); });
+        }
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(juce::Rectangle<int>(e.getScreenX(), e.getScreenY(), 1, 1)));
+    }
+    void soloExclusive(int bi, bool transient) {
+        const bool cur = transient ? ps.b[(size_t) bi].soloT.getBool() : ps.b[(size_t) bi].soloN.getBool();
+        for (auto& x : ps.b) { x.soloT.commitBool(false); x.soloN.commitBool(false); }
+        (transient ? ps.b[(size_t) bi].soloT : ps.b[(size_t) bi].soloN).commitBool(!cur);
+    }
+};
+
+} // namespace fidiu::ui

@@ -1,0 +1,196 @@
+#pragma once
+// Overview (All bands), Help (guide + Mix & Mastering cases + shortcuts), Preset browser, Instance list overlay.
+#include "Popovers1.h"
+#include "UseCases.h"
+
+namespace fidiu::ui {
+
+// ------------------------------------------------------------------------------------------------
+class OverviewPop : public PopCard {
+public:
+    OverviewPop(Ctx c, PlotComponent& p) : cx(c), plot(p) {}
+    static constexpr int kW = 400, kH = 12 + 28 + 8 * 32 + 12;
+    void refresh() { repaint(); }
+    void paint(juce::Graphics& g) override {
+        PopCard::paint(g); const auto& pl = pal(); drawSection(g, tr("All bands", "Toate benzile"), { 14, 12, 200, 18 });
+        for (int i = 0; i < 8; ++i) {
+            auto& h = cx.ps.b[(size_t) i]; const bool on = h.on.getBool(); auto row = juce::Rectangle<int>(10, 36 + i * 32, getWidth() - 20, 30);
+            if (plot.isMulti(i)) { g.setColour(bandColour(i).withAlpha(0.14f)); g.fillRoundedRectangle(row.toFloat(), 7.0f); }
+            g.setColour(on ? bandColour(i) : pl.text3.withAlpha(0.5f)); g.fillEllipse((float) row.getX() + 8, (float) row.getCentreY() - 6, 12, 12);
+            g.setColour(juce::Colours::black.withAlpha(0.75f)); g.setFont(uiBold(9.0f)); g.drawText(juce::String(i + 1), row.withX(row.getX() + 8).withWidth(12), juce::Justification::centred);
+            g.setColour(on ? pl.text : pl.text3); g.setFont(uiSemi(12.0f)); g.drawText(PlotComponent::typeName(h.type.getInt()), row.withTrimmedLeft(30).withWidth(110), juce::Justification::centredLeft);
+            g.setFont(mono(11.0f)); g.drawText(fmtHz(h.freq.get()), row.withTrimmedLeft(140).withWidth(70), juce::Justification::centredLeft);
+            if (hasGain(h.type.getInt())) { g.setColour(on ? pl.amber : pl.text3); g.drawText(fmtDb(h.tGain.get()), row.withTrimmedLeft(212).withWidth(66), juce::Justification::centredLeft); g.setColour(on ? pl.sky : pl.text3); g.drawText(fmtDb(h.nGain.get()), row.withTrimmedLeft(280).withWidth(66), juce::Justification::centredLeft); }
+            g.setColour(on ? pl.green : pl.text3); g.setFont(uiBold(10.0f)); g.drawText(on ? "ON" : "OFF", row.removeFromRight(40), juce::Justification::centred);
+        }
+    }
+    void mouseDown(const juce::MouseEvent& e) override {
+        const int i = (e.y - 36) / 32; if (i < 0 || i > 7) return;
+        if (e.x > getWidth() - 56) { cx.ps.b[(size_t) i].on.toggle(); cx.commit(); }
+        else if (e.mods.isShiftDown() || e.mods.isCommandDown()) plot.selectToggle(i); else plot.selectOnly(i);
+        repaint();
+    }
+private:
+    Ctx cx; PlotComponent& plot;
+};
+
+// ------------------------------------------------------------------------------------------------
+class HelpPop : public PopCard {
+public:
+    HelpPop() {
+        tabs.setItems({ tr("Guide", "Ghid"), tr("Mix & Mastering", "Mix & Mastering"), tr("Shortcuts", "Scurt\304\203turi") }); tabs.setSmall(true); addAndMakeVisible(tabs);
+        tabs.onChange = [this](int) { rebuild(); };
+        view.setViewedComponent(&body, false); view.setScrollBarsShown(true, false); addAndMakeVisible(view); rebuild();
+    }
+    static constexpr int kW = 560, kH = 600;
+    void rebuild() {
+        body.items.clear(); const int t = tabs.getSelected();
+        if (t == 0) {
+            body.add("", tr("What is Split EQ?", "Ce este Split EQ?"), tr("Fidiu Split EQ separates every signal into a Transient stream (attacks, clicks, consonants) and a Tonal stream (sustain, body, harmonics). Every band can boost, cut or compress each stream independently. Processing is 64-bit with zero latency.",
+                "Fidiu Split EQ separ\304\203 semnalul \303\256n flux Transient (atacuri, clicuri, consoane) \310\231i flux Tonal (sustain, corp, armonici). Fiecare band\304\203 poate amplifica, atenua sau comprima separat fiecare flux. Procesare pe 64 de bi\310\233i, latenț\304\203 zero."));
+            body.add("", tr("Bands", "Benzi"), tr("Double-click the display to add a band, drag to set frequency and gain, scroll to change Q. Right-click for the band menu. Shift/Cmd-click selects several bands to move them together.",
+                "Dublu-click pe afi\310\231aj pentru a ad\304\203uga o band\304\203, trage pentru frecven\310\233\304\203 \310\231i c\303\242\310\231tig, rotița schimb\304\203 Q. Click-dreapta deschide meniul. Shift/Cmd-click selecteaz\304\203 mai multe benzi."));
+            body.add("", "Spectrum Grab", tr("Hold the mouse still over the analyzer, or press and hold, and the labelled peaks become draggable: drag one to create a Bell on it.",
+                "Ține mouse-ul nemi\310\231cat peste analizor sau ap\304\203sa\310\233i lung \310\231i v\303\242rfurile etichetate pot fi trase: trage unul ca s\304\203 creezi un Bell pe el."));
+            body.add("", tr("Dynamics", "Dinamic\304\203"), tr("Open Dynamics on the band panel to compress or expand the Transient or the Tonal stream of that band only when it crosses the threshold. Auto sets Attack, Release, Threshold and Ratio for you.",
+                "Deschide Dynamics \303\256n panoul benzii pentru a comprima sau expanda fluxul Transient sau Tonal doar c\303\242nd dep\304\203\310\231e\310\231te pragul. Auto seteaz\304\203 Attack, Release, Threshold \310\231i Ratio."));
+            body.add("", "Smart Analyze", tr("Source > Smart Analyze listens to the signal and proposes a band plan for the chosen profile. 'All tracks' also unmasks the other Split EQ instances. Strength scales the result, Undo restores the previous state.",
+                "Source > Smart Analyze ascult\304\203 semnalul \310\231i propune un plan de benzi pentru profilul ales. 'Toate pistele' demascheaz\304\203 \310\231i celelalte instan\310\233e Split EQ. Intensitatea scaleaz\304\203 rezultatul, Anuleaz\304\203 revine la starea anterioar\304\203."));
+            body.add("", "Tracking Bypass", tr("One switch bypasses every instance at once with level matching, so you can judge the whole mix honestly at zero latency.",
+                "Un singur buton ocole\310\231te toate instan\310\233ele cu egalizare de volum, ca s\304\203 judeci corect \303\256ntregul mix, la latenț\304\203 zero."));
+            body.add("", tr("GPU rendering", "Randare GPU"), tr("The analyzer and display background are drawn with OpenGL. If your system has no suitable driver the plug-in falls back to CPU drawing automatically; the GPU chip in the display toggles it.",
+                "Analizorul \310\231i fundalul afi\310\231ajului sunt desenate cu OpenGL. Dac\304\203 sistemul nu are driver potrivit, plug-in-ul trece automat pe desenare CPU; butonul GPU din afi\310\231aj \303\256l comut\304\203."));
+        } else if (t == 1) {
+            juce::String last;
+            for (auto& u : useCases()) {
+                const juce::String grp(u.group);
+                if (grp != last) { last = grp; body.add(grp == "mix" ? tr("MIX", "MIX") : tr("MASTERING", "MASTERING"), {}, {}, true); }
+                body.add("", juce::String::fromUTF8(prefs().ro ? u.titleRo : u.titleEn), juce::String::fromUTF8(prefs().ro ? u.descRo : u.descEn));
+            }
+        } else {
+            struct K { const char* k; const char* en; const char* ro; };
+            static const K ks[] = { { "Ctrl/Cmd+Z", "Undo", "Anuleaz\304\203" }, { "Ctrl/Cmd+Y", "Redo", "Reface" }, { "Del", "Remove selected band", "\310\230terge banda selectat\304\203" }, { "Ctrl/Cmd+C / V", "Copy / paste band(s)", "Copiaz\304\203 / lipe\310\231te band\304\203" },
+                { "Shift/Cmd-click", "Multi-select bands", "Selectare multipl\304\203" }, { "Double-click", "Add band / reset knob", "Adaug\304\203 band\304\203 / reset knob" }, { "Scroll", "Q of the band / zoom on the axis", "Q / zoom pe ax\304\203" }, { "Space", "Demo signal (preview only)", "Semnal demo (doar preview)" } };
+            for (auto& k : ks) body.add("", k.k, juce::String::fromUTF8(prefs().ro ? k.ro : k.en));
+        }
+        body.layoutFor(view.getMaximumVisibleWidth() > 0 ? view.getMaximumVisibleWidth() : kW - 28);
+        repaint();
+    }
+    void resized() override { tabs.setBounds(14, 14, getWidth() - 28, 26); view.setBounds(10, 50, getWidth() - 20, getHeight() - 60); body.layoutFor(view.getMaximumVisibleWidth()); }
+private:
+    struct Body : juce::Component {
+        struct It { juce::String tag, title, desc; bool header = false; juce::TextLayout tl; float y = 0, h = 0; };
+        std::vector<It> items; int W = 100;
+        void add(const juce::String& tag, const juce::String& title, const juce::String& desc, bool header = false) { items.push_back({ tag, title, desc, header, {}, 0, 0 }); }
+        void layoutFor(int w) {
+            W = juce::jmax(100, w); float y = 4;
+            for (auto& it : items) {
+                if (it.header) { it.y = y + 8; it.h = 20; y += 32; continue; }
+                juce::AttributedString a; a.setWordWrap(juce::AttributedString::byWord);
+                a.append(it.title + "\n", uiBold(12.5f), pal().text); a.append(it.desc, ui(11.5f), pal().text2);
+                it.tl.createLayout(a, (float) W - 28.0f); it.y = y; it.h = it.tl.getHeight() + 14; y += it.h + 6;
+            }
+            setSize(W, (int) y + 8);
+        }
+        void paint(juce::Graphics& g) override {
+            for (auto& it : items) {
+                if (it.header) { g.setColour(pal().amber); g.setFont(uiBold(10.5f)); g.drawText(it.tag, 8, (int) it.y, W - 16, 18, juce::Justification::centredLeft); continue; }
+                auto r = juce::Rectangle<float>(4, it.y, (float) W - 8, it.h);
+                g.setColour(juce::Colours::black.withAlpha(pal().light ? 0.03f : 0.22f)); g.fillRoundedRectangle(r, 8.0f);
+                g.setColour(pal().line); g.drawRoundedRectangle(r, 8.0f, 1.0f);
+                it.tl.draw(g, r.reduced(10.0f, 7.0f));
+            }
+        }
+    } body;
+    FSeg tabs; juce::Viewport view;
+};
+
+// ------------------------------------------------------------------------------------------------
+class PresetBrowser : public PopCard, private juce::ListBoxModel, private juce::TextEditor::Listener {
+public:
+    explicit PresetBrowser(FidiuSplitEQAudioProcessor& p) : proc(p) {
+        search.setTextToShowWhenEmpty(tr("Search presets...", "Caut\304\203 preseturi..."), pal().text3); search.addListener(this);
+        search.setColour(juce::TextEditor::backgroundColourId, juce::Colours::black.withAlpha(0.3f)); search.setColour(juce::TextEditor::textColourId, pal().text); search.setColour(juce::TextEditor::outlineColourId, pal().line2);
+        search.setFont(ui(12.5f)); addAndMakeVisible(search);
+        cats.setModel(&catModel); catModel.owner = this; cats.setRowHeight(26); addAndMakeVisible(cats);
+        list.setModel(this); list.setRowHeight(26); addAndMakeVisible(list);
+        for (auto* l : { &cats, &list }) { l->setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack); l->setColour(juce::ListBox::outlineColourId, juce::Colours::transparentBlack); }
+        save.setButtonText(tr("Save user preset", "Salveaz\304\203 preset")); save.accent(pal().amber); addAndMakeVisible(save);
+        save.onClick = [this] {
+            auto* aw = new juce::AlertWindow(tr("Save preset", "Salveaz\304\203 preset"), tr("Preset name", "Nume preset"), juce::MessageBoxIconType::NoIcon);
+            aw->addTextEditor("n", proc.getActivePresetDisplayName()); aw->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey)); aw->addButton(tr("Cancel", "Renun\310\233\304\203"), 0, juce::KeyPress(juce::KeyPress::escapeKey));
+            aw->enterModalState(true, juce::ModalCallbackFunction::create([this, aw](int r) { if (r == 1) { proc.saveUserPreset(aw->getTextEditorContents("n")); rebuild(); } delete aw; }), false); };
+        rebuild();
+    }
+    static constexpr int kW = 520, kH = 460;
+    std::function<void()> onPicked;
+    void rebuild() {
+        cn.clear(); cn.add(tr("All", "Toate")); cn.add(tr("User", "Utilizator"));
+        for (auto& e : fidiu::getFactoryPresets()) { const juce::String c(e.category); if (!cn.contains(c)) cn.add(c); }
+        filter(); cats.updateContent(); cats.selectRow(catIdx); list.updateContent(); repaint();
+    }
+    void resized() override {
+        search.setBounds(14, 14, getWidth() - 28, 28); cats.setBounds(10, 50, 150, getHeight() - 100); list.setBounds(166, 50, getWidth() - 176, getHeight() - 100);
+        save.setBounds(14, getHeight() - 42, getWidth() - 28, 30);
+    }
+private:
+    FidiuSplitEQAudioProcessor& proc; juce::TextEditor search; juce::ListBox cats, list; FButton save{ "", FButton::Flat };
+    juce::StringArray cn; int catIdx = 0; struct Row { juce::String name; int factory = -1; juce::File file; }; std::vector<Row> rows;
+    struct CatModel : juce::ListBoxModel {
+        PresetBrowser* owner = nullptr; int getNumRows() override { return owner->cn.size(); }
+        void paintListBoxItem(int r, juce::Graphics& g, int w, int h, bool sel) override { if (sel) { g.setColour(pal().amber.withAlpha(0.14f)); g.fillRoundedRectangle(2, 1, (float) w - 4, (float) h - 2, 6.0f); } g.setColour(sel ? pal().amber : pal().text2); g.setFont(uiSemi(12.0f)); g.drawText(owner->cn[r], 10, 0, w - 14, h, juce::Justification::centredLeft); }
+        void selectedRowsChanged(int r) override { if (r >= 0 && r != owner->catIdx) { owner->catIdx = r; owner->filter(); owner->list.updateContent(); owner->list.repaint(); } }
+    } catModel;
+    void filter() {
+        rows.clear(); const auto q = search.getText().trim().toLowerCase();
+        if (catIdx <= 1) { // User presets first when browsing "User", after factory in "All"
+            auto addUser = [&] { for (auto& f : proc.getUserPresetFiles()) { const auto n = f.getFileNameWithoutExtension(); if (q.isEmpty() || n.toLowerCase().contains(q)) rows.push_back({ n, -1, f }); } };
+            if (catIdx == 1) addUser();
+            if (catIdx == 0) { const auto& fp = fidiu::getFactoryPresets(); for (size_t i = 0; i < fp.size(); ++i) { const juce::String n(fp[i].name); if (q.isEmpty() || n.toLowerCase().contains(q)) rows.push_back({ n, (int) i, {} }); } addUser(); }
+        } else { const auto& fp = fidiu::getFactoryPresets(); for (size_t i = 0; i < fp.size(); ++i) if (juce::String(fp[i].category) == cn[catIdx]) { const juce::String n(fp[i].name); if (q.isEmpty() || n.toLowerCase().contains(q)) rows.push_back({ n, (int) i, {} }); } }
+    }
+    void textEditorTextChanged(juce::TextEditor&) override { filter(); list.updateContent(); list.repaint(); }
+    int getNumRows() override { return (int) rows.size(); }
+    void paintListBoxItem(int r, juce::Graphics& g, int w, int h, bool sel) override {
+        if (r < 0 || r >= (int) rows.size()) return; const bool cur = rows[(size_t) r].factory >= 0 && rows[(size_t) r].factory == proc.getCurrentProgram();
+        if (sel || cur) { g.setColour(pal().sky.withAlpha(sel ? 0.18f : 0.10f)); g.fillRoundedRectangle(2, 1, (float) w - 4, (float) h - 2, 6.0f); }
+        g.setColour(cur ? pal().sky : pal().text); g.setFont(ui(12.5f)); g.drawText(rows[(size_t) r].name, 10, 0, w - 14, h, juce::Justification::centredLeft, true);
+    }
+    void listBoxItemClicked(int r, const juce::MouseEvent&) override { pick(r); }
+    void returnKeyPressed(int r) override { pick(r); }
+    void pick(int r) { if (r < 0 || r >= (int) rows.size()) return; auto& w = rows[(size_t) r]; if (w.factory >= 0) proc.setCurrentProgram(w.factory); else proc.loadUserPreset(w.file); if (onPicked) onPicked(); }
+};
+
+// ------------------------------------------------------------------------------------------------
+class InstanceOverlay : public PopCard {
+public:
+    explicit InstanceOverlay(FidiuSplitEQAudioProcessor& p) : proc(p) {
+        filter.setTextToShowWhenEmpty(tr("Filter...", "Filtreaz\304\203..."), pal().text3); filter.setFont(ui(12.0f));
+        filter.setColour(juce::TextEditor::backgroundColourId, juce::Colours::black.withAlpha(0.3f)); filter.setColour(juce::TextEditor::textColourId, pal().text); filter.setColour(juce::TextEditor::outlineColourId, pal().line2);
+        filter.onTextChange = [this] { refresh(); }; addAndMakeVisible(filter); close.setButtonText(juce::String::fromUTF8("\342\234\225")); addAndMakeVisible(close);
+    }
+    std::function<void()> onClose; static constexpr int kH = 210;
+    void refresh() { peers = fidiu::InstanceRegistry::getInstance().getPeerInstances(proc.getInstanceId()); const auto q = filter.getText().toLowerCase(); peers.erase(std::remove_if(peers.begin(), peers.end(), [&](auto& p) { return q.isNotEmpty() && !p.displayName.toLowerCase().contains(q); }), peers.end()); repaint(); }
+    void resized() override { close.setBounds(getWidth() - 14 - 28, 10, 28, 24); filter.setBounds(getWidth() - 14 - 28 - 8 - 180, 10, 180, 24); close.onClick = [this] { if (onClose) onClose(); }; }
+    void paint(juce::Graphics& g) override {
+        PopCard::paint(g); drawSection(g, tr("Instance list", "Lista de instan\310\233e"), { 14, 12, 180, 18 });
+        g.setColour(pal().green); g.setFont(mono(11.0f)); g.drawText(juce::String((int) peers.size() + 1) + " " + tr("open", "deschise"), juce::Rectangle<int>(150, 12, 90, 18), juce::Justification::centredLeft);
+        const int cw = 196, ch = 34; int x = 14, y = 46; const auto sel = proc.getSelectedMaskingPeerId();
+        for (auto& p : peers) {
+            auto r = juce::Rectangle<float>((float) x, (float) y, (float) cw - 6, (float) ch - 4); const bool s = p.id == sel;
+            g.setColour(juce::Colours::black.withAlpha(0.25f)); g.fillRoundedRectangle(r, 7.0f); g.setColour(s ? pal().green : pal().line2); g.drawRoundedRectangle(r, 7.0f, 1.0f);
+            g.setColour(pal().text); g.setFont(uiSemi(11.5f)); g.drawText(p.displayName, r.reduced(10, 0), juce::Justification::centredLeft, true);
+            x += cw; if (x + cw > getWidth()) { x = 14; y += ch; }
+        }
+        if (peers.empty()) { g.setColour(pal().text3); g.setFont(ui(12.0f)); g.drawText(tr("No other Split EQ instance found in this session.", "Nicio alt\304\203 instan\310\233\304\203 Split EQ \303\256n aceast\304\203 sesiune."), juce::Rectangle<int>(14, 60, getWidth() - 28, 24), juce::Justification::centredLeft); }
+    }
+    void mouseDown(const juce::MouseEvent& e) override {
+        const int cw = 196, ch = 34; int x = 14, y = 46;
+        for (auto& p : peers) { if (juce::Rectangle<int>(x, y, cw - 6, ch - 4).contains(e.getPosition())) { if (e.mods.isRightButtonDown() || e.getNumberOfClicks() > 1) fidiu::InstanceRegistry::getInstance().openInstanceEditor(p.id); else { proc.setSelectedMaskingPeer(p.id, p.displayName); repaint(); } return; }
+            x += cw; if (x + cw > getWidth()) { x = 14; y += ch; } }
+    }
+private:
+    FidiuSplitEQAudioProcessor& proc; juce::TextEditor filter; FButton close{ "", FButton::Icon }; std::vector<fidiu::PeerInstanceInfo> peers;
+};
+
+} // namespace fidiu::ui

@@ -1,0 +1,443 @@
+#pragma once
+// Fidiu Split EQ V2.0.4 - widget set: knob, buttons, segmented control, slider, popover card, look-and-feel.
+#include <juce_gui_basics/juce_gui_basics.h>
+#include "Theme.h"
+#include "UiPrefs.h"
+#include "Params.h"
+#include <functional>
+
+namespace fidiu::ui {
+
+inline Palette& pal() { static Palette p = makePalette(kDefaultThemeIndex); return p; }
+inline void setCurrentTheme(int idx) { pal() = makePalette(idx); }
+
+// ----------------------------------------------------------------------------------------------
+// Look & feel: popup menus, text editors and scrollbars in the Pro Studio style
+// ----------------------------------------------------------------------------------------------
+class FidiuLookAndFeel : public juce::LookAndFeel_V4 {
+public:
+    FidiuLookAndFeel() { refreshColours(); }
+    void refreshColours() {
+        const auto& p = pal();
+        setColour(juce::PopupMenu::backgroundColourId, p.panel2.withAlpha(0.98f));
+        setColour(juce::PopupMenu::textColourId, p.text);
+        setColour(juce::PopupMenu::highlightedBackgroundColourId, p.raise);
+        setColour(juce::PopupMenu::highlightedTextColourId, p.text);
+        setColour(juce::TextEditor::backgroundColourId, p.bg);
+        setColour(juce::TextEditor::textColourId, p.text);
+        setColour(juce::TextEditor::outlineColourId, p.line2);
+        setColour(juce::TextEditor::focusedOutlineColourId, p.sky);
+        setColour(juce::CaretComponent::caretColourId, p.sky);
+        setColour(juce::ScrollBar::thumbColourId, p.line2);
+        setColour(juce::AlertWindow::backgroundColourId, p.panel);
+        setColour(juce::AlertWindow::textColourId, p.text);
+        setColour(juce::TextButton::buttonColourId, p.panel2);
+        setColour(juce::TextButton::textColourOffId, p.text);
+    }
+    juce::Font getPopupMenuFont() override { return uiSemi(12.5f); }
+    juce::Typeface::Ptr getTypefaceForFont(const juce::Font& f) override {
+        return f.isBold() ? fonts().bold : fonts().regular;
+    }
+    void drawPopupMenuBackground(juce::Graphics& g, int w, int h) override {
+        const auto& p = pal();
+        g.fillAll(p.panel2);
+        g.setColour(p.line2); g.drawRect(0, 0, w, h, 1);
+    }
+    void drawPopupMenuItem(juce::Graphics& g, const juce::Rectangle<int>& area, bool isSeparator, bool isActive, bool isHighlighted,
+                           bool isTicked, bool hasSubMenu, const juce::String& text, const juce::String& shortcutKeyText,
+                           const juce::Drawable*, const juce::Colour* textColour) override {
+        const auto& p = pal();
+        if (isSeparator) { g.setColour(p.line2); g.fillRect(area.reduced(8, 0).withHeight(1).withY(area.getCentreY())); return; }
+        auto r = area.reduced(4, 1);
+        if (isHighlighted && isActive) { g.setColour(p.raise); g.fillRoundedRectangle(r.toFloat(), 5.0f); }
+        g.setColour(!isActive ? p.text3 : (textColour ? *textColour : p.text));
+        g.setFont(uiSemi(12.5f));
+        auto tr = r.reduced(8, 0);
+        if (isTicked) { g.setColour(p.sky); g.drawText(juce::String::fromUTF8("\342\234\223"), tr.removeFromLeft(14), juce::Justification::centredLeft); }
+        else tr.removeFromLeft(14);
+        g.setColour(!isActive ? p.text3 : p.text);
+        g.drawText(text, tr, juce::Justification::centredLeft);
+        if (shortcutKeyText.isNotEmpty()) { g.setColour(p.text3); g.setFont(mono(10.5f)); g.drawText(shortcutKeyText, tr, juce::Justification::centredRight); }
+        if (hasSubMenu) { g.setColour(p.text2); g.drawText(">", tr, juce::Justification::centredRight); }
+    }
+    void getIdealPopupMenuItemSize(const juce::String& text, bool isSeparator, int standardMenuItemHeight, int& idealWidth, int& idealHeight) override {
+        if (isSeparator) { idealWidth = 50; idealHeight = 8; return; }
+        idealHeight = 26;
+        idealWidth = (int) uiSemi(12.5f).getStringWidthFloat(text) + 56;
+        juce::ignoreUnused(standardMenuItemHeight);
+    }
+    void drawScrollbar(juce::Graphics& g, juce::ScrollBar&, int x, int y, int w, int h, bool isVertical, int thumbStart, int thumbSize, bool, bool) override {
+        g.setColour(pal().line2.withAlpha(0.8f));
+        if (isVertical) g.fillRoundedRectangle((float) x + 2, (float) thumbStart, (float) w - 4, (float) thumbSize, 3.0f);
+        else g.fillRoundedRectangle((float) thumbStart, (float) y + 2, (float) thumbSize, (float) h - 4, 3.0f);
+        juce::ignoreUnused(h);
+    }
+    int getDefaultScrollbarWidth() override { return 9; }
+};
+
+// ----------------------------------------------------------------------------------------------
+// Icons (vector, drawn with Paths - no image assets)
+// ----------------------------------------------------------------------------------------------
+namespace icons {
+inline void power(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c, float th = 1.7f) {
+    const auto cx = r.getCentreX(), cy = r.getCentreY(), rad = juce::jmin(r.getWidth(), r.getHeight()) * 0.34f;
+    juce::Path p; p.addCentredArc(cx, cy + 0.5f, rad, rad, 0.0f, juce::degreesToRadians(35.0f), juce::degreesToRadians(325.0f), true);
+    g.setColour(c); g.strokePath(p, juce::PathStrokeType(th, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.drawLine(cx, cy - rad - 1.0f, cx, cy - 0.5f, th);
+}
+inline void shape(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c, int type) {
+    juce::Path p; const float x0 = r.getX(), x1 = r.getRight(), cy = r.getCentreY(), h = r.getHeight() * 0.42f;
+    const float w = r.getWidth();
+    switch (type) {
+        case 0: p.startNewSubPath(x0, cy + h * .3f); p.cubicTo(x0 + w * .3f, cy + h * .3f, x0 + w * .3f, cy - h, x0 + w * .5f, cy - h); p.cubicTo(x0 + w * .7f, cy - h, x0 + w * .7f, cy + h * .3f, x1, cy + h * .3f); break;
+        case 1: p.startNewSubPath(x0, cy - h * .6f); p.lineTo(x0 + w * .3f, cy - h * .6f); p.cubicTo(x0 + w * .5f, cy - h * .6f, x0 + w * .5f, cy + h * .5f, x0 + w * .7f, cy + h * .5f); p.lineTo(x1, cy + h * .5f); break;
+        case 2: p.startNewSubPath(x0, cy + h * .5f); p.lineTo(x0 + w * .3f, cy + h * .5f); p.cubicTo(x0 + w * .5f, cy + h * .5f, x0 + w * .5f, cy - h * .6f, x0 + w * .7f, cy - h * .6f); p.lineTo(x1, cy - h * .6f); break;
+        case 3: p.startNewSubPath(x0, cy + h); p.cubicTo(x0 + w * .35f, cy + h, x0 + w * .35f, cy - h * .5f, x0 + w * .5f, cy - h * .5f); p.lineTo(x1, cy - h * .5f); break;
+        case 4: p.startNewSubPath(x0, cy - h * .5f); p.lineTo(x0 + w * .5f, cy - h * .5f); p.cubicTo(x0 + w * .65f, cy - h * .5f, x0 + w * .65f, cy + h, x1, cy + h); break;
+        default: p.startNewSubPath(x0, cy - h * .4f); p.lineTo(x0 + w * .38f, cy - h * .4f); p.cubicTo(x0 + w * .45f, cy - h * .4f, x0 + w * .46f, cy + h, x0 + w * .5f, cy + h);
+                 p.cubicTo(x0 + w * .54f, cy + h, x0 + w * .55f, cy - h * .4f, x0 + w * .62f, cy - h * .4f); p.lineTo(x1, cy - h * .4f); break;
+    }
+    g.setColour(c); g.strokePath(p, juce::PathStrokeType(1.7f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+inline void chevronDown(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) {
+    juce::Path p; p.startNewSubPath(r.getX(), r.getCentreY() - 2); p.lineTo(r.getCentreX(), r.getCentreY() + 2); p.lineTo(r.getRight(), r.getCentreY() - 2);
+    g.setColour(c); g.strokePath(p, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+inline void undo(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c, bool redo) {
+    juce::Path p; const float s = r.getWidth() / 16.0f; auto X = [&](float x) { return r.getX() + (redo ? 16.0f - x : x) * s; }; auto Y = [&](float y) { return r.getY() + y * s; };
+    p.startNewSubPath(X(3), Y(6)); p.lineTo(X(10), Y(6)); p.cubicTo(X(12.2f), Y(6), X(13.5f), Y(7.6f), X(13.5f), Y(9.5f)); p.cubicTo(X(13.5f), Y(11.4f), X(12.2f), Y(13), X(10), Y(13)); p.lineTo(X(6), Y(13));
+    p.startNewSubPath(X(5.5f), Y(3.5f)); p.lineTo(X(3), Y(6)); p.lineTo(X(5.5f), Y(8.5f));
+    g.setColour(c); g.strokePath(p, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+inline void pencil(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) {
+    const float s = r.getWidth() / 16.0f; juce::Path p; auto X = [&](float x) { return r.getX() + x * s; }; auto Y = [&](float y) { return r.getY() + y * s; };
+    p.startNewSubPath(X(2), Y(14)); p.cubicTo(X(5), Y(13), X(6), Y(8), X(9), Y(5));
+    p.startNewSubPath(X(9.5f), Y(4.5f)); p.lineTo(X(11.5f), Y(2.5f)); p.lineTo(X(13.5f), Y(4.5f)); p.lineTo(X(11.5f), Y(6.5f)); p.closeSubPath();
+    g.setColour(c); g.strokePath(p, juce::PathStrokeType(1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+inline void piano(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) {
+    const float s = r.getWidth() / 16.0f; auto X = [&](float x) { return r.getX() + x * s; }; auto Y = [&](float y) { return r.getY() + y * s; };
+    g.setColour(c); g.drawRoundedRectangle(X(2), Y(3), 12 * s, 10 * s, 1.5f * s, 1.4f);
+    for (float x : { 5.0f, 8.0f, 11.0f }) g.drawLine(X(x), Y(3), X(x), Y(13), 1.1f);
+    for (float x : { 5.0f, 8.0f, 11.0f }) g.drawLine(X(x), Y(3), X(x), Y(8), 2.2f);
+}
+inline void expand(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) {
+    const float s = r.getWidth() / 16.0f; auto X = [&](float x) { return r.getX() + x * s; }; auto Y = [&](float y) { return r.getY() + y * s; };
+    juce::Path p; p.startNewSubPath(X(2.5f), Y(6)); p.lineTo(X(2.5f), Y(2.5f)); p.lineTo(X(6), Y(2.5f)); p.startNewSubPath(X(10), Y(2.5f)); p.lineTo(X(13.5f), Y(2.5f)); p.lineTo(X(13.5f), Y(6));
+    p.startNewSubPath(X(13.5f), Y(10)); p.lineTo(X(13.5f), Y(13.5f)); p.lineTo(X(10), Y(13.5f)); p.startNewSubPath(X(6), Y(13.5f)); p.lineTo(X(2.5f), Y(13.5f)); p.lineTo(X(2.5f), Y(10));
+    g.setColour(c); g.strokePath(p, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+inline void delta(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) {
+    const float s = r.getWidth() / 16.0f; auto X = [&](float x) { return r.getX() + x * s; }; auto Y = [&](float y) { return r.getY() + y * s; };
+    juce::Path p; p.startNewSubPath(X(8), Y(2.5f)); p.lineTo(X(14), Y(13)); p.lineTo(X(2), Y(13)); p.closeSubPath();
+    g.setColour(c); g.strokePath(p, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+inline void wave(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) {
+    const float s = r.getWidth() / 16.0f; auto X = [&](float x) { return r.getX() + x * s; }; auto Y = [&](float y) { return r.getY() + y * s; };
+    juce::Path p; p.startNewSubPath(X(2), Y(8)); p.lineTo(X(4), Y(8)); p.lineTo(X(6), Y(3)); p.lineTo(X(9), Y(13)); p.lineTo(X(11), Y(8)); p.lineTo(X(14), Y(8));
+    g.setColour(c); g.strokePath(p, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+} // namespace icons
+
+// ----------------------------------------------------------------------------------------------
+// FButton - one button class for every flat control in the plug-in
+// ----------------------------------------------------------------------------------------------
+class FButton : public juce::Button {
+public:
+    enum Style { Flat, Chip, Bar, Mini, Power, Icon };
+    using IconFn = std::function<void(juce::Graphics&, juce::Rectangle<float>, juce::Colour)>;
+
+    FButton(const juce::String& text = {}, Style s = Flat) : juce::Button(text), style(s) { setMouseCursor(juce::MouseCursor::PointingHandCursor); setClickingTogglesState(false); }
+    FButton& accent(juce::Colour c) { acc = c; useAcc = true; repaint(); return *this; }
+    FButton& accentFn(std::function<juce::Colour()> f) { accFn = std::move(f); repaint(); return *this; }
+    FButton& icon(IconFn f) { iconFn = std::move(f); return *this; }
+    FButton& dot(std::function<juce::Colour()> f) { dotFn = std::move(f); return *this; }
+    FButton& leading(const juce::String& s) { lead = s; return *this; }
+    FButton& trailing(std::function<juce::String()> f) { trailFn = std::move(f); return *this; }
+    FButton& chevron(bool b = true) { hasChevron = b; return *this; }
+    FButton& textFn(std::function<juce::String()> f) { txtFn = std::move(f); return *this; }
+    FButton& alignLeft(bool b = true) { leftAlign = b; return *this; }
+    void setOn(bool b) { if (on != b) { on = b; repaint(); } }
+    bool isOn() const noexcept { return on; }
+    void setWarn(bool b) { if (warn != b) { warn = b; repaint(); } }
+
+    void paintButton(juce::Graphics& g, bool over, bool down) override {
+        const auto& p = pal();
+        auto r = getLocalBounds().toFloat().reduced(0.5f);
+        const juce::Colour ac = accFn ? accFn() : (useAcc ? acc : p.amber);
+        const float rad = style == Chip ? r.getHeight() * 0.5f : (style == Power || style == Icon && getWidth() == getHeight()) ? r.getHeight() * 0.5f : (style == Bar ? 7.0f : 7.0f);
+        juce::Colour bg = style == Bar ? juce::Colours::transparentBlack : juce::Colours::black.withAlpha(p.light ? 0.04f : 0.25f);
+        juce::Colour border = style == Bar ? juce::Colours::transparentBlack : (p.light ? juce::Colours::black.withAlpha(0.12f) : juce::Colours::white.withAlpha(0.10f));
+        juce::Colour fg = p.text2;
+        if (style == Chip) { bg = juce::Colours::black.withAlpha(0.28f); border = p.line2; }
+        if (on) { bg = ac.withAlpha(0.14f); border = ac.withAlpha(style == Bar ? 0.0f : 0.45f); fg = ac; if (style == Bar) bg = juce::Colours::transparentBlack; }
+        if (style == Power) { fg = on ? ac : p.text3; if (warn) fg = p.coral; bg = on ? ac.withAlpha(0.14f) : juce::Colours::black.withAlpha(0.25f); border = on ? ac.withAlpha(0.55f) : border; }
+        if (over || down) { bg = bg.interpolatedWith(juce::Colours::white, p.light ? 0.0f : 0.07f); if (!on) fg = p.text; }
+        if (down) bg = bg.brighter(0.05f);
+        if (!isEnabled()) { fg = fg.withAlpha(0.4f); }
+        if (bg.getAlpha() > 0) { g.setColour(bg); g.fillRoundedRectangle(r, rad); }
+        if (border.getAlpha() > 0) { g.setColour(border); g.drawRoundedRectangle(r, rad, 1.0f); }
+        if (style == Bar && (over || down)) { g.setColour(p.text.withAlpha(0.06f)); g.fillRoundedRectangle(r, rad); }
+        if (style == Power && warn) { g.setColour(p.coral.withAlpha(0.18f)); g.drawEllipse(r.expanded(2), 3.0f); }
+
+        auto area = getLocalBounds().toFloat().reduced(style == Mini ? 6.0f : 9.0f, 0.0f);
+        if (style == Power || (style == Icon)) {
+            auto ir = r.withSizeKeepingCentre(juce::jmin(16.0f, r.getWidth() - 6), juce::jmin(16.0f, r.getHeight() - 6));
+            if (style == Power) icons::power(g, ir, fg);
+            else if (iconFn) iconFn(g, ir, fg);
+            else { g.setColour(fg); g.setFont(uiSemi(13)); g.drawText(getButtonText(), getLocalBounds(), juce::Justification::centred); }
+            return;
+        }
+        if (dotFn) { const auto dc = dotFn(); g.setColour(dc); const float d = 8.0f; g.fillEllipse(area.getX(), r.getCentreY() - d / 2, d, d); area.removeFromLeft(d + 7); }
+        if (iconFn) { auto ir = area.removeFromLeft(18.0f).withSizeKeepingCentre(16.0f, 16.0f); iconFn(g, ir, fg); area.removeFromLeft(5); }
+        juce::String t = txtFn ? txtFn() : getButtonText();
+        const float fs = style == Mini ? 11.0f : (style == Chip ? 12.0f : 12.0f);
+        std::vector<std::pair<juce::String, juce::Font>> parts;
+        if (lead.isNotEmpty()) { g.setFont(uiSemi(11.0f)); g.setColour(p.text3); const float w = uiSemi(11.0f).getStringWidthFloat(lead); g.drawText(lead, area.removeFromLeft(w + 6), juce::Justification::centredLeft); }
+        juce::String tail = trailFn ? trailFn() : juce::String();
+        float tailW = tail.isNotEmpty() ? mono(10.5f).getStringWidthFloat(tail) + 4 : 0.0f;
+        float chevW = hasChevron ? 14.0f : 0.0f;
+        g.setColour(fg); g.setFont(style == Bar ? uiSemi(fs) : uiSemi(fs));
+        auto tr = area; tr.removeFromRight(tailW + chevW);
+        g.drawText(t, tr, leftAlign ? juce::Justification::centredLeft : ((tailW + chevW) > 0 ? juce::Justification::centredLeft : juce::Justification::centred), true);
+        if (tail.isNotEmpty()) { g.setFont(mono(10.5f)); g.setColour(p.text2); g.drawText(tail, area.withTrimmedRight(chevW), juce::Justification::centredRight); }
+        if (hasChevron) icons::chevronDown(g, juce::Rectangle<float>(area.getRight() - 9, r.getCentreY() - 3, 8, 6), p.text3);
+    }
+    int idealWidth() const {
+        juce::String t = txtFn ? txtFn() : getButtonText();
+        float w = uiSemi(12.0f).getStringWidthFloat(t) + 20;
+        if (lead.isNotEmpty()) w += uiSemi(11.0f).getStringWidthFloat(lead) + 6;
+        if (iconFn) w += 23;
+        if (dotFn) w += 15;
+        if (trailFn) w += mono(10.5f).getStringWidthFloat(trailFn()) + 8;
+        if (hasChevron) w += 14;
+        return (int) std::ceil(w);
+    }
+private:
+    Style style; juce::Colour acc; bool useAcc = false; std::function<juce::Colour()> accFn; IconFn iconFn;
+    std::function<juce::Colour()> dotFn; juce::String lead; std::function<juce::String()> trailFn, txtFn; bool hasChevron = false, leftAlign = false, on = false, warn = false;
+};
+
+// ----------------------------------------------------------------------------------------------
+// FSeg - segmented control
+// ----------------------------------------------------------------------------------------------
+class FSeg : public juce::Component {
+public:
+    FSeg() { setMouseCursor(juce::MouseCursor::PointingHandCursor); }
+    void setItems(juce::StringArray s) { items = std::move(s); repaint(); }
+    void setSelected(int i) { if (sel != i) { sel = i; repaint(); } }
+    int getSelected() const noexcept { return sel; }
+    void setAccents(std::vector<juce::Colour> c) { acc = std::move(c); }
+    void setSmall(bool b) { small = b; }
+    std::function<void(int)> onChange;
+    int idealWidth() const { float w = 4; for (auto& s : items) w += uiSemi(small ? 11.0f : 12.0f).getStringWidthFloat(s) + 20; return (int) w; }
+    void paint(juce::Graphics& g) override {
+        const auto& p = pal();
+        auto r = getLocalBounds().toFloat().reduced(0.5f);
+        g.setColour(juce::Colours::black.withAlpha(p.light ? 0.04f : 0.28f)); g.fillRoundedRectangle(r, 7.0f);
+        g.setColour(p.line2); g.drawRoundedRectangle(r, 7.0f, 1.0f);
+        const int n = items.size(); if (n == 0) return;
+        auto in = r.reduced(2.0f);
+        const float w = in.getWidth() / (float) n;
+        for (int i = 0; i < n; ++i) {
+            auto b = juce::Rectangle<float>(in.getX() + w * (float) i, in.getY(), w, in.getHeight());
+            const bool on = (i == sel);
+            const auto c = (size_t) i < acc.size() ? acc[(size_t) i] : p.text;
+            if (on) { g.setColour(c.withAlpha(acc.empty() ? 0.0f : 0.16f).interpolatedWith(p.raise, acc.empty() ? 1.0f : 0.0f)); g.fillRoundedRectangle(b, 5.0f); }
+            g.setColour(on ? (acc.empty() ? p.text : c) : p.text2);
+            g.setFont(uiSemi(small ? 11.0f : 12.0f));
+            g.drawText(items[i], b, juce::Justification::centred, true);
+        }
+    }
+    void mouseDown(const juce::MouseEvent& e) override {
+        const int n = items.size(); if (n == 0) return;
+        const int i = juce::jlimit(0, n - 1, (int) ((float) (e.x - 2) / ((float) (getWidth() - 4) / (float) n)));
+        if (i != sel) { sel = i; repaint(); if (onChange) onChange(i); }
+    }
+private:
+    juce::StringArray items; int sel = 0; std::vector<juce::Colour> acc; bool small = false;
+};
+
+// ----------------------------------------------------------------------------------------------
+// FSlider - slim horizontal slider (drag / wheel / double-click reset)
+// ----------------------------------------------------------------------------------------------
+class FSlider : public juce::Component {
+public:
+    double minV = 0, maxV = 1, defV = 0, stepV = 0; juce::Colour accent;
+    std::function<void(double)> onInput; std::function<void()> onBegin, onEnd;
+    void setRange(double a, double b, double d, double s = 0) { minV = a; maxV = b; defV = d; stepV = s; }
+    void setValue(double v) { v = juce::jlimit(minV, maxV, v); if (v != val) { val = v; repaint(); } }
+    double getValue() const noexcept { return val; }
+    void paint(juce::Graphics& g) override {
+        const auto& p = pal();
+        auto r = getLocalBounds().toFloat();
+        const float cy = r.getCentreY(), x0 = 6.0f, x1 = r.getWidth() - 6.0f;
+        g.setColour(p.line2); g.fillRoundedRectangle(x0, cy - 2, x1 - x0, 4, 2.0f);
+        const float t = (float) ((val - minV) / (maxV - minV));
+        const auto c = accent == juce::Colour() ? p.sky : accent;
+        g.setColour(c); g.fillRoundedRectangle(x0, cy - 2, (x1 - x0) * t, 4, 2.0f);
+        g.setColour(p.text); g.fillEllipse(x0 + (x1 - x0) * t - 6, cy - 6, 12, 12);
+        g.setColour(c); g.drawEllipse(x0 + (x1 - x0) * t - 6, cy - 6, 12, 12, 1.5f);
+    }
+    void mouseDown(const juce::MouseEvent& e) override { if (onBegin) onBegin(); apply(e.x); }
+    void mouseDrag(const juce::MouseEvent& e) override { apply(e.x); }
+    void mouseUp(const juce::MouseEvent&) override { if (onEnd) onEnd(); }
+    void mouseDoubleClick(const juce::MouseEvent&) override { if (onBegin) onBegin(); setValue(defV); if (onInput) onInput(val); if (onEnd) onEnd(); }
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override {
+        const double st = stepV > 0 ? stepV : (maxV - minV) / 100.0;
+        if (onBegin) onBegin(); setValue(val + (w.deltaY > 0 ? st : -st)); if (onInput) onInput(val); if (onEnd) onEnd();
+    }
+private:
+    double val = 0;
+    void apply(int x) {
+        double t = juce::jlimit(0.0, 1.0, (double) (x - 6) / (double) juce::jmax(1, getWidth() - 12));
+        double v = minV + t * (maxV - minV);
+        if (stepV > 0) v = std::round(v / stepV) * stepV;
+        setValue(v); if (onInput) onInput(val);
+    }
+};
+
+// ----------------------------------------------------------------------------------------------
+// FKnob - arc knob bound to a parameter (or to custom get/set), value readout under the ring.
+// ----------------------------------------------------------------------------------------------
+class FKnob : public juce::Component, private juce::TextEditor::Listener {
+public:
+    struct Cfg {
+        juce::String label; PH param; juce::Colour colour; bool bipolar = false;
+        std::function<juce::String(float)> fmt;
+        std::function<bool(const juce::String&, double&)> parse;
+        PH autoParam;                                  // optional "A" auto toggle
+        std::function<bool()> enabledFn;               // greyed out when false
+        std::function<void(float oldV, float newV)> onChanged;  // used for multi-band propagation
+        std::function<void()> onCommit;
+    };
+    explicit FKnob(Cfg c) : cfg(std::move(c)) {
+        setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+        addChildComponent(editor);
+        editor.setJustification(juce::Justification::centred); editor.setFont(mono(11.0f)); editor.addListener(this);
+        editor.setIndents(0, 0); editor.setBorder(juce::BorderSize<int>(0));
+    }
+    float value() const { return cfg.param.get(); }
+    void refresh() {
+        const float v = cfg.param.get(); const bool a = cfg.autoParam.valid() && cfg.autoParam.getBool();
+        const bool en = !cfg.enabledFn || cfg.enabledFn();
+        if (v != lastV || a != lastAuto || en != lastEn) { lastV = v; lastAuto = a; lastEn = en; repaint(); }
+    }
+    Cfg cfg;
+    void paint(juce::Graphics& g) override {
+        const auto& p = pal();
+        const bool en = !cfg.enabledFn || cfg.enabledFn();
+        const bool aut = cfg.autoParam.valid() && cfg.autoParam.getBool();
+        g.setOpacity(en ? 1.0f : 0.38f);
+        auto b = getLocalBounds().toFloat();
+        const float ring = 46.0f;
+        auto kr = juce::Rectangle<float>(b.getCentreX() - ring / 2, b.getY(), ring, ring);
+        const float cx = kr.getCentreX(), cy = kr.getCentreY(), rad = ring / 2 - 4.0f;
+        // arcs in JUCE: angle 0 = 12 o'clock, clockwise. Knob sweep: -135deg .. +135deg
+        const float start = juce::degreesToRadians(-135.0f), end = juce::degreesToRadians(135.0f);
+        juce::Path tk; tk.addCentredArc(cx, cy, rad, rad, 0.0f, start, end, true);
+        g.setColour(juce::Colours::white.withAlpha(p.light ? 0.0f : 0.10f)); if (p.light) g.setColour(juce::Colours::black.withAlpha(0.12f));
+        g.strokePath(tk, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        const float n = cfg.param.valid() ? cfg.param.norm() : 0.0f;
+        const float ang = start + n * (end - start);
+        const auto col = cfg.colour;
+        juce::Path va;
+        if (cfg.bipolar) { const float mid = 0.0f; va.addCentredArc(cx, cy, rad, rad, 0.0f, juce::jmin(mid, ang), juce::jmax(mid, ang), true); }
+        else va.addCentredArc(cx, cy, rad, rad, 0.0f, start, juce::jmax(start + 0.001f, ang), true);
+        g.setColour(aut ? p.green : col);
+        g.strokePath(va, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        // knob cap
+        g.setColour(p.panel2.darker(p.light ? 0.0f : 0.15f)); g.fillEllipse(cx - rad + 5, cy - rad + 5, (rad - 5) * 2, (rad - 5) * 2);
+        g.setColour(p.line2); g.drawEllipse(cx - rad + 5, cy - rad + 5, (rad - 5) * 2, (rad - 5) * 2, 1.0f);
+        const float pr = rad - 7.0f;
+        g.setColour(aut ? p.green : p.text);
+        g.drawLine(cx + std::sin(ang) * (pr * 0.35f), cy - std::cos(ang) * (pr * 0.35f), cx + std::sin(ang) * pr, cy - std::cos(ang) * pr, 2.0f);
+        // value + label
+        auto tb = b.withTrimmedTop(ring + 1);
+        auto vr = tb.removeFromTop(14);
+        if (!editor.isVisible()) {
+            g.setColour(p.text); g.setFont(mono(10.5f));
+            const float v = cfg.param.get();
+            const auto txt = aut ? tr("Auto", "Auto") : (cfg.fmt ? cfg.fmt(v) : juce::String(v, 2));
+            g.drawText(txt, vr, juce::Justification::centred, false);
+        }
+        g.setColour(p.text2); g.setFont(uiBold(9.5f));
+        g.drawText(cfg.label.toUpperCase(), tb.removeFromTop(12), juce::Justification::centred, false);
+        if (cfg.autoParam.valid()) {
+            auto ar = juce::Rectangle<float>(b.getCentreX() - 12, b.getBottom() - 13, 24, 12);
+            g.setColour(aut ? p.green.withAlpha(0.2f) : juce::Colours::black.withAlpha(0.25f)); g.fillRoundedRectangle(ar, 5.0f);
+            g.setColour(aut ? p.green : p.text3); g.setFont(uiBold(8.5f)); g.drawText("AUTO", ar, juce::Justification::centred);
+        }
+    }
+    void resized() override { editor.setBounds(getWidth() / 2 - 29, 47, 58, 14); }
+    void mouseDown(const juce::MouseEvent& e) override {
+        if (cfg.autoParam.valid() && e.y > getHeight() - 14) { cfg.autoParam.toggle(); if (cfg.onCommit) cfg.onCommit(); repaint(); return; }
+        if (e.mods.isAltDown() || e.mods.isCommandDown()) { const float o = cfg.param.get(); cfg.param.reset(); if (cfg.onChanged) cfg.onChanged(o, cfg.param.get()); if (cfg.onCommit) cfg.onCommit(); return; }
+        dragging = true; startY = e.y; startN = cfg.param.norm(); startV = cfg.param.get(); cfg.param.begin();
+        if (cfg.autoParam.valid() && cfg.autoParam.getBool()) { cfg.autoParam.commitBool(false); }
+    }
+    void mouseDrag(const juce::MouseEvent& e) override {
+        if (!dragging) return;
+        const float sens = e.mods.isShiftDown() ? 700.0f : 170.0f;
+        const float old = cfg.param.get();
+        cfg.param.setNorm(startN + (float) (startY - e.y) / sens);
+        if (cfg.onChanged) cfg.onChanged(old, cfg.param.get());
+    }
+    void mouseUp(const juce::MouseEvent&) override { if (dragging) { dragging = false; cfg.param.end(); if (cfg.onCommit) cfg.onCommit(); } }
+    void mouseDoubleClick(const juce::MouseEvent& e) override {
+        if (cfg.autoParam.valid() && e.y > getHeight() - 14) return;
+        startEdit();
+    }
+    void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override {
+        const float old = cfg.param.get();
+        const float step = (e.mods.isShiftDown() ? 0.002f : 0.012f) * (w.deltaY > 0 ? 1.0f : -1.0f);
+        cfg.param.begin(); cfg.param.setNorm(cfg.param.norm() + step); cfg.param.end();
+        if (cfg.onChanged) cfg.onChanged(old, cfg.param.get());
+        if (cfg.onCommit) cfg.onCommit();
+    }
+private:
+    juce::TextEditor editor; bool dragging = false; int startY = 0; float startN = 0, startV = 0, lastV = -1e9f; bool lastAuto = false, lastEn = true;
+    void startEdit() {
+        const float v = cfg.param.get();
+        editor.setText(cfg.fmt ? cfg.fmt(v).upToFirstOccurrenceOf(" ", false, false).replace(juce::String::fromUTF8("\342\210\222"), "-") : juce::String(v, 2), false);
+        editor.setVisible(true); editor.grabKeyboardFocus(); editor.selectAll(); repaint();
+    }
+    void finishEdit(bool apply) {
+        if (!editor.isVisible()) return;
+        const auto txt = editor.getText(); editor.setVisible(false);
+        if (apply) {
+            double v = 0.0; bool ok = false;
+            if (cfg.parse) ok = cfg.parse(txt, v);
+            else { auto t = txt.trim().replace(",", "."); if (t.containsOnly("0123456789.-+")) { v = t.getDoubleValue(); ok = t.isNotEmpty(); } }
+            if (ok) { const float old = cfg.param.get(); cfg.param.commit((float) v); if (cfg.onChanged) cfg.onChanged(old, cfg.param.get()); if (cfg.onCommit) cfg.onCommit(); }
+        }
+        repaint();
+    }
+    void textEditorReturnKeyPressed(juce::TextEditor&) override { finishEdit(true); }
+    void textEditorEscapeKeyPressed(juce::TextEditor&) override { finishEdit(false); }
+    void textEditorFocusLost(juce::TextEditor&) override { finishEdit(true); }
+};
+
+// ----------------------------------------------------------------------------------------------
+// PopCard - rounded translucent card used for the floating band panel, popovers and overlays
+// ----------------------------------------------------------------------------------------------
+class PopCard : public juce::Component {
+public:
+    int radius = 14; int arrowX = -1; // arrow (pointing up) x position, -1 = none
+    PopCard() { setOpaque(false); }
+    void paint(juce::Graphics& g) override {
+        const auto& p = pal();
+        auto r = getLocalBounds().toFloat().reduced(1.0f);
+        if (arrowX >= 0) r = r.withTrimmedTop(0.0f);
+        juce::ColourGradient grad(p.panel2.brighter(p.light ? 0.0f : 0.12f).withAlpha(0.97f), 0, 0, p.panel.withAlpha(0.985f), 0, (float) getHeight(), false);
+        g.setGradientFill(grad); g.fillRoundedRectangle(r, (float) radius);
+        g.setColour(p.light ? juce::Colours::black.withAlpha(0.12f) : juce::Colours::white.withAlpha(0.12f)); g.drawRoundedRectangle(r, (float) radius, 1.0f);
+    }
+    // soft drop shadow drawn by the parent before children are painted
+    static void paintShadow(juce::Graphics& g, juce::Rectangle<int> b, int radius) {
+        juce::DropShadow(juce::Colours::black.withAlpha(0.55f), 22, { 0, 8 }).drawForRectangle(g, b);
+        juce::ignoreUnused(radius);
+    }
+};
+
+} // namespace fidiu::ui
