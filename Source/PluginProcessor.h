@@ -39,10 +39,17 @@ public:
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
-    int getNumPrograms() override { return static_cast<int>(fidiu::getFactoryPresets().size()); }
-    int getCurrentProgram() override { return currentProgramIndex; }
-    void setCurrentProgram(int index) override;
-    const juce::String getProgramName(int index) override;
+    // Factory presets are NOT exposed to the host as VST3 "programs" (a long program list + program-change notifications
+    // from inside the editor re-enter the host/wrapper and crashed FL Studio). The host sees a single program; the plugin's own
+    // preset browser uses the factory-preset API below.
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram(int) override {}
+    const juce::String getProgramName(int) override { return "Fidiu Split EQ"; }
+    int getNumFactoryPresets() const { return static_cast<int>(fidiu::getFactoryPresets().size()); }
+    int getCurrentFactoryPreset() const { return currentProgramIndex; }
+    void loadFactoryPreset(int index) { applyFactoryPreset(index); }
+    juce::String factoryPresetName(int index) const;
     void changeProgramName(int, const juce::String&) override {}
 
     void getStateInformation(juce::MemoryBlock& destData) override;

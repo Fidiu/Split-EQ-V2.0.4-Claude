@@ -152,7 +152,7 @@ private:
     void textEditorTextChanged(juce::TextEditor&) override { filter(); list.updateContent(); list.repaint(); }
     int getNumRows() override { return (int) rows.size(); }
     void paintListBoxItem(int r, juce::Graphics& g, int w, int h, bool sel) override {
-        if (r < 0 || r >= (int) rows.size()) return; const bool cur = rows[(size_t) r].factory >= 0 && rows[(size_t) r].factory == proc.getCurrentProgram();
+        if (r < 0 || r >= (int) rows.size()) return; const bool cur = rows[(size_t) r].factory >= 0 && rows[(size_t) r].factory == proc.getCurrentFactoryPreset();
         if (sel || cur) { g.setColour(pal().sky.withAlpha(sel ? 0.18f : 0.10f)); g.fillRoundedRectangle(2, 1, (float) w - 4, (float) h - 2, 6.0f); }
         g.setColour(cur ? pal().sky : pal().text); g.setFont(ui(12.5f)); g.drawText(rows[(size_t) r].name, 10, 0, w - 14, h, juce::Justification::centredLeft, true);
     }
@@ -165,7 +165,7 @@ private:
         juce::MessageManager::callAsync([sp = juce::Component::SafePointer<PresetBrowser>(this), factory, file] { if (sp) sp->applyPick(factory, file); });
     }
     void applyPick(int factory, const juce::File& file) {
-        if (factory >= 0) proc.setCurrentProgram(factory); else proc.loadUserPreset(file);
+        if (factory >= 0) proc.loadFactoryPreset(factory); else proc.loadUserPreset(file);
         if (onPicked) { auto cb = onPicked; cb(); }   // may destroy this object: nothing may touch members afterwards
     }
 };

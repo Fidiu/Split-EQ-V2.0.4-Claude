@@ -150,7 +150,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     bCopy.setButtonText(tr("Copy", "Copiaz\304\203")); bCopy.onClick = [this] { proc.copyActiveSlotToOther(); toast(tr("Copied to the other slot", "Copiat \303\256n cel\304\203lalt slot")); };
     pPrev.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { g.setColour(c); g.setFont(uiBold(16)); g.drawText(juce::String::fromUTF8("\342\200\271"), r, juce::Justification::centred); }); pPrev.onClick = [this] { presetStep(-1); };
     pNext.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { g.setColour(c); g.setFont(uiBold(16)); g.drawText(juce::String::fromUTF8("\342\200\272"), r, juce::Justification::centred); }); pNext.onClick = [this] { presetStep(1); };
-    pName.textFn([this] { return proc.getFormattedPresetDisplayName(); }); pName.chevron(); pName.trailing([this] { return juce::String(proc.getNumPrograms() - 1 + proc.getUserPresetCount()); });
+    pName.textFn([this] { return proc.getFormattedPresetDisplayName(); }); pName.chevron(); pName.trailing([this] { return juce::String(proc.getNumFactoryPresets() - 1 + proc.getUserPresetCount()); });
     pName.onClick = [this] { showPop(7, pName); };
     bReset.setButtonText(tr("Reset", "Reset")); bReset.accent(pal().amber); bReset.onClick = [this] { proc.resetToDefault(); if (panelPtr) panelPtr->rebind(); commit(); };
     bDelta.setButtonText("Delta"); bDelta.accent(pal().amber); bDelta.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::delta(g, r, c); }); bDelta.onClick = [this] { ps.g.delta.toggle(); };
@@ -370,7 +370,7 @@ void FidiuSplitEQAudioProcessorEditor::toggleInstOverlay() {
 }
 
 void FidiuSplitEQAudioProcessorEditor::presetStep(int d) {
-    const int n = proc.getNumPrograms(); if (n <= 0) return; proc.setCurrentProgram((proc.getCurrentProgram() + d + n) % n); if (panelPtr) panelPtr->rebind(); commit();
+    const int n = proc.getNumFactoryPresets(); if (n <= 0) return; proc.loadFactoryPreset((proc.getCurrentFactoryPreset() + d + n) % n); if (panelPtr) panelPtr->rebind(); commit();
 }
 
 void FidiuSplitEQAudioProcessorEditor::showThemeMenu() {

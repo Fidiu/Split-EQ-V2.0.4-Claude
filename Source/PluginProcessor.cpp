@@ -380,11 +380,7 @@ void FidiuSplitEQAudioProcessor::setParamValue(const juce::String& paramId, floa
     }
 }
 
-void FidiuSplitEQAudioProcessor::setCurrentProgram(int index) {
-    applyFactoryPreset(index);
-}
-
-const juce::String FidiuSplitEQAudioProcessor::getProgramName(int index) {
+juce::String FidiuSplitEQAudioProcessor::factoryPresetName(int index) const {
     const auto& presets = fidiu::getFactoryPresets();
     if (index >= 0 && index < static_cast<int>(presets.size())) {
         return juce::String::fromUTF8(presets[static_cast<size_t>(index)].name.c_str());
@@ -451,9 +447,7 @@ void FidiuSplitEQAudioProcessor::applyFactoryPreset(int index) {
     }
 
     capturePresetBaseline();
-    updateHostDisplay(juce::AudioProcessor::ChangeDetails()
-                          .withProgramChanged(true)
-                          .withNonParameterStateChanged(true));
+    updateHostDisplay(juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged(true));
 }
 
 void FidiuSplitEQAudioProcessor::resetToDefault() {
@@ -1343,7 +1337,7 @@ void FidiuSplitEQAudioProcessor::setStateInformation(const void* data, int sizeI
 
         const bool hasSavedPresetName = xmlState->hasAttribute("activePresetName");
         const juce::String restoredPresetName = xmlState->getStringAttribute("activePresetName", "Fidiu Default").trim();
-        const int maxProg = std::max(0, getNumPrograms() - 1);
+        const int maxProg = std::max(0, getNumFactoryPresets() - 1);
         const int restoredProg = juce::jlimit(0, maxProg, xmlState->getIntAttribute("currentProgramIndex", 0));
         const bool hasSavedBaseline = xmlState->hasAttribute("presetBaselineHash");
         const juce::String savedBaselineHex = xmlState->getStringAttribute("presetBaselineHash", "");
@@ -1355,7 +1349,7 @@ void FidiuSplitEQAudioProcessor::setStateInformation(const void* data, int sizeI
         if (hasSavedPresetName && restoredPresetName.isNotEmpty()) {
             activePresetDisplayName = restoredPresetName;
         } else {
-            activePresetDisplayName = getProgramName(currentProgramIndex);
+            activePresetDisplayName = factoryPresetName(currentProgramIndex);
         }
 
         if (hasSavedBaseline && savedBaselineHex.isNotEmpty()) {
