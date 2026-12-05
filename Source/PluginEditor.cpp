@@ -228,8 +228,8 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
     if (tgt < 0 && plot->createdBand >= 0 && now - plot->createdAt < 2000.0) tgt = plot->createdBand;
     if (tgt >= 0 && !ps.b[(size_t) tgt].on.getBool()) tgt = -1;
     if (tgt >= 0) { bubble->band = tgt; bubbleSeen = now; }
-    else if (bubble->isMouseOver(true) || bubble->busy()) bubbleSeen = now;
-    bubble->wantShown = bubble->band >= 0 && ps.b[(size_t) bubble->band].on.getBool() && (now - bubbleSeen) < 2000.0 && !pop;
+    else if (bubble->isMouseOver(true) || bubble->busy() || juce::Component::getCurrentlyModalComponent() != nullptr) bubbleSeen = now;
+    bubble->wantShown = bubble->band >= 0 && (now - bubbleSeen) < 2000.0 && !pop;   // stays (power shown red) after the band is disabled so it can be re-enabled
     if (bubble->band >= 0 && bubble->isVisible()) {
         const auto pb = plot->getBounds(); const auto hp = plot->handlePosition(bubble->band);
         const int W = NodeBubble::kW, H = NodeBubble::kH;
@@ -344,7 +344,7 @@ void FidiuSplitEQAudioProcessorEditor::showPop(int kind, juce::Component& anchor
         case 5: { auto hp = std::make_unique<HelpPop>(); w = HelpPop::kW; h = HelpPop::kH; p = std::move(hp); break; }
         case 6: { auto s = std::make_unique<StereoPop>(c, panelPtr->stereoCh); auto* sp = s.get(); w = StereoPop::kW; s->refresh(); h = s->wantedHeight(); sp->onSizeChange = [this, sp] { if (popKind == 6) { auto b = sp->getBounds(); sp->setBounds(b.withHeight(sp->wantedHeight()).withY(b.getBottom() - sp->wantedHeight())); } }; p = std::move(s); break; }
         case 8: { auto mp = std::make_unique<MaskPop>(c, [this] { commit(); }); w = MaskPop::kW; h = mp->wantedHeight(); p = std::move(mp); break; }
-        case 7: { auto pb = std::make_unique<PresetBrowser>(proc); pb->onPicked = [this] { if (panelPtr) panelPtr->rebind(); closePop(); commit(); }; w = PresetBrowser::kW; h = PresetBrowser::kH; p = std::move(pb); break; }
+        case 7: { auto pb = std::make_unique<PresetBrowser>(proc); pb->onPicked = [sp = juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor>(this)] { if (! sp) return; auto* e = sp.getComponent(); if (e->panelPtr) e->panelPtr->rebind(); e->closePop(); e->commit(); }; w = PresetBrowser::kW; h = PresetBrowser::kH; p = std::move(pb); break; }
         default: return;
     }
     const auto ab = root->getLocalArea(&anchor, anchor.getLocalBounds());

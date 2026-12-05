@@ -574,14 +574,24 @@ private:
         if (!ez) { g.setColour(juce::Colours::white.withAlpha(0.7f)); g.fillEllipse(x - 4, yOf(gdb) - 4, 8, 8); }
     }
     void drawGrab(juce::Graphics& g) {
-        if (!grab.on) return; const auto& pl = pal(); const auto col = grab.perm ? pl.sky : pl.amber;
+        if (!grab.on) return; const auto& pl = pal(); const auto col = grab.perm ? pl.sky : pl.amber; const auto ink = juce::Colour(0xff14121a);
+        const auto pr = P(); g.setColour(juce::Colours::black.withAlpha(0.18f)); g.fillRect(pr);     // veil: makes the markers stand out
         for (size_t k = 0; k < grab.peaks.size(); ++k) {
             const auto& pk = grab.peaks[k]; const auto q = peakXY(pk); const bool hv = (int) k == grab.hov;
-            g.setColour(juce::Colour(0xff14121a)); g.fillEllipse(q.x - (hv ? 8.0f : 6.2f), q.y - (hv ? 8.0f : 6.2f), hv ? 16.0f : 12.4f, hv ? 16.0f : 12.4f);
-            g.setColour(col); g.fillEllipse(q.x - (hv ? 6.0f : 4.2f), q.y - (hv ? 6.0f : 4.2f), hv ? 12.0f : 8.4f, hv ? 12.0f : 8.4f);
-            const auto t = prefs().piano ? noteName(pk.f) : fmtHz(pk.f); g.setFont(uiBold(10.5f));
-            const float w = uiBold(10.5f).getStringWidthFloat(t) + 12.0f, x = std::clamp(q.x - w / 2, 6.0f, (float) getWidth() - w - 6.0f), y = q.y - 30.0f;
-            g.setColour(col); g.fillRoundedRectangle(x, y, w, 18, 5.0f); g.setColour(juce::Colour(0xff14121a)); g.drawText(t, juce::Rectangle<float>(x, y, w, 18), juce::Justification::centred);
+            // guide line down to the axis
+            { const float dash[2] = { 3.0f, 4.0f }; g.setColour(col.withAlpha(hv ? 0.75f : 0.38f)); g.drawDashedLine(juce::Line<float>(q.x, q.y + 8.0f, q.x, pr.getBottom()), dash, 2, 1.0f); }
+            // halo + marker
+            const float R = hv ? 10.0f : 7.5f;
+            g.setColour(col.withAlpha(hv ? 0.38f : 0.22f)); g.fillEllipse(q.x - R - 3.0f, q.y - R - 3.0f, (R + 3.0f) * 2.0f, (R + 3.0f) * 2.0f);
+            g.setColour(ink); g.fillEllipse(q.x - R, q.y - R, R * 2.0f, R * 2.0f);
+            g.setColour(col); g.fillEllipse(q.x - R + 2.0f, q.y - R + 2.0f, (R - 2.0f) * 2.0f, (R - 2.0f) * 2.0f);
+            g.setColour(ink); g.fillEllipse(q.x - 1.8f, q.y - 1.8f, 3.6f, 3.6f);
+            // label chip (note + frequency) with a pointer towards the marker
+            const auto t = fmtHz(pk.f) + "  " + noteName(pk.f); const auto fnt = uiBold(hv ? 12.5f : 11.5f); g.setFont(fnt);
+            const float w = fnt.getStringWidthFloat(t) + 16.0f, hgt = hv ? 22.0f : 20.0f, x = std::clamp(q.x - w / 2, 6.0f, (float) getWidth() - w - 6.0f), y = q.y - R - 8.0f - hgt;
+            juce::Path tri; tri.addTriangle(q.x - 5.0f, y + hgt - 0.5f, q.x + 5.0f, y + hgt - 0.5f, q.x, y + hgt + 5.5f);
+            g.setColour(hv ? col.brighter(0.25f) : col); g.fillRoundedRectangle(x, y, w, hgt, 6.0f); g.fillPath(tri);
+            g.setColour(ink); g.drawText(t, juce::Rectangle<float>(x, y, w, hgt), juce::Justification::centred);
         }
         // tag
         const auto txt = grab.perm ? juce::String("SPECTRUM GRAB - PERMANENT") : juce::String("SPECTRUM GRAB"); g.setFont(uiBold(10.0f));
@@ -803,33 +813,53 @@ private:
         if (host.selectionChanged) host.selectionChanged(); if (host.commit) host.commit();
     }
     void showContext(const juce::MouseEvent& e) {
-        const auto h = hit(e.position); juce::PopupMenu m; const auto minus = juce::String::fromUTF8("\342\210\222");
-        juce::ignoreUnused(minus);
-        if (h.valid()) {
-            if (!isMulti(h.i)) selectOnly(h.i);
-            const int bi = h.i; auto& b = ps.b[(size_t) bi]; const int type = b.type.getInt();
-            m.addItem(tr("Copy", "Copiaz\304\203"), [this] { copyBands(false); });
-            m.addItem(tr("Paste", "Lipe\310\231te"), !clip().empty(), false, [this] { pasteBands(); });
-            m.addSeparator();
-            m.addItem(tr("Make dynamic", "F\304\203 dinamic\304\203"), [this, bi] { auto& D = host.dynCh && host.dynCh() == 1 ? ps.b[(size_t) bi].dynN : ps.b[(size_t) bi].dynT; D.on.commitBool(true); if (D.range.get() < 1.0f) D.range.commit(6.0f); if (host.openDynamics) host.openDynamics(); if (host.commit) host.commit(); });
-            m.addItem(tr("Clear dynamics", "\310\230terge dinamica"), [this] { for (int i = 0; i < 8; ++i) if (isMulti(i)) { ps.b[(size_t) i].dynT.on.commitBool(false); ps.b[(size_t) i].dynN.on.commitBool(false); } if (host.commit) host.commit(); });
-            m.addSeparator();
-            m.addItem(tr("Solo Transient", "Solo Transient"), true, b.soloT.getBool(), [this, bi] { soloExclusive(bi, true); });
-            m.addItem(tr("Solo Tonal", "Solo Tonal"), true, b.soloN.getBool(), [this, bi] { soloExclusive(bi, false); });
-            m.addSeparator();
-            for (int t = 0; t < 6; ++t) m.addItem(typeName(t), true, type == t, [this, t] { for (int i = 0; i < 8; ++i) if (isMulti(i)) { ps.b[(size_t) i].type.commit((float) t); ps.b[(size_t) i].on.commitBool(true); } if (host.commit) host.commit(); });
-            m.addSeparator();
-            m.addItem(tr("Reset", "Resetare"), [this] { for (int i = 0; i < 8; ++i) if (isMulti(i)) { resetBandParams(i); ps.b[(size_t) i].tGain.reset(); } if (host.commit) host.commit(); });
-            m.addItem(tr("Remove", "\310\230terge"), [this] { removeSelected(); });
-        } else {
+        const auto h = hit(e.position);
+        if (h.valid()) { openBandMenu(h.i, juce::Rectangle<int>(e.getScreenX(), e.getScreenY(), 1, 1)); return; }
+        juce::PopupMenu m;
             m.addItem(tr("Paste", "Lipe\310\231te"), !clip().empty(), false, [this] { pasteBands(); });
             m.addItem(tr("Copy all bands", "Copiaz\304\203 toate benzile"), [this] { copyBands(true); });
             m.addSeparator();
             m.addItem("EQ Sketch", true, sketch.on, [this] { setSketch(!sketch.on); });
             m.addItem("Spectrum Grab", [this] { if (!enterGrab(true) && host.toast) host.toast(tr("No peaks to grab", "Niciun v\303\242rf de prins")); });
-        }
         m.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(juce::Rectangle<int>(e.getScreenX(), e.getScreenY(), 1, 1)));
     }
+public:
+    // Pro-Q style node menu (also opened from the quick-edit bubble)
+    void openBandMenu(int bi, juce::Rectangle<int> target) {
+        juce::PopupMenu m; if (!isMulti(bi)) selectOnly(bi);
+        auto& b = ps.b[(size_t) bi]; const int type = b.type.getInt();
+            // Pro-Q style node menu, adapted to Split EQ
+            const bool gain = hasGain(type), cut = type == 3 || type == 4; const bool isOn = b.on.getBool();
+            bool freeSlot = false; for (int i = 0; i < 8; ++i) if (!bv[(size_t) i].on) { freeSlot = true; break; }
+            m.addItem(isOn ? tr("Disable", "Dezactiveaz\304\203") : tr("Enable", "Activeaz\304\203"), [this] { for (int i = 0; i < 8; ++i) if (isMulti(i)) ps.b[(size_t) i].on.toggle(); if (host.commit) host.commit(); });
+            m.addItem(tr("Invert Gain", "Inverseaz\304\203 c\303\242\310\231tigul"), gain, false, [this] { for (int i = 0; i < 8; ++i) if (isMulti(i) && hasGain(ps.b[(size_t) i].type.getInt())) { ps.b[(size_t) i].tGain.commit(-ps.b[(size_t) i].tGain.get()); ps.b[(size_t) i].nGain.commit(-ps.b[(size_t) i].nGain.get()); } if (host.commit) host.commit(); });
+            m.addItem(tr("Make Dynamic", "F\304\203 dinamic\304\203"), [this, bi] { auto& D = host.dynCh && host.dynCh() == 1 ? ps.b[(size_t) bi].dynN : ps.b[(size_t) bi].dynT; D.on.commitBool(true); if (D.range.get() < 1.0f) D.range.commit(6.0f); if (host.openDynamics) host.openDynamics(); if (host.commit) host.commit(); });
+            m.addItem(tr("Swap Transient / Tonal", "Schimb\304\203 Transient / Tonal"), gain, false, [this] { for (int i = 0; i < 8; ++i) if (isMulti(i) && hasGain(ps.b[(size_t) i].type.getInt())) { const float t = ps.b[(size_t) i].tGain.get(), n = ps.b[(size_t) i].nGain.get(); ps.b[(size_t) i].tGain.commit(n); ps.b[(size_t) i].nGain.commit(t); } if (host.commit) host.commit(); });
+            m.addSeparator();
+            { juce::PopupMenu sh; for (int t = 0; t < 6; ++t) sh.addItem(typeName(t), true, type == t, [this, t] { for (int i = 0; i < 8; ++i) if (isMulti(i)) { ps.b[(size_t) i].type.commit((float) t); ps.b[(size_t) i].on.commitBool(true); } if (host.commit) host.commit(); });
+              m.addSubMenu(tr("Shape", "Form\304\203"), sh); }
+            { juce::PopupMenu sl; const int cur = b.slope.getInt(); for (int t = 0; t < 6; ++t) sl.addItem(juce::String(eq::kSlopeDb[t]) + " dB/oct", cut, cur == t, [this, t] { for (int i = 0; i < 8; ++i) if (isMulti(i)) ps.b[(size_t) i].slope.commit((float) t); if (host.commit) host.commit(); });
+              m.addSubMenu(tr("Slope", "Pant\304\203"), sl, cut); }
+            { juce::PopupMenu st; static const char* en[6] = { "Stereo", "Left", "Right", "Mid", "Side", "Pan / Width" }; static const char* ro[6] = { "Stereo", "St\303\242nga", "Dreapta", "Mid", "Side", "Pan / L\304\203time" }; const int cur = b.stereo.getInt();
+              for (int t = 0; t < 6; ++t) st.addItem(juce::String::fromUTF8(prefs().ro ? ro[t] : en[t]), true, cur == t, [this, t] { for (int i = 0; i < 8; ++i) if (isMulti(i)) { ps.b[(size_t) i].stereo.commit((float) t); if (ps.b[(size_t) i].link.getBool()) ps.b[(size_t) i].nStereo.commit((float) t); } if (host.commit) host.commit(); });
+              m.addSubMenu(tr("Stereo Placement", "Plasare stereo"), st); }
+            m.addSeparator();
+            m.addItem(tr("Cut", "Taie"), [this] { copyBands(false); removeSelected(); });
+            m.addItem(tr("Copy", "Copiaz\304\203"), [this] { copyBands(false); });
+            m.addItem(tr("Paste", "Lipe\310\231te"), !clip().empty(), false, [this] { pasteBands(); });
+            m.addSeparator();
+            // Split: the band is divided into a Transient-only band and a Tonal-only band (same frequency / shape)
+            m.addItem(tr("Split", "Separ\304\203 T / N"), gain && freeSlot, false, [this, bi] {
+                int fs = -1; for (int i = 0; i < 8; ++i) if (!bv[(size_t) i].on) { fs = i; break; } if (fs < 0) return;
+                auto src = allHandles(ps.b[(size_t) bi]), dst = allHandles(ps.b[(size_t) fs]);
+                for (size_t j = 0; j < src.size() && j < dst.size(); ++j) dst[j].commit(src[j].get());
+                ps.b[(size_t) fs].soloT.commitBool(false); ps.b[(size_t) fs].soloN.commitBool(false);
+                ps.b[(size_t) bi].nGain.commit(0.0f); ps.b[(size_t) fs].tGain.commit(0.0f); ps.b[(size_t) fs].on.commitBool(true);
+                selectOnly(fs); if (host.commit) host.commit(); });
+            m.addItem(tr("Delete", "\310\230terge"), [this] { removeSelected(); });
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(target));
+    }
+private:
     void soloExclusive(int bi, bool transient) {
         const bool cur = transient ? ps.b[(size_t) bi].soloT.getBool() : ps.b[(size_t) bi].soloN.getBool();
         for (auto& x : ps.b) { x.soloT.commitBool(false); x.soloN.commitBool(false); }

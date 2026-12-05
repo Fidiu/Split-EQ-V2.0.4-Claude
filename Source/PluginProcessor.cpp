@@ -374,7 +374,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout FidiuSplitEQAudioProcessor::
 
 void FidiuSplitEQAudioProcessor::setParamValue(const juce::String& paramId, float plainValue) {
     if (auto* param = apvts.getParameter(paramId)) {
-        param->setValueNotifyingHost(param->convertTo0to1(plainValue));
+        const float n = param->convertTo0to1(plainValue);
+        if (std::abs(param->getValue() - n) < 1.0e-6f) return;   // unchanged: do not flood the host with redundant notifications
+        param->setValueNotifyingHost(n);
     }
 }
 

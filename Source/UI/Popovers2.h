@@ -119,7 +119,7 @@ public:
         save.onClick = [this] {
             auto* aw = new juce::AlertWindow(tr("Save preset", "Salveaz\304\203 preset"), tr("Preset name", "Nume preset"), juce::MessageBoxIconType::NoIcon);
             aw->addTextEditor("n", proc.getActivePresetDisplayName()); aw->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey)); aw->addButton(tr("Cancel", "Renun\310\233\304\203"), 0, juce::KeyPress(juce::KeyPress::escapeKey));
-            aw->enterModalState(true, juce::ModalCallbackFunction::create([this, aw](int r) { if (r == 1) { proc.saveUserPreset(aw->getTextEditorContents("n")); rebuild(); } delete aw; }), false); };
+            aw->enterModalState(true, juce::ModalCallbackFunction::create([sp = juce::Component::SafePointer<PresetBrowser>(this), &pr = proc, aw](int r) { if (r == 1) { pr.saveUserPreset(aw->getTextEditorContents("n")); if (sp) sp->rebuild(); } delete aw; }), false); };
         rebuild();
     }
     static constexpr int kW = 520, kH = 460;
@@ -158,7 +158,16 @@ private:
     }
     void listBoxItemClicked(int r, const juce::MouseEvent&) override { pick(r); }
     void returnKeyPressed(int r) override { pick(r); }
-    void pick(int r) { if (r < 0 || r >= (int) rows.size()) return; auto& w = rows[(size_t) r]; if (w.factory >= 0) proc.setCurrentProgram(w.factory); else proc.loadUserPreset(w.file); if (onPicked) onPicked(); }
+    // The preset is applied (and the popover closed) from a deferred message, never from inside the ListBox's own mouse callback:
+    // closing the popover there destroyed the list while it was still handling the click (use-after-free -> host crash).
+    void pick(int r) {
+        if (r < 0 || r >= (int) rows.size()) return; const int factory = rows[(size_t) r].factory; const juce::File file = rows[(size_t) r].file;
+        juce::MessageManager::callAsync([sp = juce::Component::SafePointer<PresetBrowser>(this), factory, file] { if (sp) sp->applyPick(factory, file); });
+    }
+    void applyPick(int factory, const juce::File& file) {
+        if (factory >= 0) proc.setCurrentProgram(factory); else proc.loadUserPreset(file);
+        if (onPicked) { auto cb = onPicked; cb(); }   // may destroy this object: nothing may touch members afterwards
+    }
 };
 
 // ------------------------------------------------------------------------------------------------

@@ -80,10 +80,11 @@ struct Fonts {
 };
 inline Fonts& fonts() { static Fonts f; return f; }
 
-inline juce::Font ui(float h)    { return juce::Font(juce::FontOptions(fonts().regular).withHeight(h)); }
+inline float rd(float h) { return std::max(11.0f, h * 1.06f); }   // slightly larger / never tiny: easier to read
+inline juce::Font ui(float h)    { return juce::Font(juce::FontOptions(fonts().regular).withHeight(rd(h))); }
 inline juce::Font uiSemi(float h){ return juce::Font(juce::FontOptions(fonts().semi).withHeight(h)); }
-inline juce::Font uiBold(float h){ return juce::Font(juce::FontOptions(fonts().bold).withHeight(h)); }
-inline juce::Font mono(float h)  { return juce::Font(juce::FontOptions(fonts().mono).withHeight(h)); }
+inline juce::Font uiBold(float h){ return juce::Font(juce::FontOptions(fonts().bold).withHeight(rd(h))); }
+inline juce::Font mono(float h)  { return juce::Font(juce::FontOptions(fonts().mono).withHeight(rd(h))); }
 
 // ---- Formatting helpers (same output as the preview) ----
 inline juce::String fmtHz(double v) {
