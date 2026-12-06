@@ -99,7 +99,7 @@ public:
 
     // ================================ timer tick (message thread, ~60 Hz) ================================
     // below -72 dB the display value falls 3x faster (the analyzer floor sits near -78 and would otherwise rest as a flat line), so a cut / empty region leaves through the bottom edge instead of resting on a flat floor line
-    static float softFloor(float v) noexcept { return v < -72.0f ? -72.0f + (v + 72.0f) * 3.0f : v; }
+    static float softFloor(float v) noexcept { return v; }   // identity: the old x3 knee below -72 dB (tuned for the shallow Hann spectrum) is no longer needed and hid the HF noise floor
     void tick() {
         readBands();
         analyzer.read(snapData);

@@ -142,7 +142,9 @@ private:
             else {
                 const int b0 = juce::jlimit(1, half - 1, (int) std::floor(exact)), b1 = juce::jlimit(b0, half - 1, (int) std::ceil(exact + span));
                 float sq = 0, pk = 0; int n = 0; for (int b = b0; b <= b1; ++b) { const float m = data[(size_t) b] * invHalf; sq += m * m; pk = std::max(pk, m); ++n; }
-                const float m = 0.85f * std::sqrt(sq / (float) juce::jmax(1, n)) + 0.15f * pk;   // mostly power-average: calmer, lower noise floor between harmonics
+                // A column at high frequency spans dozens of zero-padded bins, while a harmonic occupies only ~4-6 of them: a power average would dilute it
+                // by 10 dB or more and make the highs sag (tilt looks "cancelled"). Peak-weighted, like a point-sampled analyzer: peaks keep their true level.
+                const float m = 0.25f * std::sqrt(sq / (float) juce::jmax(1, n)) + 0.75f * pk;
                 v = juce::jlimit(-124.0f, 12.0f, std::log(m + 1e-7f) * 8.685889638f + 18.0f);
             }
             out[i] = juce::jlimit(-124.0f, 6.0f, v + fineTilt[i]);
@@ -215,7 +217,7 @@ private:
                         const double elapsedSamples = histLastMs > 0.0 ? (now - histLastMs) * 0.001 * self.sampleRate : 1.0e9;
                         int delta = histLastWp < 0 ? kFft : ((wp - histLastWp) & (kFft - 1));
                         bool gap = histLastWp < 0 || elapsedSamples > (double) kFft * 0.9;
-                        if (gap) { histContig = 0; delta = kFft; }
+                        if (gap) { histContig = 0; delta = kFft; histA.fill(0.0f); histB.fill(0.0f); }   // restart cleanly: zeros + the fresh 4096 samples
                         if (delta > 0) {
                             std::memmove(histA.data(), histA.data() + delta, sizeof(float) * (size_t) (kFftWin - delta));
                             std::memmove(histB.data(), histB.data() + delta, sizeof(float) * (size_t) (kFftWin - delta));
@@ -225,8 +227,9 @@ private:
                         }
                         histLastWp = wp; histLastMs = now;
                     }
-                    if (histContig >= kFftWin) { fineSpectrumHi(histA, ft, self.sampleRate); fineSpectrumHi(histB, fn, self.sampleRate); }
-                    else { fineSpectrum(fineA, ft, self.sampleRate); fineSpectrum(fineB, fn, self.sampleRate); }
+                    // always the single 8192-point Blackman-Harris analysis (no window switching); right after a gap the missing
+                    // part of the window is simply zero for the first ~100 ms
+                    fineSpectrumHi(histA, ft, self.sampleRate); fineSpectrumHi(histB, fn, self.sampleRate);
                     // Average in the POWER domain over ~130 ms (Pro-Q style): stable harmonics are untouched, while the random bin-to-bin
                     // fluctuations of noise-like regions (Rayleigh dips / spikes of a single FFT frame) collapse onto their mean level.
                     {
