@@ -446,16 +446,17 @@ public:
     }
     // soft drop shadow drawn by the parent before children are painted
     // The blurred shadow (alpha 0.45, radius 16 px) is rendered ONCE per panel size into a cached image: a repaint is a plain image blit, no blur on the message thread.
-    static void paintShadow(juce::Graphics& g, juce::Rectangle<int> b, int radius, float alpha = 1.0f) {
+    // The cache is owned by the caller (editor / panel instance), NOT a static: a DLL-level juce::Image is destroyed at DLL unload, after JUCE has shut down,
+    // and overlaps between two consecutive instances in the host.
+    struct ShadowCache { struct Entry { int w = 0, h = 0; juce::Image img; }; std::array<Entry, 2> e{}; unsigned next = 0; };
+    static void paintShadow(juce::Graphics& g, juce::Rectangle<int> b, int radius, float alpha, ShadowCache& cache) {
         juce::ignoreUnused(radius);
         if (b.getWidth() < 4 || b.getHeight() < 4 || b.getWidth() > 4000 || b.getHeight() > 4000) return;
         constexpr int blur = 16, off = 4, pad = blur + off + 6;
-        struct Entry { int w = 0, h = 0; juce::Image img; };
-        static std::array<Entry, 6> cache; static unsigned next = 0;
-        Entry* hit = nullptr;
-        for (auto& e : cache) if (e.img.isValid() && e.w == b.getWidth() && e.h == b.getHeight()) { hit = &e; break; }
+        ShadowCache::Entry* hit = nullptr;
+        for (auto& e : cache.e) if (e.img.isValid() && e.w == b.getWidth() && e.h == b.getHeight()) { hit = &e; break; }
         if (hit == nullptr) {
-            hit = &cache[next++ % cache.size()]; hit->w = b.getWidth(); hit->h = b.getHeight();
+            hit = &cache.e[cache.next++ % cache.e.size()]; hit->w = b.getWidth(); hit->h = b.getHeight();
             hit->img = juce::Image(juce::Image::ARGB, b.getWidth() + 2 * pad, b.getHeight() + 2 * pad, true);
             juce::Graphics ig(hit->img);
             juce::DropShadow(juce::Colours::black.withAlpha(0.45f), blur, { 0, off }).drawForRectangle(ig, juce::Rectangle<int>(pad, pad, b.getWidth(), b.getHeight()));

@@ -60,9 +60,12 @@ FidiuSplitEQAudioProcessorEditor::FidiuSplitEQAudioProcessorEditor(FidiuSplitEQA
 }
 
 FidiuSplitEQAudioProcessorEditor::~FidiuSplitEQAudioProcessorEditor() {
-    stopTimer(); building = true;
+    stopTimer(); building = true;                   // 1st: no more timer ticks; every deferred callback checks `building` / a SafePointer
+    analyzer.requestStop();                         // non-blocking: the analyzer thread starts leaving while the rest is torn down (no 1.5 s wait later)
+    panelFx.detach(); popFx.detach(); popOutFx.detach();   // stop the fade timers (they only hold SafePointers anyway)
     juce::PopupMenu::dismissAllActiveMenus();      // menu item callbacks must not fire into a half-destroyed editor
-    closePop(false); instOverlay.reset();
+    closePop(false); instOverlay.reset();           // popovers / menus close at once, without fade-out
+    if (gl) gl->shuttingDown.store(true);           // renderOpenGL() returns before touching any shared state
     detachGl();                                     // stops the render thread before any component it could read is destroyed
     analyzer.setActive(false);
     panelPtr = nullptr; bubble.reset(); panel.reset(); plot.reset(); meters.reset();
@@ -353,8 +356,8 @@ void FidiuSplitEQAudioProcessorEditor::paint(juce::Graphics& g) { if (!glAttache
 void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
     const auto& p = pal();
     if (!glAttached || gl->failed.load()) g.fillAll(p.page);
-    if (pop) PopCard::paintShadow(g, pop->getBounds(), 16, pop->getAlpha());   // painted, not a native shadow window
-    if (popOut) PopCard::paintShadow(g, popOut->getBounds(), 16, popOut->getAlpha());
+    if (pop) PopCard::paintShadow(g, pop->getBounds(), 16, pop->getAlpha(), shadowPop);   // painted, not a native shadow window
+    if (popOut) PopCard::paintShadow(g, popOut->getBounds(), 16, popOut->getAlpha(), shadowOut);
     // top bar
     // Pro-Q style floating header: no bar, controls sit directly on the page; the brand hangs from the top as a plate.
     juce::ColourGradient tg(p.page.withAlpha(0.0f), 0, (float) kTop - 10, p.page.withAlpha(0.0f), 0, (float) kTop, false); juce::ignoreUnused(tg);

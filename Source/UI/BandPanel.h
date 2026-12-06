@@ -110,10 +110,11 @@ public:
     int stereoCh = 0;         // 0 = Transient stream, 1 = Tonal stream (shared with the stereo popover)
     PH& dynOnParam() { return dynParams().on; }
 
+    PopCard::ShadowCache shadowCache;   // per instance (no DLL-level static images)
     void paint(juce::Graphics& g) override {
         const auto& p = pal();
         auto card = getLocalBounds().toFloat().withTrimmedTop((float) kArrow).reduced(1.0f);
-        PopCard::paintShadow(g, card.toNearestInt().reduced(2), 18);
+        PopCard::paintShadow(g, card.toNearestInt().reduced(2), 18, 1.0f, shadowCache);
         g.setColour(frostedBase(p.light, p.panel2).withAlpha(0xEB / 255.0f)); g.fillRoundedRectangle(card, 18.0f);   // #121317 at 92 %
         const auto edge = p.light ? juce::Colours::black.withAlpha(0.12f) : juce::Colours::white.withAlpha(0.12f);
         g.setColour(edge); g.drawRoundedRectangle(card, 18.0f, 1.0f);

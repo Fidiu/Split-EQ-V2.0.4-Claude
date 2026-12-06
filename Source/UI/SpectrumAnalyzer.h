@@ -40,6 +40,7 @@ public:
     ~SpectrumAnalyzer() override { stopThread(1500); }
 
     void start() { if (!isThreadRunning()) startThread(juce::Thread::Priority::low); }
+    void requestStop() { signalThreadShouldExit(); notify(); }   // non-blocking; the destructor still joins
     void setActive(bool a) noexcept { active.store(a, std::memory_order_relaxed); }
     void setThrottled(bool t) noexcept { throttled.store(t, std::memory_order_relaxed); }
     void setFrozen(bool f) noexcept { frozen.store(f, std::memory_order_relaxed); }
@@ -158,7 +159,9 @@ private:
                 const float m = pk;   // 100% peak per pixel column (Pro-Q 4)
                 v = juce::jlimit(-124.0f, 12.0f, std::log(m + 1e-7f) * 8.685889638f + 18.0f);
             }
-            out[i] = juce::jlimit(-124.0f, 6.0f, fin(v + fineTilt[i], -124.0f));
+            // Noise Floor Gate: a raw level at / below -124 dB (dither, residual noise of other plug-ins) is sent straight to -140 dB WITHOUT the +4.5 dB/oct tilt,
+            // so it can no longer be lifted into view at 10-20 kHz; the linear dB/s fall then carries the curve below the visible floor.
+            out[i] = v <= -124.0f ? -140.0f : juce::jlimit(-124.0f, 6.0f, fin(v + fineTilt[i], -124.0f));
         }
     }
 

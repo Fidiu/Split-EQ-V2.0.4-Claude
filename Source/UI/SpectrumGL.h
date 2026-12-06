@@ -33,6 +33,7 @@ public:
     SpectrumGL(GLScene& s, juce::OpenGLContext& c) : scene(s), ctx(c) {}
     std::atomic<double> lastFrameMs{ 0.0 };
     std::atomic<bool> failed{ false };
+    std::atomic<bool> shuttingDown{ false };   // set by the editor destructor before the context is detached
 
     void newOpenGLContextCreated() override {
         using namespace juce::gl;
@@ -63,7 +64,7 @@ public:
 
     void renderOpenGL() override {
         using namespace juce::gl;
-        if (failed.load() || !flat || !grad) return;
+        if (shuttingDown.load(std::memory_order_acquire) || failed.load() || !flat || !grad) return;
 
         std::vector<GLLayer> layers; juce::Rectangle<float> plot; juce::Colour page, c0, c1, c2; bool radial = true, valid = false; float rs = 1.0f; int eh = 1, ew = 1;
         {

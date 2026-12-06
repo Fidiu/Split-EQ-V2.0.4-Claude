@@ -64,6 +64,7 @@ private:
     std::unique_ptr<juce::Component> pop; juce::Component* popAnchor = nullptr; int popKind = -1;
     std::unique_ptr<juce::Component> popOut; int popOutKind = -1;                 // popover that is fading out
     fidiu::ui::FadeSlide popFx, popOutFx, panelFx; float panelCx = 0.0f;
+    fidiu::ui::PopCard::ShadowCache shadowPop, shadowOut;   // per-editor shadow images (never static)
     std::unique_ptr<fidiu::ui::InstanceOverlay> instOverlay;
     
     // top bar
