@@ -56,7 +56,7 @@ private:
 
     struct Lut {
         std::array<float, kBins> f{}, nf{}, tilt{};
-        std::array<float, 13> g6{}; std::array<float, 9> g4{}; std::array<float, 5> g2{};
+        std::array<float, 13> g6{}; std::array<float, 9> g4{}; std::array<float, 5> g2{}; std::array<float, 17> gv{};   // gv: wide kernel for valley calming
     } lut;
 
     void buildLut() {
@@ -73,7 +73,7 @@ private:
             fineF[i] = std::pow(10.0f, lo + t * (hi - lo)); fineNF[i] = std::pow(10.0f, lo + std::min(1.0f, t + inv2) * (hi - lo));
             fineTilt[i] = 4.5f * std::log2(std::max(10.0f, fineF[i]) / 1000.0f);
         }
-        gauss(lut.g6.data(), 6); gauss(lut.g4.data(), 4); gauss(lut.g2.data(), 2);
+        gauss(lut.g6.data(), 6); gauss(lut.g4.data(), 4); gauss(lut.g2.data(), 2); gauss(lut.gv.data(), 8);
     }
 
     static float catmull(float p0, float p1, float p2, float p3, float t) noexcept {
@@ -129,12 +129,25 @@ private:
             else {
                 const int b0 = juce::jlimit(1, half - 1, (int) std::floor(exact)), b1 = juce::jlimit(b0, half - 1, (int) std::ceil(exact + span));
                 float sq = 0, pk = 0; int n = 0; for (int b = b0; b <= b1; ++b) { const float m = data[(size_t) b] * invHalf; sq += m * m; pk = std::max(pk, m); ++n; }
-                const float m = 0.5f * std::sqrt(sq / (float) juce::jmax(1, n)) + 0.5f * pk;
+                const float m = 0.85f * std::sqrt(sq / (float) juce::jmax(1, n)) + 0.15f * pk;   // mostly power-average: calmer, lower noise floor between harmonics
                 v = juce::jlimit(-96.0f, 12.0f, std::log(m + 1e-6f) * 8.685889638f + 18.0f);
             }
             out[i] = juce::jlimit(-96.0f, 6.0f, v + fineTilt[i]);
         }
         FineArr t = out; for (size_t i = 1; i + 1 < kFine; ++i) out[i] = 0.25f * t[i - 1] + 0.5f * t[i] + 0.25f * t[i + 1];   // light 3-tap, keeps narrow peaks
+        // Valley calming: peaks stay as they are, but dips below the local mean are pulled towards it (kills the narrow micro-oscillations between
+        // harmonics), then valleys are deepened by up to 3 dB relative to the local peak envelope (Pro-Q-like lower, quieter floor).
+        t = out;
+        for (size_t i = 0; i < kFine; ++i) {
+            float wv = 0, ws = 0, env = t[i];
+            for (int k = -8; k <= 8; ++k) { const size_t j = (size_t) juce::jlimit(0, (int) kFine - 1, (int) i + k); const float w = lut.gv[(size_t) (k + 8)]; wv += t[j] * w; ws += w; }
+            wv /= ws;
+            for (int k = -20; k <= 20; k += 2) env = std::max(env, t[(size_t) juce::jlimit(0, (int) kFine - 1, (int) i + k)]);
+            const float dip = wv - t[i];
+            float v = dip > 0.0f ? t[i] + dip * juce::jlimit(0.0f, 1.0f, dip / 8.0f) * 0.55f : t[i];
+            v -= juce::jlimit(0.0f, 1.0f, (env - wv) / 24.0f) * 3.0f;
+            out[i] = v;
+        }
     }
 
     static void combine(const Arr& t, const Arr& n, Arr& out) {
@@ -184,10 +197,17 @@ private:
             if (!fr) {
                 if (self.hasAudio) {
                     proc.copyFftSamples(fineA, fineB); FineArr ft{}, fn{}; fineSpectrum(fineA, ft, self.sampleRate); fineSpectrum(fineB, fn, self.sampleRate);
-                    for (size_t i = 0; i < kFine; ++i) {
-                        workFT[i] += (ft[i] - workFT[i]) * (ft[i] > workFT[i] ? rise : fall);
-                        workFN[i] += (fn[i] - workFN[i]) * (fn[i] > workFN[i] ? rise : fall);
-                    }
+                    // valleys (far below the local envelope) rise 3x slower than peaks: spikes of noise between harmonics barely register
+                    const float riseV = coef(kRiseTau[speed] * 3.0);
+                    auto upd = [&](FineArr& w, const FineArr& tg) {
+                        FineArr prev = w;
+                        for (size_t i = 0; i < kFine; ++i) {
+                            float env = prev[i]; for (int k = -10; k <= 10; k += 2) env = std::max(env, prev[(size_t) juce::jlimit(0, (int) kFine - 1, (int) i + k)]);
+                            const float r = (env - prev[i] > 10.0f) ? riseV : rise;
+                            w[i] += (tg[i] - w[i]) * (tg[i] > w[i] ? r : fall);
+                        }
+                    };
+                    upd(workFT, ft); upd(workFN, fn);
                 } else for (size_t i = 0; i < kFine; ++i) { workFT[i] = workFT[i] * (1 - pull) - 70.0f * pull; workFN[i] = workFN[i] * (1 - pull) - 70.0f * pull; }
             }
             bool peerOk = false;

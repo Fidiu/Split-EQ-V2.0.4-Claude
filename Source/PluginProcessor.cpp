@@ -292,10 +292,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout FidiuSplitEQAudioProcessor::
             juce::NormalisableRange<float>(10.0f, 20000.0f, 0.1f, 0.25f), static_cast<float>(def.freqHz)));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{ p + "q", 1 }, n + "Q",
-            juce::NormalisableRange<float>(0.2f, 18.0f, 0.01f, 0.35f), static_cast<float>(def.q)));
+            juce::NormalisableRange<float>(0.2f, 18.0f, 0.01f, 0.35f), 1.0f));   // default Q = 1 on every band
         params.push_back(std::make_unique<juce::AudioParameterChoice>(
             juce::ParameterID{ p + "slope", 1 }, n + "Slope",
-            juce::StringArray{ "6 dB/oct", "12 dB/oct", "18 dB/oct", "24 dB/oct", "36 dB/oct", "48 dB/oct" }, def.slopeIndex));
+            juce::StringArray{ "6 dB/oct", "12 dB/oct", "18 dB/oct", "24 dB/oct", "36 dB/oct", "48 dB/oct" }, 1));   // default slope = 12 dB/oct (Low Cut / High Cut)
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{ p + "tGain", 1 }, n + "Transient Gain", -32.0f, 32.0f, static_cast<float>(def.transientGainDb)));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(

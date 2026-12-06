@@ -2,6 +2,8 @@
 // Display-only response math (same formulas as the browser preview). DSP lives in Source/DSP and is untouched.
 #include <cmath>
 #include <algorithm>
+#include <array>
+#include "../DSP/DynamicSplitBand.h"   // read-only: the plot evaluates the SAME CascadedFilter64 the audio thread runs
 
 namespace fidiu::ui::eq {
 
@@ -15,7 +17,7 @@ inline double warp(double f, double f0, bool hfAnalog, double sr) {
 }
 
 // type: 0 Bell, 1 LowShelf, 2 HighShelf, 3 LowCut, 4 HighCut, 5 Notch
-inline double magDb(int type, double f0, double q, double g, int slope, double f, bool hfAnalog = true, double sr = 48000.0) {
+inline double magDbAnalytic(int type, double f0, double q, double g, int slope, double f, bool hfAnalog = true, double sr = 48000.0) {
     const double x = warp(f, f0, hfAnalog, sr);
     switch (type) {
         case 0: { const double A = std::pow(10.0, g / 40.0); return 20.0 * std::log10(std::hypot(1 - x * x, x * A / q) / std::hypot(1 - x * x, x / (A * q))); }
@@ -25,6 +27,27 @@ inline double magDb(int type, double f0, double q, double g, int slope, double f
         case 4: return -10.0 * std::log10(1.0 + std::pow(x, 2.0 * kPoles[std::clamp(slope, 0, 5)]));
         default: return 20.0 * std::log10(std::abs(1 - x * x) / std::hypot(1 - x * x, x / q) + 1e-9);
     }
+}
+
+// Display response = the exact magnitude of the audio filter (fidiu::CascadedFilter64): Q-dependent cuts, per-slope shelf / bell Q scaling,
+// cascaded stage gains, Natural / Linear (analog-matched) vs Zero-Latency (plain warp) designs. The old closed-form version above ignored
+// those details and drew curves up to several dB away from what is actually heard. Filters are cached (the plot calls this once per column
+// with unchanged parameters), 4 entries round-robin, per thread, trivially destructible.
+struct RespCache {
+    struct E { bool valid = false; int type = 0, slope = 0; double f0 = 0, q = 0, g = 0, sr = 0; bool hf = false; fidiu::CascadedFilter64 flt; };
+    std::array<E, 4> e{}; unsigned next = 0;
+};
+
+inline double magDb(int type, double f0, double q, double g, int slope, double f, bool hfAnalog = true, double sr = 48000.0) {
+    thread_local RespCache c;
+    for (auto& x : c.e)
+        if (x.valid && x.type == type && x.slope == slope && x.f0 == f0 && x.q == q && x.g == g && x.sr == sr && x.hf == hfAnalog)
+            return x.flt.getMagnitudeDb(f, sr);
+    auto& x = c.e[c.next++ & 3u];
+    x.valid = true; x.type = type; x.slope = slope; x.f0 = f0; x.q = q; x.g = g; x.sr = sr; x.hf = hfAnalog;
+    x.flt = fidiu::CascadedFilter64();
+    x.flt.update(static_cast<fidiu::FilterType>(std::clamp(type, 0, 5)), f0, q, g, slope, sr, hfAnalog);
+    return x.flt.getMagnitudeDb(f, sr);
 }
 
 } // namespace fidiu::ui::eq

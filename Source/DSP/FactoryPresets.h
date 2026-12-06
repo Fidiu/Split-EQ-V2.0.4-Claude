@@ -47,14 +47,14 @@ inline const std::vector<FactoryPresetEntry>& getFactoryPresets() {
             def.globalTransOn = false;
             def.globalTonalOn = false;
             def.bands = {{
-                { 1, false, FilterType::LowShelf,  65.0,    0.72, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
-                { 2, false, FilterType::Bell,      220.0,   1.20, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
-                { 3, false, FilterType::Bell,      720.0,   1.20, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
-                { 4, false, FilterType::Bell,      2400.0,  1.20, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
-                { 5, false, FilterType::Bell,      8200.0,  1.20, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
-                { 6, false, FilterType::HighShelf, 12500.0, 0.72, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
-                { 7, false, FilterType::Bell,      140.0,   1.20, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
-                { 8, false, FilterType::Bell,      4600.0,  1.20, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
+                { 1, false, FilterType::LowShelf,  65.0,    1.0, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
+                { 2, false, FilterType::Bell,      220.0,   1.0, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
+                { 3, false, FilterType::Bell,      720.0,   1.0, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
+                { 4, false, FilterType::Bell,      2400.0,  1.0, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
+                { 5, false, FilterType::Bell,      8200.0,  1.0, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
+                { 6, false, FilterType::HighShelf, 12500.0, 1.0, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
+                { 7, false, FilterType::Bell,      140.0,   1.0, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
+                { 8, false, FilterType::Bell,      4600.0,  1.0, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
             }};
             fillExtraBands(def.bands);
             list.push_back(std::move(def));
