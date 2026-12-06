@@ -13,7 +13,8 @@ public:
     static constexpr size_t kBins = fidiu::PsychoacousticMaskingEngine::kNumBins;
     static constexpr int kFft = FidiuSplitEQAudioProcessor::kFftSize;
     using Arr = std::array<float, kBins>;
-    static constexpr int kFftHi = 16384;              // display-only high-resolution FFT (4 x the shared ring)
+    static constexpr int kFftWin = 8192;              // analysis window = Pro-Q 4 "Maximum" resolution (8192 points)
+    static constexpr int kFftHi = 16384;              // FFT length: the 8192-sample window is zero-padded 2x (smoother interpolation, same resolution)
     static constexpr size_t kFine = 1024;            // display-only high-resolution bins (10 Hz..20 kHz, log)
     using FineArr = std::array<float, kFine>;
 
@@ -27,7 +28,7 @@ public:
     explicit SpectrumAnalyzer(FidiuSplitEQAudioProcessor& p)
         : juce::Thread("Fidiu Spectrum Analyzer"), proc(p), fft(FidiuSplitEQAudioProcessor::kFftOrder),
           window((size_t) kFft, juce::dsp::WindowingFunction<float>::hann),
-          fftHi(14), windowHi((size_t) kFftHi, juce::dsp::WindowingFunction<float>::blackmanHarris)   // -92 dB sidelobes: no leakage "skirts" or hash between harmonics
+          fftHi(14), windowHi((size_t) kFftWin, juce::dsp::WindowingFunction<float>::blackmanHarris)   // -92 dB sidelobes: no leakage "skirts" or hash between harmonics
     {
         speedP = proc.apvts.getRawParameterValue("analyzerSpeed");
         maskP = proc.apvts.getRawParameterValue("maskingOn");
@@ -53,7 +54,7 @@ private:
     juce::dsp::FFT fftHi; juce::dsp::WindowingFunction<float> windowHi;
     std::vector<float> dataLo, dataHi;
     // stitched history for the hi-res path
-    std::array<float, kFftHi> histA{}, histB{}; int histContig = 0, histLastWp = -1; double histLastMs = 0.0;
+    std::array<float, kFftWin> histA{}, histB{}; int histContig = 0, histLastWp = -1; double histLastMs = 0.0;
     std::atomic<float>* speedP = nullptr; std::atomic<float>* maskP = nullptr;
     std::atomic<bool> active{ true }, throttled{ false }, frozen{ false };
     mutable juce::SpinLock lock; Snapshot snap[2]; int frontIdx = 0; uint64_t seqCounter = 0;
@@ -124,16 +125,16 @@ private:
     }
 
     // Display-only fine spectrum: log-resolved peaks (Catmull-Rom between FFT bins at low frequencies, band RMS+peak blend above)
-    void fineSpectrum(const std::array<float, kFft>& in, FineArr& out, double sr) { fineSpectrumN(in.data(), kFft, fft, window, dataLo, out, sr); }
+    void fineSpectrum(const std::array<float, kFft>& in, FineArr& out, double sr) { fineSpectrumN(in.data(), kFft, kFft, fft, window, dataLo, out, sr); }
     // Hi-res path: 16384-point FFT over a history stitched from the shared 4096 ring (4x finer bins: thin harmonic peaks, deep clean valleys)
-    void fineSpectrumHi(const std::array<float, kFftHi>& in, FineArr& out, double sr) { fineSpectrumN(in.data(), kFftHi, fftHi, windowHi, dataHi, out, sr); }
+    void fineSpectrumHi(const std::array<float, kFftWin>& in, FineArr& out, double sr) { fineSpectrumN(in.data(), kFftWin, kFftHi, fftHi, windowHi, dataHi, out, sr); }
 
-    void fineSpectrumN(const float* in, int N, juce::dsp::FFT& fftN, juce::dsp::WindowingFunction<float>& winN, std::vector<float>& data, FineArr& out, double sr) {
+    void fineSpectrumN(const float* in, int nWin, int N, juce::dsp::FFT& fftN, juce::dsp::WindowingFunction<float>& winN, std::vector<float>& data, FineArr& out, double sr) {
         data.assign((size_t) N * 2, 0.0f);
-        std::copy(in, in + N, data.begin());
-        winN.multiplyWithWindowingTable(data.data(), (size_t) N);
+        std::copy(in, in + nWin, data.begin());                       // samples nWin..N-1 stay 0 (zero-padding)
+        winN.multiplyWithWindowingTable(data.data(), (size_t) nWin);
         fftN.performFrequencyOnlyForwardTransform(data.data());
-        const float fs = (float) (sr > 8000.0 ? sr : 48000.0), fo = (float) N / fs; const int half = N / 2; const float invHalf = 1.0f / (float) half;
+        const float fs = (float) (sr > 8000.0 ? sr : 48000.0), fo = (float) N / fs; const int half = N / 2; const float invHalf = 2.0f / (float) nWin;   // amplitude scale follows the WINDOW length, bins follow the padded FFT length
         auto db = [&](int b) { const int c = juce::jlimit(1, half - 1, b); return juce::jlimit(-124.0f, 12.0f, std::log(data[(size_t) c] * invHalf + 1e-7f) * 8.685889638f + 18.0f); };
         for (size_t i = 0; i < kFine; ++i) {
             const float exact = fineF[i] * fo, span = (fineNF[i] - fineF[i]) * fo; float v;
@@ -216,15 +217,15 @@ private:
                         bool gap = histLastWp < 0 || elapsedSamples > (double) kFft * 0.9;
                         if (gap) { histContig = 0; delta = kFft; }
                         if (delta > 0) {
-                            std::memmove(histA.data(), histA.data() + delta, sizeof(float) * (size_t) (kFftHi - delta));
-                            std::memmove(histB.data(), histB.data() + delta, sizeof(float) * (size_t) (kFftHi - delta));
+                            std::memmove(histA.data(), histA.data() + delta, sizeof(float) * (size_t) (kFftWin - delta));
+                            std::memmove(histB.data(), histB.data() + delta, sizeof(float) * (size_t) (kFftWin - delta));
                             std::copy(fineA.end() - delta, fineA.end(), histA.end() - delta);
                             std::copy(fineB.end() - delta, fineB.end(), histB.end() - delta);
-                            histContig = std::min(kFftHi, histContig + delta);
+                            histContig = std::min(kFftWin, histContig + delta);
                         }
                         histLastWp = wp; histLastMs = now;
                     }
-                    if (histContig >= kFftHi) { fineSpectrumHi(histA, ft, self.sampleRate); fineSpectrumHi(histB, fn, self.sampleRate); }
+                    if (histContig >= kFftWin) { fineSpectrumHi(histA, ft, self.sampleRate); fineSpectrumHi(histB, fn, self.sampleRate); }
                     else { fineSpectrum(fineA, ft, self.sampleRate); fineSpectrum(fineB, fn, self.sampleRate); }
                     // Average in the POWER domain over ~130 ms (Pro-Q style): stable harmonics are untouched, while the random bin-to-bin
                     // fluctuations of noise-like regions (Rayleigh dips / spikes of a single FFT frame) collapse onto their mean level.
