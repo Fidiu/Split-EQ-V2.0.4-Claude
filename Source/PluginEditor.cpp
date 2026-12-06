@@ -217,11 +217,11 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     bCopy.setButtonText(tr("Copy", "Copiaz\304\203")); bCopy.onClick = [this] { proc.copyActiveSlotToOther(); toast(tr("Copied to the other slot", "Copiat \303\256n cel\304\203lalt slot")); };
     pPrev.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { g.setColour(c); g.setFont(uiBold(16)); g.drawText(juce::String::fromUTF8("\342\200\271"), r, juce::Justification::centred); }); pPrev.onClick = [this] { presetStep(-1); };
     pNext.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { g.setColour(c); g.setFont(uiBold(16)); g.drawText(juce::String::fromUTF8("\342\200\272"), r, juce::Justification::centred); }); pNext.onClick = [this] { presetStep(1); };
-    pName.textFn([this] { return proc.getFormattedPresetDisplayName(); }); pName.chevron(); pName.trailing([this] { return juce::String(proc.getNumFactoryPresets() - 1 + proc.getUserPresetCount()); });
+    pName.textFn([this] { return proc.getFormattedPresetDisplayName(); }); pName.chevron();
     pName.onClick = [this] { showPop(7, pName); };
     bReset.setButtonText(tr("Reset", "Reset")); bReset.accent(pal().amber); bReset.onClick = [this] { proc.resetToDefault(); if (panelPtr) panelPtr->rebind(); commit(); };
     bDelta.setButtonText("Delta"); bDelta.accent(pal().amber); bDelta.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::delta(g, r, c); }); bDelta.onClick = [this] { ps.g.delta.toggle(); };
-    bTheme.chevron(); bTheme.textFn([this] { return juce::String(themeName(proc.uiTheme.load())); }); bTheme.onClick = [this] { showThemeMenu(); };
+    bTheme.chevron(); bTheme.textFn([this] { return juce::String(themeName(proc.uiTheme.load())); }); bTheme.onClick = [this] { showPop(9, bTheme); };
     bRO.onClick = [this] { if (!prefs().ro) { prefs().ro = true; prefs().save(); rebuildLater(); } }; bEN.onClick = [this] { if (prefs().ro) { prefs().ro = false; prefs().save(); rebuildLater(); } };
     bRO.accent(pal().amber); bEN.accent(pal().amber);
     bHelp.setButtonText(tr("Help", "Ajutor")); bHelp.onClick = [this] { showPop(5, bHelp); };
@@ -477,6 +477,9 @@ void FidiuSplitEQAudioProcessorEditor::showPop(int kind, juce::Component& anchor
         case 4: { auto o = std::make_unique<OverviewPop>(c, *plot); w = OverviewPop::kW; h = OverviewPop::kH; p = std::move(o); break; }
         case 5: { auto hp = std::make_unique<HelpPop>(); w = HelpPop::kW; h = HelpPop::kH; p = std::move(hp); break; }
         case 6: { auto s = std::make_unique<StereoPop>(c, panelPtr->stereoCh); auto* sp = s.get(); w = StereoPop::kW; s->refresh(); h = s->wantedHeight(); sp->onSizeChange = [this, sp] { if (popKind == 6) { auto b = sp->getBounds(); sp->setBounds(b.withHeight(sp->wantedHeight()).withY(b.getBottom() - sp->wantedHeight())); } }; p = std::move(s); break; }
+        case 9: { juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor> sp(this);
+                  auto t = std::make_unique<ThemePop>(proc.uiTheme.load(), [sp](int i) { if (sp == nullptr) return; sp->proc.uiTheme.store(i); sp->proc.saveUserPreferences(); sp->rebuildLater(); });
+                  w = ThemePop::kW; h = ThemePop::heightFor(); p = std::move(t); break; }
         case 8: { auto mp = std::make_unique<MaskPop>(c, [this] { commit(); }); w = MaskPop::kW; h = mp->wantedHeight(); p = std::move(mp); break; }
         case 7: { auto pb = std::make_unique<PresetBrowser>(proc); pb->onPicked = [sp = juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor>(this)] { if (! sp) return; auto* e = sp.getComponent(); if (e->panelPtr) e->panelPtr->rebind(); e->closePop(); e->commit(); }; w = PresetBrowser::kW; h = PresetBrowser::kH; p = std::move(pb); break; }
         default: return;
@@ -509,10 +512,7 @@ void FidiuSplitEQAudioProcessorEditor::presetStep(int d) {
 }
 
 void FidiuSplitEQAudioProcessorEditor::showThemeMenu() {
-    juce::PopupMenu m; const int cur = proc.uiTheme.load();
-    juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor> sp(this);
-    for (int i = 0; i < kNumThemes; ++i) m.addItem(themeName(i), true, i == cur, [sp, i] { if (sp == nullptr) return; sp->proc.uiTheme.store(i); sp->proc.saveUserPreferences(); sp->rebuildLater(); });
-    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&bTheme));
+    showPop(9, bTheme);   // custom glass popover (same style as the preset browser)
 }
 
 void FidiuSplitEQAudioProcessorEditor::showSizeMenu() {

@@ -68,6 +68,7 @@ private:
 class HelpPop : public PopCard {
 public:
     HelpPop() {
+        bgAlpha = 0xF5;   // 96 % so the spectrum behind does not disturb reading
         tabs.setItems({ tr("Guide", "Ghid"), tr("Mix & Mastering", "Mix & Mastering"), tr("Shortcuts", "Scurt\304\203turi") }); tabs.setSmall(true); addAndMakeVisible(tabs);
         tabs.onChange = [this](int) { rebuild(); };
         view.setViewedComponent(&body, false); view.setScrollBarsShown(true, false); addAndMakeVisible(view); rebuild();
@@ -78,10 +79,12 @@ public:
         if (t == 0) {
             body.add("", tr("What is Split EQ?", "Ce este Split EQ?"), tr("Fidiu Split EQ separates every signal into a Transient stream (attacks, clicks, consonants) and a Tonal stream (sustain, body, harmonics). Every band can boost, cut or compress each stream independently. Processing is 64-bit with zero latency.",
                 "Fidiu Split EQ separ\304\203 semnalul \303\256n flux Transient (atacuri, clicuri, consoane) \310\231i flux Tonal (sustain, corp, armonici). Fiecare band\304\203 poate amplifica, atenua sau comprima separat fiecare flux. Procesare pe 64 de bi\310\233i, latenț\304\203 zero."));
-            body.add("", tr("Bands", "Benzi"), tr("Double-click the display to add a band, drag to set frequency and gain, scroll to change Q. Right-click for the band menu. Shift/Cmd-click selects several bands to move them together.",
-                "Dublu-click pe afi\310\231aj pentru a ad\304\203uga o band\304\203, trage pentru frecven\310\233\304\203 \310\231i c\303\242\310\231tig, rotița schimb\304\203 Q. Click-dreapta deschide meniul. Shift/Cmd-click selecteaz\304\203 mai multe benzi."));
-            body.add("", "Spectrum Grab", tr("Hold the mouse still over the analyzer, or press and hold, and the labelled peaks become draggable: drag one to create a Bell on it.",
-                "Ține mouse-ul nemi\310\231cat peste analizor sau ap\304\203sa\310\233i lung \310\231i v\303\242rfurile etichetate pot fi trase: trage unul ca s\304\203 creezi un Bell pe el."));
+            body.add("", tr("Bands", "Benzi"), tr("Double-click the display to add a band, drag to set frequency and gain, scroll to change Q. Right-click for the band menu. Shift/Cmd-click selects several bands to move them together. The floating band panel is lit in the colour of the selected band and glides to the next node when you select another band.",
+                "Dublu-click pe afi\310\231aj pentru a ad\304\203uga o band\304\203, trage pentru frecven\310\233\304\203 \310\231i c\303\242\310\231tig, roti\310\233a schimb\304\203 Q. Click-dreapta deschide meniul. Shift/Cmd-click selecteaz\304\203 mai multe benzi. Panoul benzii e luminat \303\256n culoarea benzii selectate \310\231i alunec\304\203 lin spre urm\304\203torul nod c\303\242nd selectezi alt\304\203 band\304\203."));
+            body.add("", tr("Band Preview", "Previzualizare band\304\203"), tr("Move the cursor over the display and pause for a moment: a translucent preview of the band you would add fades in and then follows the cursor smoothly (Low / High Cut at the side edges, a shelf at the extreme top or bottom of those edges, a Bell elsewhere). It fades out over a node, on the curve or when the cursor leaves. Double-click adds exactly that band. The grid lines near the cursor glow faintly.",
+                "Mut\304\203 cursorul pe afi\310\231aj \310\231i opre\310\231te-te o clip\304\203: apare lin o previzualizare translucid\304\203 a benzii pe care ai ad\304\203uga-o \310\231i apoi urm\304\203re\310\231te fluid cursorul (Low / High Cut pe marginile laterale, shelf la extremele de sus sau de jos ale marginilor, Bell \303\256n rest). Dispare c\303\242nd e\310\231ti peste un nod, pe curb\304\203 sau c\303\242nd cursorul pleac\304\203. Dublu-click adaug\304\203 exact acea band\304\203. Liniile de grid din jurul cursorului str\304\203lucesc discret."));
+            body.add("", "Spectrum Grab", tr("Keep the cursor still for about 0.4 s in the lower half of the display (or press and hold): the current peak curve is frozen into a separate layer (electric cyan on dark themes, cobalt blue on light ones) that rises over the live spectrum. The live spectrum keeps running, a little dimmer. Luminous dots mark the prominent peaks; they grow as you approach and snap magnetically. Drag a dot to create a Bell on that peak - the frozen layer deforms elastically with the band while you drag. Esc or a click on empty space leaves Grab.",
+                "\310\232ine cursorul nemi\310\231cat ~0,4 s \303\256n jum\304\203tatea de jos a afi\310\231ajului (sau apas\304\203 lung): curba de v\303\242rfuri curent\304\203 se \303\256nghea\310\233\304\203 \303\256ntr-un strat separat (cyan electric pe temele \303\256nchise, albastru cobalt pe cele deschise) care cre\310\231te peste spectrul live. Spectrul live continu\304\203 s\304\203 ruleze, ceva mai estompat. Puncte luminoase marcheaz\304\203 v\303\242rfurile proeminente; cresc c\303\242nd te apropii \310\231i se prind magnetic. Trage un punct ca s\304\203 creezi un Bell pe acel v\303\242rf - stratul \303\256nghe\310\233at se deformeaz\304\203 elastic odat\304\203 cu banda c\303\242t tragi. Esc sau click pe spa\310\233iu gol \303\256nchide Grab."));
             body.add("", tr("Dynamics", "Dinamic\304\203"), tr("Open Dynamics on the band panel to compress or expand the Transient or the Tonal stream of that band only when it crosses the threshold. Auto sets Attack, Release, Threshold and Ratio for you.",
                 "Deschide Dynamics \303\256n panoul benzii pentru a comprima sau expanda fluxul Transient sau Tonal doar c\303\242nd dep\304\203\310\231e\310\231te pragul. Auto seteaz\304\203 Attack, Release, Threshold \310\231i Ratio."));
             body.add("", "Smart Analyze", tr("Source > Smart Analyze listens to the signal and proposes a band plan for the chosen profile. 'All tracks' also unmasks the other Split EQ instances. Strength scales the result, Undo restores the previous state.",
@@ -94,9 +97,30 @@ public:
                 "Selectorul de l\303\242ng\304\203 scala dB (Auto, 3, 6, 12, 30 dB) seteaz\304\203 axa de c\303\242\310\231tig. Scala gri din dreapta e nivelul analizorului, cea portocalie c\303\242\310\231tigul benzilor."));
             body.add("", tr("Rendering: CPU | GPU", "Randare: CPU | GPU"), tr("The CPU | GPU switch above the display shows and sets how the analyzer is drawn; the lit side is the one in use. GPU (OpenGL) uses the least CPU. CPU is the safest option next to other plug-ins with their own graphics. If the driver fails, the plug-in falls back to CPU automatically.",
                 "Comutatorul CPU | GPU de deasupra afi\310\231ajului arat\304\203 \310\231i seteaz\304\203 cum e desenat analizorul; partea aprins\304\203 e cea \303\256n uz. GPU (OpenGL) consum\304\203 cel mai pu\310\233in CPU. CPU e varianta cea mai sigur\304\203 al\303\242turi de alte plug-in-uri cu grafic\304\203 proprie. Dac\304\203 driverul e\310\231ueaz\304\203, plug-in-ul trece automat pe CPU."));
-            body.add("", tr("Themes", "Teme"), tr("The theme menu in the header offers Pro Studio, Marble & Obsidian, Graphite, Studio Noir, a softened Daylight and three Neon themes (Cyan, Magenta, Lime). All keep high text contrast so the curves and values stay easy to read.",
-                "Meniul de teme din antet ofer\304\203 Pro Studio, Marble & Obsidian, Graphite, Studio Noir, un Daylight mai blând \310\231i trei teme Neon (Cyan, Magenta, Lime). Toate p\304\203streaz\304\203 un contrast ridicat al textului, ca s\304\203 r\304\203m\303\242n\304\203 u\310\231or de citit curbele \310\231i valorile."));
+            body.add("", tr("Themes", "Teme"), tr("The theme button in the header opens a glass popover with Pro Studio, Marble & Obsidian, Graphite, Studio Noir, a softened Daylight and three Neon themes (Cyan, Magenta, Lime). All keep high text contrast so the curves and values stay easy to read.",
+                "Butonul de teme din antet deschide un popover de tip sticl\304\203 cu Pro Studio, Marble & Obsidian, Graphite, Studio Noir, un Daylight mai bl\303\242nd \310\231i trei teme Neon (Cyan, Magenta, Lime). Toate p\304\203streaz\304\203 un contrast ridicat al textului, ca s\304\203 r\304\203m\303\242n\304\203 u\310\231or de citit curbele \310\231i valorile."));
+            body.add("", tr("Presets", "Preseturi"), tr("The preset browser has two columns like Pro-Q 4: categories on the left (Default, User Presets, then the factory categories) and the presets of the selected category on the right, without the category name repeated. Typing in Search looks through all categories at once. 'Save user preset' stores your own settings; the arrows next to the name step through the factory list.",
+                "Browserul de preseturi are dou\304\203 coloane ca \303\256n Pro-Q 4: categoriile \303\256n st\303\242nga (Default, User Presets, apoi categoriile din fabric\304\203) \310\231i presetele categoriei selectate \303\256n dreapta, f\304\203r\304\203 numele categoriei repetat. C\304\203utarea ia \303\256n calcul toate categoriile deodat\304\203. 'Salveaz\304\203 preset' p\304\203streaz\304\203 set\304\203rile tale; s\304\203ge\310\233ile de l\303\242ng\304\203 nume parcurg lista din fabric\304\203."));
         } else if (t == 1) {
+            body.add(tr("MIX - HOW TO WORK", "MIX - CUM LUCREZI"), {}, {}, true);
+            body.add("", tr("1. Listen, then cut", "1. Ascult\304\203, apoi taie"), tr("Start with the analyzer on Post (thin white line = Pre) and find what sticks out. Cut before you boost: a narrow Tonal Bell (Q 3-8) with -2 to -4 dB on a resonance, a broad one (Q 0.7-1.5) for mud around 200-400 Hz. Use the Transient stream for problems tied to attacks (clicks, pick noise, harsh consonants) and the Tonal stream for body, boom and ringing.",
+                "\303\216ncepe cu analizorul pe Post (linia alb\304\203 sub\310\233ire = Pre) \310\231i vezi ce iese \303\256n fa\310\233\304\203. Taie \303\256nainte s\304\203 amplifici: un Bell \303\256ngust pe Tonal (Q 3-8) cu -2 p\303\242n\304\203 la -4 dB pe o rezonan\310\233\304\203, unul larg (Q 0,7-1,5) pentru noroiul din jur de 200-400 Hz. Folose\310\231te fluxul Transient pentru probleme legate de atac (clicuri, zgomot de pan\304\203, consoane aspre) \310\231i fluxul Tonal pentru corp, bubuit \310\231i ringing."));
+            body.add("", tr("2. Typical starting points", "2. Puncte de plecare tipice"), tr("Vocal: Low Cut 80-100 Hz, Tonal cut at 250-400 Hz, Transient shelf +1 to +2 dB above 6 kHz for presence, a dynamic Tonal cut at 3-5 kHz for harshness. Drums: Transient +2 to +4 dB at 3-5 kHz for snap, Tonal cut at 300-500 Hz against box. Kick: Transient lift at 2-4 kHz for the click, Tonal Low Shelf for weight. Bass: keep it Tonal-focused, carve the kick's fundamental, High Cut above 5-8 kHz.",
+                "Voce: Low Cut 80-100 Hz, t\304\203iere Tonal la 250-400 Hz, shelf Transient +1 p\303\242n\304\203 la +2 dB peste 6 kHz pentru prezen\310\233\304\203, t\304\203iere dinamic\304\203 Tonal la 3-5 kHz pentru asprime. Tobe: Transient +2 p\303\242n\304\203 la +4 dB la 3-5 kHz pentru snap, t\304\203iere Tonal la 300-500 Hz contra efectului de cutie. Kick: ridicare Transient la 2-4 kHz pentru click, Low Shelf Tonal pentru greutate. Bas: lucreaz\304\203 mai ales pe Tonal, f\304\203 loc fundamentalei kick-ului, High Cut peste 5-8 kHz."));
+            body.add("", tr("3. Fix masking between tracks", "3. Rezolv\304\203 masking-ul \303\256ntre piste"), tr("Open Masking, pick the other instance and watch where the red zones appear on the display: cut the less important track there. Smart Analyze with 'All tracks' proposes a plan that also unmasks the other Split EQ instances; lower Strength if it sounds too forceful, and use Undo to compare.",
+                "Deschide Masking, alege instan\310\233a cealalt\304\203 \310\231i urm\304\203re\310\231te unde apar zonele ro\310\231ii pe afi\310\231aj: taie \303\256n acele zone pista mai pu\310\233in important\304\203. Smart Analyze cu 'Toate pistele' propune un plan care demaschez\304\203 \310\231i celelalte instan\310\233e Split EQ; scade Intensitatea dac\304\203 sun\304\203 prea for\310\233at \310\231i folose\310\231te Anuleaz\304\203 pentru compara\310\233ii."));
+            body.add("", tr("4. Judge honestly", "4. Judec\304\203 corect"), tr("Compare with Tracking Bypass (level-matched, so louder never fools you) and use Delta to hear only what the EQ changes. Keep the output gain so that bypass and processed sound equally loud before deciding.",
+                "Compar\304\203 cu Tracking Bypass (cu egalizare de volum, ca mai tare s\304\203 nu te p\304\203c\304\203leasc\304\203) \310\231i folose\310\231te Delta ca s\304\203 auzi doar ce schimb\304\203 EQ-ul. \310\232ine c\303\242\310\231tigul de ie\310\231ire astfel \303\256nc\303\242t bypass-ul \310\231i semnalul procesat s\304\203 sune la fel de tare \303\256nainte s\304\203 decizi."));
+            body.add(tr("MASTERING - HOW TO WORK", "MASTERING - CUM LUCREZI"), {}, {}, true);
+            body.add("", tr("1. Small, broad moves", "1. Mi\310\231c\304\203ri mici \310\231i largi"), tr("Work with +/-0.5 to 1.5 dB and low Q (0.4-1.0). Use the 3 dB or 6 dB display range so small gains are easy to see. Use Linear latency mode when the phase of the whole mix matters and the latency does not (offline bounce, mastering chain); use Zero latency while tracking or monitoring live.",
+                "Lucreaz\304\203 cu +/-0,5 p\303\242n\304\203 la 1,5 dB \310\231i Q mic (0,4-1,0). Folose\310\231te plaja de afi\310\231aj de 3 dB sau 6 dB ca s\304\203 vezi u\310\231or c\303\242\310\231tigurile mici. Folose\310\231te modul de laten\310\233\304\203 Linear c\303\242nd conteaz\304\203 faza \303\256ntregului mix, iar laten\310\233a nu deranjeaz\304\203 (bounce offline, lan\310\233 de mastering); folose\310\231te Zero latency c\303\242nd \303\256nregistrezi sau monitorizezi live."));
+            body.add("", tr("2. Dynamic tone control", "2. Control dinamic al tonului"), tr("Instead of a static cut for harshness at 2-5 kHz, put a Tonal band in Compress mode with a 1-3 dB range: it only acts when that region jumps out. The Dynamic Ribbon on the display shows exactly how much the band is moving at that moment.",
+                "\303\216n loc de o t\304\203iere static\304\203 pentru asprimea de la 2-5 kHz, pune o band\304\203 Tonal \303\256n modul Compress cu un range de 1-3 dB: ac\310\233ioneaz\304\203 doar c\303\242nd zona respectiv\304\203 iese \303\256n fa\310\233\304\203. Dynamic Ribbon de pe afi\310\231aj arat\304\203 exact c\303\242t se mi\310\231c\304\203 banda \303\256n acel moment."));
+            body.add("", tr("3. Punch versus sustain", "3. Punch contra sustain"), tr("Global Dynamics shapes the whole mix: a little Transient expansion adds punch and definition without raising the level, a little Tonal compression glues the body. Make small changes, then A/B with Tracking Bypass.",
+                "Global Dynamics modeleaz\304\203 \303\256ntregul mix: pu\310\233in\304\203 expandare pe Transient adaug\304\203 punch \310\231i defini\310\233ie f\304\203r\304\203 s\304\203 ridice nivelul, pu\310\233in\304\203 compresie pe Tonal lipe\310\231te corpul. F\304\203 schimb\304\203ri mici, apoi compar\304\203 A/B cu Tracking Bypass."));
+            body.add("", tr("4. Lows and width", "4. Joase \310\231i l\304\203\310\233ime"), tr("Use the stereo placement of a band to keep the low end centered (narrow the bands under ~120 Hz) and open the highs gently. High Cut is analog-matched, so a cut at 10-16 kHz keeps its slope all the way to 20 kHz instead of bending at the top.",
+                "Folose\310\231te plasarea stereo a unei benzi ca s\304\203 p\304\203strezi joasele \303\256n centru (\303\256ngusteaz\304\203 benzile sub ~120 Hz) \310\231i deschide u\310\231or \303\256naltele. High Cut e potrivit analog, deci o t\304\203iere la 10-16 kHz \303\256\310\231i p\304\203streaz\304\203 panta p\303\242n\304\203 la 20 kHz, f\304\203r\304\203 s\304\203 se \303\256ndoaie \303\256n cap\304\203t."));
+            body.add(tr("USE CASES", "CAZURI DE UTILIZARE"), {}, {}, true);
             juce::String last;
             for (auto& u : useCases()) {
                 const juce::String grp(u.group);
@@ -106,7 +130,8 @@ public:
         } else {
             struct K { const char* k; const char* en; const char* ro; };
             static const K ks[] = { { "Ctrl/Cmd+Z", "Undo", "Anuleaz\304\203" }, { "Ctrl/Cmd+Y", "Redo", "Reface" }, { "Del", "Remove selected band", "\310\230terge banda selectat\304\203" }, { "Ctrl/Cmd+C / V", "Copy / paste band(s)", "Copiaz\304\203 / lipe\310\231te band\304\203" },
-                { "Shift/Cmd-click", "Multi-select bands", "Selectare multipl\304\203" }, { "Double-click", "Add band / reset knob", "Adaug\304\203 band\304\203 / reset knob" }, { "Scroll", "Q of the band / zoom on the axis", "Q / zoom pe ax\304\203" }, { "Space", "Demo signal (preview only)", "Semnal demo (doar preview)" } };
+                { "Shift/Cmd-click", "Multi-select bands", "Selectare multipl\304\203" }, { "Double-click", "Add band / reset knob", "Adaug\304\203 band\304\203 / reset knob" }, { "Scroll", "Q of the band / zoom on the axis", "Q / zoom pe ax\304\203" }, { "Space", "Demo signal (preview only)", "Semnal demo (doar preview)" },
+                { "Esc", "Leave Spectrum Grab / EQ Sketch", "Ie\310\231i din Spectrum Grab / EQ Sketch" }, { "Alt-click on a node", "Bypass that band", "Ocole\310\231te banda" }, { "Hold still (lower half)", "Spectrum Grab", "Spectrum Grab" } };
             for (auto& k : ks) body.add("", k.k, juce::String::fromUTF8(prefs().ro ? k.ro : k.en));
         }
         body.layoutFor(view.getMaximumVisibleWidth() > 0 ? view.getMaximumVisibleWidth() : kW - 28);
@@ -145,6 +170,7 @@ private:
 class PresetBrowser : public PopCard, private juce::ListBoxModel, private juce::TextEditor::Listener {
 public:
     explicit PresetBrowser(FidiuSplitEQAudioProcessor& p) : proc(p) {
+        bgAlpha = 0xF5;   // 96 % (#121317)
         search.setTextToShowWhenEmpty(tr("Search presets...", "Caut\304\203 preseturi..."), pal().text3); search.addListener(this);
         search.setColour(juce::TextEditor::backgroundColourId, juce::Colours::black.withAlpha(0.3f)); search.setColour(juce::TextEditor::textColourId, pal().text); search.setColour(juce::TextEditor::outlineColourId, pal().line2);
         search.setFont(ui(12.5f)); addAndMakeVisible(search);
@@ -161,8 +187,10 @@ public:
     static constexpr int kW = 520, kH = 460;
     std::function<void()> onPicked;
     void rebuild() {
-        cn.clear(); cn.add(tr("All", "Toate")); cn.add(tr("User", "Utilizator"));
+        cn.clear(); cn.add("Default"); cn.add(tr("User Presets", "Preseturi utilizator"));
         for (auto& e : fidiu::getFactoryPresets()) { const juce::String c(e.category); if (!cn.contains(c)) cn.add(c); }
+        if (!catInit) { catInit = true; const int cur = proc.getCurrentFactoryPreset(), n = proc.getNumFactoryPresets(); if (cur >= 0 && cur < n) { const int k = cn.indexOf(juce::String(fidiu::getFactoryPresets()[(size_t) cur].category)); if (k >= 0) catIdx = k; } }
+        catIdx = juce::jlimit(0, cn.size() - 1, catIdx);
         filter(); cats.updateContent(); cats.selectRow(catIdx); list.updateContent(); repaint();
     }
     void resized() override {
@@ -171,26 +199,33 @@ public:
     }
 private:
     FidiuSplitEQAudioProcessor& proc; juce::TextEditor search; juce::ListBox cats, list; FButton save{ "", FButton::Flat };
-    juce::StringArray cn; int catIdx = 0; struct Row { juce::String name; int factory = -1; juce::File file; }; std::vector<Row> rows;
+    juce::StringArray cn; int catIdx = 0; bool catInit = false; struct Row { juce::String name; int factory = -1; juce::File file; juce::String display; }; std::vector<Row> rows;
     struct CatModel : juce::ListBoxModel {
         PresetBrowser* owner = nullptr; int getNumRows() override { return owner != nullptr ? owner->cn.size() : 0; }
-        void paintListBoxItem(int r, juce::Graphics& g, int w, int h, bool sel) override { if (sel) { g.setColour(pal().amber.withAlpha(0.14f)); g.fillRoundedRectangle(2, 1, (float) w - 4, (float) h - 2, 6.0f); } g.setColour(sel ? pal().amber : pal().text2); g.setFont(uiSemi(12.0f)); g.drawText(owner->cn[r], 10, 0, w - 14, h, juce::Justification::centredLeft); }
-        void selectedRowsChanged(int r) override { if (owner != nullptr && r >= 0 && r != owner->catIdx) { owner->catIdx = r; owner->filter(); owner->list.updateContent(); owner->list.repaint(); } }
+        void paintListBoxItem(int r, juce::Graphics& g, int w, int h, bool sel) override { if (sel) { g.setColour(pal().amber.withAlpha(0.14f)); g.fillRoundedRectangle(2, 1, (float) w - 4, (float) h - 2, 6.0f); } const bool srch = owner->search.getText().trim().isNotEmpty(); g.setColour(srch ? pal().text3 : (sel ? pal().amber : pal().text2)); g.setFont(uiSemi(12.0f)); g.drawText(owner->cn[r], 10, 0, w - 34, h, juce::Justification::centredLeft, true); g.drawText(">", w - 24, 0, 16, h, juce::Justification::centredRight); }
+        void selectedRowsChanged(int r) override { if (owner != nullptr && r >= 0 && r != owner->catIdx) { owner->search.clear(); owner->catIdx = r; owner->filter(); owner->list.updateContent(); owner->list.repaint(); } }
     } catModel;
-    void filter() {
-        rows.clear(); const auto q = search.getText().trim().toLowerCase();
-        if (catIdx <= 1) { // User presets first when browsing "User", after factory in "All"
-            auto addUser = [&] { for (auto& f : proc.getUserPresetFiles()) { const auto n = f.getFileNameWithoutExtension(); if (q.isEmpty() || n.toLowerCase().contains(q)) rows.push_back({ n, -1, f }); } };
-            if (catIdx == 1) addUser();
-            if (catIdx == 0) { const auto& fp = fidiu::getFactoryPresets(); for (size_t i = 0; i < fp.size(); ++i) { const juce::String n(fp[i].name); if (q.isEmpty() || n.toLowerCase().contains(q)) rows.push_back({ n, (int) i, {} }); } addUser(); }
-        } else { const auto& fp = fidiu::getFactoryPresets(); for (size_t i = 0; i < fp.size(); ++i) if (juce::String(fp[i].category) == cn[catIdx]) { const juce::String n(fp[i].name); if (q.isEmpty() || n.toLowerCase().contains(q)) rows.push_back({ n, (int) i, {} }); } }
+    // Names look like "Category - Item": the item part is shown without the repeated category prefix. With text in Search, all categories are searched.
+    static juce::String itemOf(const juce::String& full, const juce::String& category) {
+        const auto pre = category + " - "; if (category.isNotEmpty() && full.startsWith(pre)) return full.substring(pre.length());
+        const int k = full.indexOf(" - "); return k > 0 ? full.substring(k + 3) : full;
     }
-    void textEditorTextChanged(juce::TextEditor&) override { filter(); list.updateContent(); list.repaint(); }
+    void filter() {
+        rows.clear(); const auto q = search.getText().trim().toLowerCase(); const auto& fp = fidiu::getFactoryPresets();
+        auto addUser = [&](bool searching) { for (auto& f : proc.getUserPresetFiles()) { const auto n = f.getFileNameWithoutExtension(); if (!searching || n.toLowerCase().contains(q)) rows.push_back({ n, -1, f, searching ? tr("User Presets", "Preseturi utilizator") + " - " + n : n }); } };
+        if (q.isNotEmpty()) {
+            for (size_t i = 0; i < fp.size(); ++i) { const juce::String n(fp[i].name), c(fp[i].category); if (n.toLowerCase().contains(q) || c.toLowerCase().contains(q)) rows.push_back({ n, (int) i, {}, n }); }
+            addUser(true); return;
+        }
+        if (catIdx == 1) { addUser(false); return; }
+        for (size_t i = 0; i < fp.size(); ++i) { const juce::String c(fp[i].category); if (c == cn[catIdx]) { const juce::String n(fp[i].name); rows.push_back({ n, (int) i, {}, itemOf(n, c) }); } }
+    }
+    void textEditorTextChanged(juce::TextEditor&) override { filter(); list.updateContent(); list.repaint(); cats.repaint(); }
     int getNumRows() override { return (int) rows.size(); }
     void paintListBoxItem(int r, juce::Graphics& g, int w, int h, bool sel) override {
         if (r < 0 || r >= (int) rows.size()) return; const bool cur = rows[(size_t) r].factory >= 0 && rows[(size_t) r].factory == proc.getCurrentFactoryPreset();
         if (sel || cur) { g.setColour(pal().sky.withAlpha(sel ? 0.18f : 0.10f)); g.fillRoundedRectangle(2, 1, (float) w - 4, (float) h - 2, 6.0f); }
-        g.setColour(cur ? pal().sky : pal().text); g.setFont(ui(12.5f)); g.drawText(rows[(size_t) r].name, 10, 0, w - 14, h, juce::Justification::centredLeft, true);
+        g.setColour(cur ? pal().sky : pal().text); g.setFont(ui(12.5f)); g.drawText(rows[(size_t) r].display, 10, 0, w - 14, h, juce::Justification::centredLeft, true);
     }
     void listBoxItemClicked(int r, const juce::MouseEvent&) override { pick(r); }
     void returnKeyPressed(int r) override { pick(r); }
@@ -204,6 +239,33 @@ private:
         if (factory >= 0) proc.loadFactoryPreset(factory); else proc.loadUserPreset(file);
         if (onPicked) { auto cb = onPicked; cb(); }   // may destroy this object: nothing may touch members afterwards
     }
+};
+
+// ------------------------------------------------------------------------------------------------
+// Theme selector popover - same glass style as the preset browser (#121317 at 96 %, 1 px border, shadow, fade + slide)
+class ThemePop : public PopCard {
+public:
+    ThemePop(int current, std::function<void(int)> pick) : cur(current), onPick(std::move(pick)) { bgAlpha = 0xF5; }
+    static constexpr int kW = 230, kRow = 30;
+    static int heightFor() { return 16 + kNumThemes * kRow; }
+    void paint(juce::Graphics& g) override {
+        PopCard::paint(g);
+        for (int i = 0; i < kNumThemes; ++i) {
+            const auto r = rowRect(i).toFloat(); const bool hv = i == hover;
+            if (hv || i == cur) { g.setColour(pal().amber.withAlpha(hv ? 0.16f : 0.09f)); g.fillRoundedRectangle(r, 6.0f); }
+            g.setColour(i == cur ? pal().amber : pal().text); g.setFont(uiSemi(12.5f));
+            g.drawText(themeName(i), r.withTrimmedLeft(12.0f).withTrimmedRight(30.0f), juce::Justification::centredLeft, true);
+            if (i == cur) g.drawText(juce::String::fromUTF8("\342\234\223"), r.withTrimmedRight(10.0f), juce::Justification::centredRight);
+        }
+    }
+    void mouseMove(const juce::MouseEvent& e) override { setHover(rowAt(e.position.toInt())); }
+    void mouseExit(const juce::MouseEvent&) override { setHover(-1); }
+    void mouseUp(const juce::MouseEvent& e) override { const int i = rowAt(e.position.toInt()); if (i >= 0 && onPick) { auto cb = onPick; cb(i); } }
+private:
+    int cur = 0, hover = -1; std::function<void(int)> onPick;
+    juce::Rectangle<int> rowRect(int i) const { return { 8, 8 + i * kRow, getWidth() - 16, kRow - 2 }; }
+    int rowAt(juce::Point<int> p) const { for (int i = 0; i < kNumThemes; ++i) if (rowRect(i).contains(p)) return i; return -1; }
+    void setHover(int h) { if (h != hover) { hover = h; repaint(); } }
 };
 
 // ------------------------------------------------------------------------------------------------

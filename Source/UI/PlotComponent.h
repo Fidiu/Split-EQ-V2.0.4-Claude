@@ -81,7 +81,7 @@ public:
     }
     bool enterGrab(bool perm) {
         const auto pk = findPeaks(); if (pk.empty()) return false;
-        grab.on = true; grab.leaveAt = 0; grab.perm = perm; grab.peaks = pk; grab.x0 = hover.x; grab.y0 = hover.y; grab.hov = -1;
+        captureGrabLayer(); grab.on = true; grab.leaveAt = 0; grab.perm = perm; grab.peaks = pk; grab.x0 = hover.x; grab.y0 = hover.y; grab.hov = -1;
         if (host.hint) host.hint(hintText(2)); repaint(); return true;
     }
     void exitGrab() { if (!grab.on) return; grab.on = false; grab.perm = false; grab.peaks.clear(); if (host.hint) host.hint(hintText(0)); repaint(); }
@@ -110,7 +110,7 @@ public:
         if (std::abs(tgtR - curRange) < 0.01f) curRange = tgtR;
         const double now = juce::Time::getMillisecondCounterHiRes();
         if (hover.inside && !drag.active() && !bgPress.active && !grab.on && !sketch.on && prefs().grabOn && prefs().anPost
-            && now - hover.lastMove > 400.0 && now - lastGrabExit > 700.0 && !hover.overHandle && hover.y > P().getY() + P().getHeight() * 0.50f) {   // ~400 ms still, lower half of the plot only
+            && now - hover.lastMove > 380.0 && now - lastGrabExit > 700.0 && !hover.overHandle && hover.y > P().getY() + P().getHeight() * 0.50f) {   // ~400 ms still, lower half of the plot only
             enterGrab(false);
         }
         if (bgPress.active && !bgPress.moved && now - bgPress.t0 > 650.0 && prefs().grabOn) {
@@ -150,8 +150,8 @@ public:
         if (grabA > 0.003f) { juce::Graphics::ScopedSaveState ss(g); g.setColour(juce::Colours::black.withAlpha(0.16f * grabA)); g.fillRect(p); }   // Grab: discreetly darken the area behind the spectrum
         if (ps.g.maskingOn.getBool() && pr.anSC) drawMasking(g);
         if (!gl && pr.anPost && pr.anPeak && specAlive && cleanMain()) fillSpectrum(g, dPeak, juce::Colours::white, 0.0f, 0.42f, 1.0f, 0.0f);
-        if (!gl && pr.anPost && specAlive) fillSpectrum(g, dO, pl.coral.interpolatedWith(juce::Colours::white, 0.12f), grab.on ? 0.30f : 0.16f, grab.on ? 1.0f : 0.90f, grab.on ? 1.8f : 1.1f, 0.5f);
-        if (!gl && grabA > 0.003f && specAlive && pr.anPost) drawGrabGlow(g);
+        if (!gl && pr.anPost && specAlive) fillSpectrum(g, dO, pl.coral.interpolatedWith(juce::Colours::white, 0.12f), 0.16f * (1.0f - 0.45f * grabA), 0.90f * (1.0f - 0.45f * grabA), 1.1f, 0.5f);
+        if (grabA > 0.003f && grabLayerOk && pr.anPost) drawGrabLayer(g);   // frozen layer grows over the (still running) live spectrum, CPU and GPU path alike
         const float dimAll = 1.0f - 0.72f * grabA;
         g.setOpacity(dimAll);
         for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && bv[(size_t) i].on) fillBand(g, i);
@@ -245,7 +245,7 @@ public:
         if (drag.kind == Drag::Band) {
             const auto d = drag; drag = {}; closeGestures(); tip = {};
             if (d.moved || d.created) if (host.commit) host.commit();
-            if (d.fromGrab) { if (!grab.perm) { exitGrab(); } else { grab.peaks = findPeaks(); grab.on = true; } }
+            if (d.fromGrab) { if (!grab.perm) { exitGrab(); } else { grab.peaks = findPeaks(); captureGrabLayer(); grab.on = true; } }
             return;
         }
         if (sketch.drawing) { sketch.drawing = false; const int n = fitSketch(sketch.pts); sketch.pts.clear(); if (n) setSketch(false); return; }
@@ -324,7 +324,8 @@ private:
     struct Grab { double leaveAt = 0; bool on = false, perm = false; std::vector<Peak> peaks; int hov = -1; float x0 = 0, y0 = 0; } grab;
     // Band Preview + Spectrum Grab animation state (advanced from tick(), time based)
     struct PrevAnim { bool prevWant = false, ready = false; double enterAt = 0, last = 0; float alpha = 0.0f, sx = 0.0f, sy = 0.0f; } prev;
-    float grabA = 0.0f;       // 0..1: Spectrum Grab activation (dimming, glow, indicators)
+    float grabA = 0.0f;
+    std::array<float, 1024> grabLayer{}; bool grabLayerOk = false; std::vector<float> grabBump;   // frozen peak curve + elastic deformation (dB) while a Grab band is dragged       // 0..1: Spectrum Grab activation (dimming, glow, indicators)
     struct Sketch { bool on = false, drawing = false; std::vector<juce::Point<float>> pts; } sketch;
     struct Piano { int hover = -1; } piano;
     juce::String tip; juce::Point<float> tipPos; double lastGrabExit = 0;
@@ -469,7 +470,7 @@ private:
             if (pr.showT) add(dT, pl.amber, dimT ? 0.02f : 0.045f, dimT ? 0.08f : 0.22f, 1.1f, 0.0f);
         }
         if (pr.anPost && pr.anPeak && specAlive && cleanMain()) add(dPeak, juce::Colours::white, 0.0f, 0.42f, 1.0f, 0.0f);
-        if (pr.anPost && specAlive) add(dO, pl.coral.interpolatedWith(juce::Colours::white, 0.12f), grab.on ? 0.30f : 0.16f, grab.on ? 1.0f : 0.90f, grab.on ? 1.8f : 1.1f, 0.5f);
+        if (pr.anPost && specAlive) add(dO, pl.coral.interpolatedWith(juce::Colours::white, 0.12f), 0.16f * (1.0f - 0.45f * grabA), 0.90f * (1.0f - 0.45f * grabA), 1.1f, 0.5f);
     }
 public:
     int lastTheme = 0;              // set by the editor when the theme changes
@@ -688,6 +689,18 @@ private:
         if (!std::isfinite(prev.sx) || !std::isfinite(prev.sy)) { prev.sx = hover.x; prev.sy = hover.y; }
         prev.alpha = std::clamp(prev.alpha + (prev.ready ? dt / 100.0f : -dt / 120.0f), 0.0f, 1.0f);
         grabA = std::clamp(grabA + (grab.on ? dt / 180.0f : -dt / 120.0f), 0.0f, 1.0f);
+        // elastic deformation of the frozen layer while a band created from Spectrum Grab is dragged (follows the band's bell with a soft lag)
+        const bool dragging = drag.active() && drag.fromGrab && drag.kind == Drag::Band && drag.i >= 0 && drag.i < kNumBands && bv[(size_t) drag.i].on;
+        if (dragging || !grabBump.empty()) {
+            if ((int) grabBump.size() != cols) grabBump.assign((size_t) std::max(cols, 0), 0.0f);
+            const float k = 1.0f - std::exp(-dt / 70.0f); float mx = 0.0f; const int sIdx = prefs().showT ? 0 : 1;
+            for (int i = 0; i < cols; ++i) {
+                float tgt = 0.0f;
+                if (dragging) { const double m = bandDbAt(bv[(size_t) drag.i], colF[(size_t) i], sIdx); tgt = std::isfinite(m) ? (float) std::clamp(m, -24.0, 24.0) * 0.65f : 0.0f; }
+                auto& b = grabBump[(size_t) i]; b += (tgt - b) * k; if (!std::isfinite(b)) b = 0.0f; mx = std::max(mx, std::abs(b));
+            }
+            if (!dragging && mx < 0.02f) grabBump.clear();
+        }
     }
     void drawPreview(juce::Graphics& g) {
         if (drag.active() || bgPress.active || grab.on || sketch.on) return;
@@ -729,18 +742,43 @@ private:
             g.drawLine(x - 3.0f, ny, x + 3.0f, ny, 1.25f); g.drawLine(x, ny - 3.0f, x, ny + 3.0f, 1.25f);
         }
     }
-    void drawGrabGlow(juce::Graphics& g) {   // subtle glow on the frozen spectrum outline while Spectrum Grab is active
-        const auto p = P(); SPath line;
-        for (int i = 0; i < cols; ++i) pLine(line, p.getX() + (float) i * kStep, yS(dO[(size_t) i]));
+    // ---- Spectrum Grab layer: frozen copy of the peak curve (1024 points), drawn over the live spectrum ----
+    static juce::Colour grabColour() noexcept { return pal().light ? juce::Colour(0xff0284c7) : juce::Colour(0xff38bdf8); }   // contrasts with the theme
+    void captureGrabLayer() {
+        if (cols < 2 || (int) dO.size() < cols) return;
+        for (int k = 0; k < (int) grabLayer.size(); ++k) {
+            const float pos = (float) k / (float) (grabLayer.size() - 1) * (float) (cols - 1); const int i0 = std::clamp((int) pos, 0, cols - 2); const float fr = pos - (float) i0;
+            const float v = dO[(size_t) i0] + (dO[(size_t) i0 + 1] - dO[(size_t) i0]) * fr; grabLayer[(size_t) k] = std::isfinite(v) ? v : -120.0f;
+        }
+        grabLayerOk = true;
+    }
+    float grabLayerAt(int i) const {
+        const float pos = (float) i / (float) std::max(1, cols - 1) * (float) (grabLayer.size() - 1); const int k0 = std::clamp((int) pos, 0, (int) grabLayer.size() - 2); const float fr = pos - (float) k0;
+        return grabLayer[(size_t) k0] + (grabLayer[(size_t) k0 + 1] - grabLayer[(size_t) k0]) * fr;
+    }
+    void drawGrabLayer(juce::Graphics& g) {
+        if (cols < 2 || (int) dO.size() < cols) return;
+        const auto p = P(); const float e = 1.0f - std::pow(1.0f - std::clamp(grabA, 0.0f, 1.0f), 3.0f);   // ease-out: the layer rises from the live curve to the frozen one
+        const bool bump = (int) grabBump.size() >= cols; SPath line, area; float yMin = p.getBottom(); const float yBot = p.getBottom();
+        pLine(area, p.getX(), yBot);
+        for (int i = 0; i < cols; ++i) {
+            const float live = std::isfinite(dO[(size_t) i]) ? dO[(size_t) i] : -120.0f;
+            const float frozen = grabLayerAt(i) + (bump ? grabBump[(size_t) i] : 0.0f);
+            const float x = p.getX() + (float) i * kStep, y = yS(live + (frozen - live) * e);
+            if (!finXY(x, y)) continue; yMin = std::min(yMin, y); pLine(line, x, y); pLine(area, x, y);
+        }
         if (!line.started) return;
-        juce::Graphics::ScopedSaveState ss(g);
-        const auto c = pal().coral.interpolatedWith(juce::Colours::white, 0.12f);
-        g.setColour(c.withAlpha(0.14f * grabA)); g.strokePath(line, juce::PathStrokeType(5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.setColour(c.withAlpha(0.30f * grabA)); g.strokePath(line, juce::PathStrokeType(2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        pLine(area, p.getX() + (float) (cols - 1) * kStep, yBot); area.closeSubPath();
+        juce::Graphics::ScopedSaveState ss(g); const auto c = grabColour();
+        if (gradOk(0.0f, yMin, 0.0f, yBot)) g.setGradientFill(juce::ColourGradient(c.withAlpha(0.24f * grabA), 0.0f, yMin, c.withAlpha(0.02f * grabA), 0.0f, yBot, false));
+        else g.setColour(c.withAlpha(0.10f * grabA));
+        g.fillPath(area);
+        g.setColour(c.withAlpha(0.16f * grabA)); g.strokePath(line, juce::PathStrokeType(4.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour(c.withAlpha(grabA)); g.strokePath(line, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
     void setC(juce::Graphics& g, juce::Colour c) const { g.setColour(c.withMultipliedAlpha(grabA)); }   // setColour would drop a setOpacity, so the Grab fade multiplies the alpha instead
     void drawGrab(juce::Graphics& g) {
-        if (!grab.on || grabA <= 0.003f) return; const auto& pl = pal(); const auto col = grab.perm ? pl.sky : pl.amber; const auto ink = juce::Colour(0xff14121a);
+        if (!grab.on || grabA <= 0.003f) return; const auto& pl = pal(); const auto col = grab.perm ? pl.sky : grabColour(); const auto ink = juce::Colour(0xff14121a);
         const auto pr = P(); juce::Graphics::ScopedSaveState gs(g); 
         for (size_t k = 0; k < grab.peaks.size(); ++k) {
             const auto& pk = grab.peaks[k]; const auto q = peakXY(pk); const bool hv = (int) k == grab.hov;
