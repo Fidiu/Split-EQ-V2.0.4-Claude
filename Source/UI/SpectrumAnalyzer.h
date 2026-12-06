@@ -59,6 +59,7 @@ private:
     mutable juce::SpinLock lock; Snapshot snap[2]; int frontIdx = 0; uint64_t seqCounter = 0;
     Arr workT{}, workN{}, workC{}, workH{};
     FineArr workFT{}, workFN{}, fineF{}, fineNF{}, fineTilt{};
+    std::array<float, kFine> avgPT{}, avgPN{}; bool avgInit = false;   // linear-power running average of the fine frames (calms noise-like regions)
     std::array<float, kFft> fineA{}, fineB{};
 
     struct Lut {
@@ -225,6 +226,16 @@ private:
                     }
                     if (histContig >= kFftHi) { fineSpectrumHi(histA, ft, self.sampleRate); fineSpectrumHi(histB, fn, self.sampleRate); }
                     else { fineSpectrum(fineA, ft, self.sampleRate); fineSpectrum(fineB, fn, self.sampleRate); }
+                    // Average in the POWER domain over ~130 ms (Pro-Q style): stable harmonics are untouched, while the random bin-to-bin
+                    // fluctuations of noise-like regions (Rayleigh dips / spikes of a single FFT frame) collapse onto their mean level.
+                    {
+                        const float a = avgInit ? coef(130.0) : 1.0f; avgInit = true;
+                        for (size_t i = 0; i < kFine; ++i) {
+                            const float pt = std::exp(ft[i] * 0.230258509f), pn = std::exp(fn[i] * 0.230258509f);
+                            avgPT[i] += (pt - avgPT[i]) * a; avgPN[i] += (pn - avgPN[i]) * a;
+                            ft[i] = std::log(std::max(avgPT[i], 1e-13f)) * 4.34294482f; fn[i] = std::log(std::max(avgPN[i], 1e-13f)) * 4.34294482f;
+                        }
+                    }
                     // valleys (far below the local envelope) rise 3x slower than peaks: spikes of noise between harmonics barely register
                     const float riseV = coef(kRiseTau[speed] * 3.0);
                     auto upd = [&](FineArr& w, const FineArr& tg) {

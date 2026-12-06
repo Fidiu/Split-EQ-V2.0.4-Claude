@@ -40,6 +40,7 @@ struct RespCache {
 
 inline double magDb(int type, double f0, double q, double g, int slope, double f, bool hfAnalog = true, double sr = 48000.0) {
     thread_local RespCache c;
+    if (type == 3 || type == 4) q = std::clamp(q * 0.70710678, 0.2, 18.0);   // same Pro-Q style cut-Q mapping as the processor: knob 1.00 = flat Butterworth
     for (auto& x : c.e)
         if (x.valid && x.type == type && x.slope == slope && x.f0 == f0 && x.q == q && x.g == g && x.sr == sr && x.hf == hfAnalog)
             return x.flt.getMagnitudeDb(f, sr);

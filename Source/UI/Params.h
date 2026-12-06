@@ -45,13 +45,9 @@ struct GlobalHandles {
 
 inline bool hasGain(int type) noexcept { return type <= 2; }
 
-// Changes a band's filter type. A Low/High Cut with the generic default Q = 1 would resonate (+1.5 dB bump before the corner), so when a
-// band moves into a cut at the untouched default Q it gets the flat Butterworth Q (0.71), exactly like Pro-Q's cuts; leaving a cut restores 1.
+// Changes a band's filter type.
 inline void setBandType(BandHandles& b, int t) {
-    const bool wasCut = b.type.getInt() == 3 || b.type.getInt() == 4, isCut = t == 3 || t == 4; const float q = b.q.get();
-    b.type.commit((float) t);
-    if (isCut && !wasCut && std::abs(q - 1.0f) < 0.011f) b.q.commit(0.71f);
-    else if (!isCut && wasCut && std::abs(q - 0.71f) < 0.011f) b.q.commit(1.0f);
+    b.type.commit((float) t);   // cut Q is mapped inside the filter design (knob 1.00 = flat), so nothing else to adjust
 }
 
 struct ParamSet {

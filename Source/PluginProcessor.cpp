@@ -970,6 +970,9 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         s.type = static_cast<fidiu::FilterType>(juce::jlimit(0, 5, static_cast<int>(loadParam(cb.type, 0.0f))));
         s.freqHz = loadParam(cb.freq, static_cast<float>(s.freqHz));
         s.q = loadParam(cb.q, static_cast<float>(s.q));
+        // Pro-Q style cut Q: the knob value 1.00 is the flat Butterworth response (Q_filter = 0.7071), so Q > 1 adds a resonance bump and
+        // Q < 1 rounds the corner. The plot applies the very same mapping (eq::magDb).
+        if (s.type == fidiu::FilterType::LowCut || s.type == fidiu::FilterType::HighCut) s.q = std::clamp(s.q * 0.70710678, 0.2, 18.0);
         s.slopeIndex = juce::jlimit(0, 5, static_cast<int>(loadParam(cb.slope, 1.0f)));
         s.transientGainDb = loadParam(cb.tGain, 0.0f);
         s.tonalGainDb = loadParam(cb.nGain, 0.0f);
@@ -1411,7 +1414,7 @@ void FidiuSplitEQAudioProcessor::applyAnalyzedBandPlan(const fidiu::AnalyzedBand
     setParamValue(p + "soloTonal", 0.0f);
     setParamValue(p + "type", static_cast<float>(static_cast<int>(plan.type)));
     setParamValue(p + "freq", static_cast<float>(juce::jlimit(10.0, 20000.0, plan.freqHz)));
-    setParamValue(p + "q", static_cast<float>(juce::jlimit(0.2, 18.0, plan.q)));
+    setParamValue(p + "q", (plan.type == fidiu::FilterType::LowCut || plan.type == fidiu::FilterType::HighCut) ? 1.0f : static_cast<float>(juce::jlimit(0.2, 18.0, plan.q)));   // cuts: Q 1.00 = flat
     setParamValue(p + "slope", static_cast<float>(juce::jlimit(0, 5, plan.slopeIndex)));
 
     const float scaledTGain = juce::jlimit(-24.0f, 24.0f, static_cast<float>(plan.baseTransGainDb) * scale);

@@ -583,7 +583,7 @@ private:
         juce::Path path;
         for (int k = 0; k < cols; ++k) {
             const double f = colF[(size_t) k];
-            const double m = ez ? eq::magDb(ez < 0 ? 3 : 4, fOf(ez < 0 ? x + 10 : x - 10), 0.71, 0, 1, f, hfAnalog(), sr()) : eq::magDb(0, f0, 1.2, gdb, 1, f, hfAnalog(), sr());
+            const double m = ez ? eq::magDb(ez < 0 ? 3 : 4, fOf(ez < 0 ? x + 10 : x - 10), 1.0, 0, 1, f, hfAnalog(), sr()) : eq::magDb(0, f0, 1.2, gdb, 1, f, hfAnalog(), sr());
             const float xx = p.getX() + (float) k * kStep, yy = yOf(std::clamp(m, -curRange * 1.5, curRange * 1.5)); k ? path.lineTo(xx, yy) : path.startNewSubPath(xx, yy);
         }
         juce::Path d; const float dl[2] = { 5.0f, 4.0f }; juce::PathStrokeType(1.4f).createDashedStroke(d, path, dl, 2);
@@ -686,7 +686,7 @@ private:
         const int i = freeSlot(); if (i < 0) { if (host.toast) host.toast("24 / 24"); return -1; }
         const int ez = edgeZone(pt.x); auto& h = ps.b[(size_t) i]; resetBandParams(i);
         int type = 0; float q = 1.0f; double freq = std::round(fOf(pt.x) * 10.0) / 10.0; int slope = 1;
-        if (cut && ez) { type = ez < 0 ? 3 : 4; slope = 1; freq = std::round(fOf(ez < 0 ? pt.x + 10 : pt.x - 10) * 10.0) / 10.0; q = 0.71f; }   // flat Butterworth (Q = 1 would bump), 12 dB/oct
+        if (cut && ez) { type = ez < 0 ? 3 : 4; slope = 1; freq = std::round(fOf(ez < 0 ? pt.x + 10 : pt.x - 10) * 10.0) / 10.0; q = 1.0f; }   // Q 1.00 = flat Butterworth cut, 12 dB/oct
         else if (!cut && ez) { type = ez < 0 ? 1 : 2; q = 1.0f; }
         h.type.commit((float) type); h.freq.commit((float) freq); h.q.commit(q); h.slope.commit((float) slope);
         if (dynamic) { auto& D = host.dynCh && host.dynCh() == 1 ? h.dynN : h.dynT; D.on.commitBool(true); D.range.commit(6.0f); }
@@ -781,9 +781,9 @@ private:
         auto cross = [&](int from, int dir, double level) { int k = from; while (k > 0 && k < N - 1 && std::abs(res[(size_t) k]) > std::abs(level)) k += dir; return fs[(size_t) std::clamp(k, 0, N - 1)]; };
         std::vector<int> freeS; for (int i = 0; i < kNumBands; ++i) if (!bv[(size_t) i].on) freeS.push_back(i);
         size_t slot = 0; auto add = [&](M m) { if (slot < freeS.size()) { m.slot = freeS[slot++]; made.push_back(m); return true; } return false; };
-        if (res[0] < -9) { const double f = cross(0, 1, res[0] / 2); if (add({ 0, 3, f, 0.71, 0, 1 })) sub(3, f, 0.71, 0, 1); }
+        if (res[0] < -9) { const double f = cross(0, 1, res[0] / 2); if (add({ 0, 3, f, 1.0, 0, 1 })) sub(3, f, 1.0, 0, 1); }
         else if (std::abs(res[0]) >= 2.5) { const double gg = res[0], f = cross(0, 1, gg / 2); if (add({ 0, 1, f, 1.0, gg, 1 })) sub(1, f, 1.0, gg, 1); }
-        if (res[(size_t) N - 1] < -9) { const double f = cross(N - 1, -1, res[(size_t) N - 1] / 2); if (add({ 0, 4, f, 0.71, 0, 1 })) sub(4, f, 0.71, 0, 1); }
+        if (res[(size_t) N - 1] < -9) { const double f = cross(N - 1, -1, res[(size_t) N - 1] / 2); if (add({ 0, 4, f, 1.0, 0, 1 })) sub(4, f, 1.0, 0, 1); }
         else if (std::abs(res[(size_t) N - 1]) >= 2.5) { const double gg = res[(size_t) N - 1], f = cross(N - 1, -1, gg / 2); if (add({ 0, 2, f, 1.0, gg, 1 })) sub(2, f, 1.0, gg, 1); }
         for (int n = 0; n < 6; ++n) {
             int pk = 0; for (int k = 3; k < N - 3; ++k) if (std::abs(res[(size_t) k]) > std::abs(res[(size_t) pk])) pk = k;
