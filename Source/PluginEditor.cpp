@@ -191,10 +191,12 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     chT.setButtonText(tr("Transient", "Transient")); chT.accent(pal().amber); chT.dot([] { return pal().amber; });
     chN.setButtonText(tr("Tonal", "Tonal")); chN.accent(pal().sky); chN.dot([] { return pal().sky; });
     chMask.setButtonText(tr("Masking", "Mascare")); chMask.accent(pal().violet);
-    chGpu.accent(pal().green); chGpu.setTooltip(tr("GPU rendering (OpenGL)", "Randare GPU (OpenGL)"));
+    chGpu.accent(pal().green); chGpu.setTooltip(tr("Render the analyzer on the GPU (OpenGL). Lowest CPU load; switches off automatically if the driver or another plug-in has problems.", "Randare analizor pe GPU (OpenGL). Consum CPU minim; se opre\310\231te automat dac\304\203 driverul sau alt plug-in are probleme."));
+    chCpu.accent(pal().amber); chCpu.setTooltip(tr("Render everything on the CPU. Safest next to other plug-ins (e.g. Pro-Q 4).", "Randare doar pe CPU. Cea mai sigur\304\203 al\303\242turi de alte plug-in-uri (ex. Pro-Q 4)."));
+    chCpu.onClick = [this] { prefs().gpu = false; prefs().save(); updateGl(); toast(tr("Rendering: CPU", "Randare: CPU")); };
     chT.onClick = [this] { prefs().showT = !prefs().showT; prefs().save(); }; chN.onClick = [this] { prefs().showN = !prefs().showN; prefs().save(); };
     chMask.textFn([this] { auto id = proc.getSelectedMaskingPeerId(); auto n = id ? fidiu::InstanceRegistry::getInstance().getDisplayNameForId(id) : juce::String(); return (ps.g.maskingOn.getBool() && n.isNotEmpty()) ? tr("Masking", "Mascare") + "  vs " + n : tr("Masking", "Mascare"); }); chMask.onClick = [this] { showPop(8, chMask); };
-    chGpu.onClick = [this] { prefs().gpu = !prefs().gpu; prefs().save(); updateGl(); };
+    chGpu.onClick = [this] { prefs().gpu = true; prefs().save(); updateGl(); toast(tr("Rendering: GPU (OpenGL)", "Randare: GPU (OpenGL)")); };
     static const int rangeModes[5] = { 0, 1, 2, 3, 4 }; juce::ignoreUnused(rangeModes);
     bRange.chevron(); bRange.textFn([] { static const char* n[5] = { "Auto", "3 dB", "6 dB", "12 dB", "30 dB" }; return juce::String(n[prefs().rangeMode]); });
     bRange.onClick = [this] { juce::PopupMenu m; static const char* n[5] = { "Auto", "3 dB", "6 dB", "12 dB", "30 dB" };
@@ -202,7 +204,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&bRange)); };
     bSketch.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::pencil(g, r, c); }); bSketch.onClick = [this] { if (plot) plot->setSketch(!plot->sketchOn()); };
     bPiano.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::piano(g, r, c); }); bPiano.onClick = [this] { if (plot) { plot->togglePiano(); layoutRoot(); } };
-    for (auto* b : { &chT, &chN, &chGpu, &chMask, &bRange, &bSketch, &bPiano }) root->addAndMakeVisible(*b);
+    for (auto* b : { &chT, &chN, &chCpu, &chGpu, &chMask, &bRange, &bSketch, &bPiano }) root->addAndMakeVisible(*b);
 
     // top bar
     bUndo.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::undo(g, r, c, false); }); bRedo.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::undo(g, r, c, true); });
@@ -261,10 +263,12 @@ void FidiuSplitEQAudioProcessorEditor::layoutRoot() {
     layoutTopBottom(); layoutPanel();
     const auto pb = plot->getBounds();
     int x = pb.getX() + 14; const int y = pb.getY() + 6;
-    for (auto* b : { &chT, &chN, &chGpu, &chMask }) { const int w = juce::jmax(60, b->idealWidth() + 8); b->setBounds(x, y, w, 24); x += w + 6; }
-    const juce::String gt = glAttached && !gl->failed.load() ? "GPU" : "CPU"; chGpu.setButtonText(gt);
+    for (auto* b : { &chT, &chN, &chMask }) { const int w = juce::jmax(60, b->idealWidth() + 8); b->setBounds(x, y, w, 24); x += w + 6; }
+    // render mode: an explicit two-way switch (the lit side is the one in use), kept apart from the layer chips
+    x += 18; renderLabelX = x; x += 52;
+    chCpu.setBounds(x, y, 52, 24); x += 54; chGpu.setBounds(x, y, 52, 24);
     // the range selector sits LEFT of the dB scale column and is centred on the analyzer "0 dB" line, so the "0" label reads right next to "12 dB"
-    { const int zeroY = pb.getY() + (int) std::round(plot->specZeroY()); bRange.setBounds(pb.getRight() - 44 - 8 - 62, zeroY - 12, 62, 24); }
+    { const int zeroY = pb.getY() + (int) std::round(plot->specZeroY()); bRange.setBounds(pb.getRight() - 26 - 62, zeroY - 12, 62, 24); }
     const int iconBase = pb.getBottom() - 26 - (prefs().piano ? (int) PlotComponent::kPianoH : 0);
     bSketch.setBounds(pb.getX() + 6, iconBase - 58, 28, 26); bPiano.setBounds(pb.getX() + 6, iconBase - 28, 28, 26);
     if (instOverlay) instOverlay->setBounds(pb.getX() + 14, pb.getBottom() - InstanceOverlay::kH - 12, pb.getWidth() - 28, InstanceOverlay::kH);
@@ -346,7 +350,17 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
     // top bar
     // Pro-Q style floating header: no bar, controls sit directly on the page; the brand hangs from the top as a plate.
     juce::ColourGradient tg(p.page.withAlpha(0.0f), 0, (float) kTop - 10, p.page.withAlpha(0.0f), 0, (float) kTop, false); juce::ignoreUnused(tg);
-    g.setColour(p.line.withAlpha(0.55f)); g.fillRect(0, kH - kBottom, kW, 1);
+    {   // Pro-Q 4 style header and footer strips: slightly lifted, with a fine edge line towards the plot
+        const float lift = p.light ? 0.0f : 0.05f;
+        juce::ColourGradient hg(p.panel2.brighter(lift).withAlpha(0.55f), 0, 0, p.page.withAlpha(0.0f), 0, (float) kTop, false); g.setGradientFill(hg); g.fillRect(0, 0, kW, kTop);
+        g.setColour(p.line.withAlpha(0.55f)); g.fillRect(0, kTop - 1, kW, 1);
+        juce::ColourGradient fg(p.page.withAlpha(0.0f), 0, (float) (kH - kBottom), p.panel2.brighter(lift).withAlpha(0.55f), 0, (float) kH, false); g.setGradientFill(fg); g.fillRect(0, kH - kBottom, kW, kBottom);
+        g.setColour(p.line.withAlpha(0.55f)); g.fillRect(0, kH - kBottom, kW, 1);
+        // thin dividers between the footer groups
+        g.setColour(p.line2.withAlpha(0.6f));
+        for (auto* c : { (juce::Component*) &bbHF, (juce::Component*) &bbBands, (juce::Component*) &bbAn, (juce::Component*) &bbGd, (juce::Component*) &bbTrack, (juce::Component*) &bbOut })
+            if (c->isVisible()) g.fillRect(c->getX() - 3, kH - kBottom + 13, 1, 16);
+    }
     {   juce::Path plate; const float x0 = 10.0f, x1 = 250.0f, y1 = (float) kTop - 4.0f; plate.startNewSubPath(x0, -2.0f); plate.lineTo(x1, -2.0f); plate.lineTo(x1, y1 - 16.0f); plate.quadraticTo(x1, y1, x1 - 16.0f, y1); plate.lineTo(x0 + 16.0f, y1); plate.quadraticTo(x0, y1, x0, y1 - 16.0f); plate.closeSubPath();
         juce::DropShadow(juce::Colours::black.withAlpha(0.45f), 12, { 0, 3 }).drawForPath(g, plate);
         juce::ColourGradient pg(p.panel2.brighter(p.light ? 0.0f : 0.08f), 0, 0, p.panel, 0, y1, false); g.setGradientFill(pg); g.fillPath(plate);
@@ -356,10 +370,18 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
     g.setColour(p.text); g.setFont(uiBold(16.5f)); g.drawText("Split EQ", 68, 6, 100, 22, juce::Justification::centredLeft);
     g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("by Fidiu Audio", 68, 27, 110, 14, juce::Justification::centredLeft);
     { const auto vb = juce::Rectangle<float>(190.0f, 12.0f, 46.0f, 17.0f); g.setColour(p.amber.withAlpha(0.14f)); g.fillRoundedRectangle(vb, 8.5f); g.setColour(p.amber); g.setFont(mono(9.5f)); g.drawText("V2.0.4", vb, juce::Justification::centred); }
+    if (plot && renderLabelX > 0) {
+        const auto pb = plot->getBounds(); const bool gpuOn = plot->glActive.load();
+        g.setColour(p.text3); g.setFont(uiSemi(10.0f)); g.drawText(tr("Render", "Randare"), renderLabelX, pb.getY() + 6, 50, 24, juce::Justification::centredRight);
+        g.setColour((gpuOn ? p.green : p.amber).withAlpha(0.9f)); g.setFont(uiSemi(10.0f));
+        g.drawText(gpuOn ? tr("GPU active", "GPU activ") : (prefs().gpu ? tr("CPU (GPU waiting)", "CPU (GPU \303\256n a\310\231teptare)") : tr("CPU active", "CPU activ")), renderLabelX + 52 + 54 + 56, pb.getY() + 6, 150, 24, juce::Justification::centredLeft);
+    }
     // A/B highlight handled by the buttons; hint line over the plot
     if (plot) {
         const auto pb = plot->getBounds(); g.setColour(p.text3); g.setFont(ui(11.0f));
-        g.drawText(hintText, pb.getX() + 14, pb.getBottom() - 22, pb.getWidth() - 100, 16, juce::Justification::centredLeft, true);
+        // the hint lives in the free part of the top row of the plot (never over the frequency labels), right-aligned before the range selector
+        const int hx0 = renderLabelX + 52 + 54 + 56 + 150, hx1 = pb.getRight() - 26 - 62 - 14;
+        if (hx1 > hx0 + 60) { g.setFont(ui(11.0f)); g.drawText(hintText, hx0, pb.getY() + 6, hx1 - hx0, 24, juce::Justification::centredRight, true); }
     }
     if (juce::Time::getMillisecondCounterHiRes() < toastUntil) {
         const float w = uiSemi(12.0f).getStringWidthFloat(toastText) + 28; auto r = juce::Rectangle<float>(((float) kW - w) / 2, (float) kTop + 10, w, 28);
@@ -379,7 +401,7 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
     if (proc.smartAnalyze.consumeAutoReadyTrigger()) { proc.applySmartAnalyzeNow(true); commit(); panelPtr->rebind(); }
     plot->tick(); meters->tick(); updateBubble();
     if ((++uiTick & 3) == 0) {
-        panelPtr->refresh(); chT.setOn(prefs().showT); chN.setOn(prefs().showN); chMask.setOn(ps.g.maskingOn.getBool()); chGpu.setOn(plot->glActive.load()); chGpu.setButtonText(plot->glActive.load() ? "GPU" : "CPU");
+        panelPtr->refresh(); chT.setOn(prefs().showT); chN.setOn(prefs().showN); chMask.setOn(ps.g.maskingOn.getBool()); chGpu.setOn(plot->glActive.load()); chCpu.setOn(!plot->glActive.load()); chGpu.setButtonText("GPU"); chCpu.setButtonText("CPU");
         bSketch.setOn(plot->sketchOn()); bPiano.setOn(prefs().piano); bA.setOn(proc.getActiveABSlot() == 0); bB.setOn(proc.getActiveABSlot() == 1);
         bDelta.setOn(ps.g.delta.getBool()); bbHF.setOn(ps.g.hf.getBool()); bbTrack.setOn(fidiu::GlobalTrackingBypassBus::state().load()); bbTrack.setWarn(bbTrack.isOn());
         bRO.setOn(prefs().ro); bEN.setOn(!prefs().ro); bbSrc.repaint(); bbAn.repaint(); bbGd.repaint(); bbOut.repaint(); bbInst.repaint(); pName.repaint(); bRange.repaint();

@@ -8,14 +8,14 @@
 
 namespace fidiu::ui {
 
-constexpr int kNumThemes = 5;          // 0 Pro Studio, 1 Marble & Obsidian, 2 Graphite, 3 Studio Noir, 4 Daylight
+constexpr int kNumThemes = 8;          // 0 Pro Studio, 1 Marble & Obsidian, 2 Graphite, 3 Studio Noir, 4 Daylight, 5 Neon Cyan, 6 Neon Magenta, 7 Neon Lime
 constexpr int kDefaultThemeIndex = 0;  // Pro Studio
 
 // Legacy (V1.x) saved states stored a theme index 0..27. Anything outside the V2 range maps to Pro Studio.
 inline int sanitizeThemeIndex(int v) noexcept { return (v >= 0 && v < kNumThemes) ? v : kDefaultThemeIndex; }
 
 inline const char* themeName(int i) noexcept {
-    static constexpr const char* n[kNumThemes] = { "Pro Studio", "Marble & Obsidian", "Graphite", "Studio Noir", "Daylight" };
+    static constexpr const char* n[kNumThemes] = { "Pro Studio", "Marble & Obsidian", "Graphite", "Studio Noir", "Daylight", "Neon Cyan", "Neon Magenta", "Neon Lime" };
     return n[sanitizeThemeIndex(i)];
 }
 
@@ -55,11 +55,29 @@ inline Palette makePalette(int idx) {
                   h(0xffb020), h(0x5ad1ff), h(0x17ba84), h(0xf0556a), h(0x8b5cf6), h(0xd6dae1),
                   C::fromFloatRGBA(1, 1, 1, .045f), C::fromFloatRGBA(1, 1, 1, .09f), false };
             break;
-        case 4: // Daylight
-            p = { h(0xd9dde4), h(0xe8ebf0), h(0xf5f6f9), h(0xeceef3), h(0xdfe3ea), h(0xfbfbfd), h(0xfbfbfd), h(0xd3d8e1), h(0xbfc6d3),
-                  h(0x14161c), h(0x4a5160), h(0x7b8394),
-                  h(0xd98200), h(0x0a86c7), h(0x0e9a6c), h(0xd63a50), h(0x6d3fe0), h(0x3b4150),
-                  C::fromFloatRGBA(.08f, .09f, .11f, .07f), C::fromFloatRGBA(.08f, .09f, .11f, .14f), true };
+        case 4: // Daylight (toned down: softer greys, less glare, text still >= 7:1 on the panels)
+            p = { h(0xc3c8d1), h(0xd3d7de), h(0xe3e6ec), h(0xd9dde5), h(0xcdd2db), h(0xe9ebf0), h(0xe9ebf0), h(0xb7bec9), h(0xa2abba),
+                  h(0x14161c), h(0x3d4452), h(0x667084),
+                  h(0xc27300), h(0x0878b3), h(0x0c8a60), h(0xc9344a), h(0x6339d0), h(0x353b49),
+                  C::fromFloatRGBA(.08f, .09f, .11f, .09f), C::fromFloatRGBA(.08f, .09f, .11f, .17f), true };
+            break;
+        case 5: // Neon Cyan: deep navy base, electric cyan edges; bright text keeps > 10:1 contrast, muted text > 5:1
+            p = { h(0x04070d), h(0x08101a), h(0x0d1724), h(0x122137), h(0x1a2e4a), h(0x060c15), h(0x0a1626), h(0x16314d), h(0x25557d),
+                  h(0xeafcff), h(0xa3d9ea), h(0x6fa9bf),
+                  h(0xffd60a), h(0x00e5ff), h(0x39ff8a), h(0xff3d7f), h(0xb86bff), h(0xe3f6ff),
+                  C::fromFloatRGBA(0.0f, 0.9f, 1.0f, .06f), C::fromFloatRGBA(0.0f, 0.9f, 1.0f, .13f), false };
+            break;
+        case 6: // Neon Magenta
+            p = { h(0x0a050c), h(0x120a16), h(0x1a0f21), h(0x251430), h(0x341c43), h(0x0c0610), h(0x170c1f), h(0x3a1c4c), h(0x5d2c78),
+                  h(0xfff0fc), h(0xe2acd8), h(0xb47dac),
+                  h(0xffcc00), h(0x4dd8ff), h(0x3dffa0), h(0xff2d95), h(0xc46bff), h(0xf7e8f4),
+                  C::fromFloatRGBA(1.0f, 0.2f, 0.8f, .06f), C::fromFloatRGBA(1.0f, 0.2f, 0.8f, .13f), false };
+            break;
+        case 7: // Neon Lime
+            p = { h(0x050a06), h(0x0a120b), h(0x0f1a11), h(0x152418), h(0x1f3424), h(0x070d08), h(0x0d1a10), h(0x1f3e26), h(0x32653b),
+                  h(0xeeffec), h(0xabe2a3), h(0x77af72),
+                  h(0xffe600), h(0x00d9ff), h(0x6dff3d), h(0xff4d6a), h(0xc27bff), h(0xeaf7e7),
+                  C::fromFloatRGBA(0.5f, 1.0f, 0.2f, .06f), C::fromFloatRGBA(0.5f, 1.0f, 0.2f, .13f), false };
             break;
     }
     return p;

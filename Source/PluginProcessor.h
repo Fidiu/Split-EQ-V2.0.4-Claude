@@ -93,6 +93,11 @@ public:
     // same, but also returns the ring write position (0..kFftSize-1) the copy is aligned to, so the analyzer can stitch a longer history
     int copyFftSamplesWithPos(std::array<float, kFftSize>& outTransient, std::array<float, kFftSize>& outTonal) const noexcept;
 
+    // Dedicated clean mono analyzer rings (0.5*(L+R)): Pre = plugin input, Post = final plugin output. Written lock-free by the audio thread
+    // (single writer, release-published position); the GUI copies the newest n samples (n <= kAnaRing/2) and retries if the writer lapped it.
+    static constexpr int kAnaRing = 16384;
+    bool copyAnalyzerRings(float* pre, float* post, int n) const noexcept;
+
     juce::AudioProcessorValueTreeState apvts;
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
@@ -236,6 +241,7 @@ private:
     juce::String desiredMaskingPeerName;
     std::atomic<uint64_t> selectedMaskingPeerId{ 0 };
     std::shared_ptr<std::atomic<bool>> aliveToken{ std::make_shared<std::atomic<bool>>(true) };
+    std::array<float, kAnaRing> anaRingPre{}, anaRingPost{}; std::atomic<int> anaWp{ 0 };
     std::shared_ptr<fidiu::SharedPeerAudioBuffer> sharedAudioBuffer{ std::make_shared<fidiu::SharedPeerAudioBuffer>() };
     std::unique_ptr<juce::DocumentWindow> peerFloatingWindow;
 

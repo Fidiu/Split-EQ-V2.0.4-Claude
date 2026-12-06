@@ -140,7 +140,8 @@ public:
         const auto aud = ps.g.audition.getInt();
         const bool dimN = aud == 1, dimT = aud == 2;
         const auto& pr = prefs();
-        if (!gl && pr.anPre && specAlive) {
+        if (!gl && pr.anPre && specAlive && cleanMain()) fillSpectrum(g, dPre, juce::Colours::white, 0.0f, 0.30f, 1.1f, 0.0f);
+        else if (!gl && pr.anPre && specAlive) {
             if (pr.showN) fillSpectrum(g, dN, pl.sky, dimN ? 0.02f : 0.045f, dimN ? 0.08f : 0.22f, 1.1f, 0.0f);
             if (pr.showT) fillSpectrum(g, dT, pl.amber, dimT ? 0.02f : 0.045f, dimT ? 0.08f : 0.22f, 1.1f, 0.0f);
         }
@@ -298,7 +299,7 @@ private:
     FidiuSplitEQAudioProcessor& proc; ParamSet& ps; SpectrumAnalyzer& analyzer; GLScene& scene; PlotHost host;
     std::array<BV, kNumBands> bv;
     SpectrumAnalyzer::Snapshot snapData;
-    int cols = 2; std::vector<double> colF; std::vector<float> tiltA, specT, specN, specP, dT, dN, dO, dP, curT, curN, liveT, liveN;
+    int cols = 2; std::vector<double> colF; std::vector<float> tiltA, specT, specN, specP, specPre, specPost, dPre, dT, dN, dO, dP, curT, curN, liveT, liveN;
     double VF0 = 10.0, VF1 = 20000.0, LR = std::log(2000.0);
     float curRange = 6.0f;
     double sr() const { return proc.getSampleRateSafe(); }
@@ -334,7 +335,7 @@ private:
 
     void allocCols() {
         const auto p = P(); cols = std::max(2, (int) std::floor(p.getWidth() / kStep) + 1);
-        for (auto* v : { &specT, &specN, &specP, &dT, &dN, &dO, &dP }) v->assign((size_t) cols, -100.0f);
+        for (auto* v : { &specT, &specN, &specP, &specPre, &specPost, &dPre, &dT, &dN, &dO, &dP }) v->assign((size_t) cols, -100.0f);
         for (auto* v : { &curT, &curN, &liveT, &liveN }) v->assign((size_t) cols, 0.0f);
         calcColF();
     }
@@ -380,8 +381,8 @@ private:
         const float fall = 22.0f * dt; float mx = -200.0f;
         for (int i = 0; i < cols; ++i) {
             const size_t k = (size_t) i;
-            if (snapData.hasAudio) { const double f = colF[k]; specT[k] = sampleFine(snapData.fTrans, f); specN[k] = sampleFine(snapData.fTonal, f); specP[k] = sampleBins(snapData.comp, f); }
-            else { specT[k] -= fall; specN[k] -= fall; specP[k] -= fall; }
+            if (snapData.hasAudio) { const double f = colF[k]; specT[k] = sampleFine(snapData.fTrans, f); specN[k] = sampleFine(snapData.fTonal, f); specP[k] = sampleBins(snapData.comp, f); specPre[k] = sampleFine(snapData.fPre, f); specPost[k] = sampleFine(snapData.fPost, f); }
+            else { specT[k] -= fall; specN[k] -= fall; specP[k] -= fall; specPre[k] -= fall; specPost[k] -= fall; }
             mx = std::max({ mx, specT[k], specN[k], specP[k] });
         }
         specAlive = snapData.hasAudio || (mx > -92.0f);
@@ -393,6 +394,7 @@ private:
         if (!hasGain(b.type)) return eq::magDb(b.type, b.freq, b.q, 0.0, b.slope, f, hfAnalog(), sr());
         return eq::magDb(b.type, b.freq, b.q, g, b.slope, f, hfAnalog(), sr());
     }
+    bool cleanMain() const { return prefs().showT && prefs().showN && ps.g.audition.getInt() == 0; }
     void computeCurves() {
         std::fill(curT.begin(), curT.end(), 0.0f); std::fill(curN.begin(), curN.end(), 0.0f); std::fill(liveT.begin(), liveT.end(), 0.0f); std::fill(liveN.begin(), liveN.end(), 0.0f);
         const bool hf = hfAnalog(); const double s = sr();
@@ -421,6 +423,9 @@ private:
             const double pT = sT ? std::pow(10.0, (t + curT[k]) / 10.0) : 0.0, pN = sN ? std::pow(10.0, (n + curN[k]) / 10.0) : 0.0;
             dO[k] = softFloor((float) (10.0 * std::log10(pT + pN + 1e-12)));
             dP[k] = softFloor(specP[k] + tiltA[k]);
+            // Mixed (non-isolated) view: the main curve is the measured clean mono Post spectrum, the thin curve the clean Pre spectrum
+            dPre[k] = softFloor(specPre[k] + tiltA[k]);
+            if (cleanMain()) dO[k] = softFloor(specPost[k] + tiltA[k]);
         }
     }
 
@@ -441,7 +446,8 @@ private:
             for (int i = 0; i < cols; ++i) L.pts.push_back({ (float) getX() + p.getX() + (float) i * kStep, (float) getY() + yS(arr[(size_t) i]) });
             scene.layers.push_back(std::move(L));
         };
-        if (pr.anPre && specAlive) {
+        if (pr.anPre && specAlive && cleanMain()) add(dPre, juce::Colours::white, 0.0f, 0.30f, 1.1f, 0.0f);
+        else if (pr.anPre && specAlive) {
             if (pr.showN) add(dN, pl.sky, dimN ? 0.02f : 0.045f, dimN ? 0.08f : 0.22f, 1.1f, 0.0f);
             if (pr.showT) add(dT, pl.amber, dimT ? 0.02f : 0.045f, dimT ? 0.08f : 0.22f, 1.1f, 0.0f);
         }
@@ -508,6 +514,7 @@ private:
         g.setFont(mono(10.5f));
         for (int v = -((int) std::floor(R / step)) * step; v <= R + 1e-6; v += step) {
             const float y = std::round(yOf(v)) + 0.5f; g.setColour(pl.grid); g.drawLine(p.getX(), y, p.getRight(), y, 1.0f);
+            if (std::abs(y - specZeroY()) < 15.0f && v != 0) continue;   // Pro-Q 4: the range selector sits where the top gain label would be, so that label is not drawn
             g.setColour(v == 0 ? pl.amber : pl.amber.withAlpha(0.78f));
             g.drawText(v > 0 ? "+" + juce::String(v) : (v < 0 ? juce::String::fromUTF8("\342\210\222") + juce::String(-v) : "0"), juce::Rectangle<float>(p.getRight() + 8, y - 7, 34, 14), juce::Justification::centredLeft);
         }

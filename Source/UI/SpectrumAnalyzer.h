@@ -21,6 +21,7 @@ public:
     struct Snapshot {
         Arr trans{}, tonal{}, comp{}, heat{};
         FineArr fTrans{}, fTonal{};
+        FineArr fPre{}, fPost{};   // clean mono spectra of the plugin input / output (dedicated analyzer rings)
         bool hasAudio = false, hasPeer = false;
         uint64_t seq = 0;
     };
@@ -60,6 +61,7 @@ private:
     mutable juce::SpinLock lock; Snapshot snap[2]; int frontIdx = 0; uint64_t seqCounter = 0;
     Arr workT{}, workN{}, workC{}, workH{};
     FineArr workFT{}, workFN{}, fineF{}, fineNF{}, fineTilt{};
+    std::array<float, kFftWin> histPre{}, histPost{}; FineArr workFPre{}, workFPost{}; std::array<float, kFine> avgPP{}, avgPQ{}; bool avgInit2 = false;
     std::array<float, kFine> avgPT{}, avgPN{}; bool avgInit = false;   // linear-power running average of the fine frames (calms noise-like regions)
     std::array<float, kFft> fineA{}, fineB{};
 
@@ -233,7 +235,19 @@ private:
                         for (size_t i = 0; i < kFine; ++i) w[i] += (tg[i] - w[i]) * (tg[i] > w[i] ? riseF : fallF);
                     };
                     upd(workFT, ft); upd(workFN, fn);
-                } else for (size_t i = 0; i < kFine; ++i) { workFT[i] = workFT[i] * (1 - pull) - 70.0f * pull; workFN[i] = workFN[i] * (1 - pull) - 70.0f * pull; }
+                    // Main curve: same 8192-pt Blackman-Harris analysis, but fed from the clean mono Pre / Post rings (no splitter in the path)
+                    {
+                        proc.copyAnalyzerRings(histPre.data(), histPost.data(), kFftWin);
+                        FineArr fp{}, fq{};
+                        fineSpectrumHi(histPre, fp, self.sampleRate); fineSpectrumHi(histPost, fq, self.sampleRate);
+                        const float a2 = avgInit2 ? coef(130.0) : 1.0f; avgInit2 = true;
+                        for (size_t i = 0; i < kFine; ++i) {
+                            avgPP[i] += (std::exp(fp[i] * 0.230258509f) - avgPP[i]) * a2; avgPQ[i] += (std::exp(fq[i] * 0.230258509f) - avgPQ[i]) * a2;
+                            fp[i] = std::log(std::max(avgPP[i], 1e-13f)) * 4.34294482f; fq[i] = std::log(std::max(avgPQ[i], 1e-13f)) * 4.34294482f;
+                        }
+                        upd(workFPre, fp); upd(workFPost, fq);
+                    }
+                } else for (size_t i = 0; i < kFine; ++i) { workFT[i] = workFT[i] * (1 - pull) - 70.0f * pull; workFN[i] = workFN[i] * (1 - pull) - 70.0f * pull; workFPre[i] = workFPre[i] * (1 - pull) - 70.0f * pull; workFPost[i] = workFPost[i] * (1 - pull) - 70.0f * pull; }
             }
             bool peerOk = false;
             if (!maskOn || peerId == 0) {
@@ -267,7 +281,7 @@ private:
             {
                 const juce::SpinLock::ScopedLockType sl(lock);
                 const int back = 1 - frontIdx; auto& d = snap[back];
-                d.fTrans = workFT; d.fTonal = workFN; d.trans = workT; d.tonal = workN; d.comp = workC; d.heat = workH; d.hasAudio = self.hasAudio; d.hasPeer = peerOk; d.seq = ++seqCounter;
+                d.fTrans = workFT; d.fTonal = workFN; d.fPre = workFPre; d.fPost = workFPost; d.trans = workT; d.tonal = workN; d.comp = workC; d.heat = workH; d.hasAudio = self.hasAudio; d.hasPeer = peerOk; d.seq = ++seqCounter;
                 frontIdx = back;
             }
             wait(throttled.load(std::memory_order_relaxed) ? 90 : 33);

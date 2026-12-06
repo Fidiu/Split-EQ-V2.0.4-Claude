@@ -781,6 +781,22 @@ int FidiuSplitEQAudioProcessor::copyFftSamplesWithPos(std::array<float, kFftSize
     return wp;
 }
 
+bool FidiuSplitEQAudioProcessor::copyAnalyzerRings(float* pre, float* post, int n) const noexcept {
+    n = std::clamp(n, 1, kAnaRing / 2);
+    constexpr int mask = kAnaRing - 1;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        const int wp0 = anaWp.load(std::memory_order_acquire) & mask;
+        for (int i = 0; i < n; ++i) {
+            const size_t idx = (size_t) ((wp0 - n + i) & mask);
+            pre[i] = anaRingPre[idx]; post[i] = anaRingPost[idx];
+        }
+        const int wp1 = anaWp.load(std::memory_order_acquire) & mask;
+        // the writer may have advanced while copying; the copy stays intact as long as it moved by less than the unused half of the ring
+        if (((wp1 - wp0) & mask) < kAnaRing - n) return true;
+    }
+    return true;
+}
+
 void FidiuSplitEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     currentSampleRate = sampleRate > 8000.0 ? sampleRate : 48000.0;
     if (sharedAudioBuffer) {
@@ -895,6 +911,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         auto* wL = buffer.getWritePointer(outIdxL);
         auto* wR = buffer.getWritePointer(outIdxR);
         double pkInL = 0.0, pkInR = 0.0, pkOutL = 0.0, pkOutR = 0.0;
+        int awpB = anaWp.load(std::memory_order_relaxed) & (kAnaRing - 1);
         int wpBypass = ringBuf ? (ringBuf->ringWritePos.load(std::memory_order_relaxed) & (kFftSize - 1)) : 0;
         for (int n = 0; n < numSamples; ++n) {
             smoothBypassGain += (targetBypassGain - smoothBypassGain) * ctrlRamp;
@@ -910,6 +927,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
             pkOutL = std::max(pkOutL, std::abs(outL));
             pkOutR = std::max(pkOutR, std::abs(outR));
 
+            anaRingPre[(size_t) awpB] = (float) (0.5 * (inL + inR)); anaRingPost[(size_t) awpB] = (float) (0.5 * (outL + outR)); awpB = (awpB + 1) & (kAnaRing - 1);
             if (ringBuf) {
                 const float mono = static_cast<float>(0.5 * (outL + outR));
                 ringBuf->transientRing[static_cast<size_t>(wpBypass)] = mono * 0.5f;
@@ -917,6 +935,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
                 wpBypass = (wpBypass + 1) & (kFftSize - 1);
             }
         }
+        anaWp.store(awpB, std::memory_order_release);
         if (ringBuf) ringBuf->ringWritePos.store(wpBypass, std::memory_order_release);
         meterInL.store(static_cast<float>(pkInL), std::memory_order_relaxed);
         meterInR.store(static_cast<float>(pkInR), std::memory_order_relaxed);
@@ -1067,6 +1086,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
     double peakInL = 0.0, peakInR = 0.0, peakOutL = 0.0, peakOutR = 0.0;
     double sumInSq = 0.0, sumOutSq = 0.0;
     int wp = ringBuf ? (ringBuf->ringWritePos.load(std::memory_order_relaxed) & (kFftSize - 1)) : 0;
+    int awp = anaWp.load(std::memory_order_relaxed) & (kAnaRing - 1);
     const double targetSoloMix = anySolo ? 1.0 : 0.0;
     const double targetBypassMix = trackingBypassed ? 1.0 : 0.0;
     // While Band Solo is active, keep both Transient & Tonal output paths open so soloing T, N, or T+N
@@ -1221,6 +1241,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
 
         chL[n] = outL;
         chR[n] = outR;
+        anaRingPre[(size_t) awp] = (float) (0.5 * (inL + inR)); anaRingPost[(size_t) awp] = (float) (0.5 * (outL + outR)); awp = (awp + 1) & (kAnaRing - 1);
         peakOutL = std::max(peakOutL, std::abs(outL));
         peakOutR = std::max(peakOutR, std::abs(outR));
         sumOutSq += 0.5 * (outL * outL + outR * outR);
@@ -1248,6 +1269,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         levelMatchDb.store(lmDb, std::memory_order_relaxed);
     }
 
+    anaWp.store(awp, std::memory_order_release);
     if (ringBuf) ringBuf->ringWritePos.store(wp, std::memory_order_release);
     meterInL.store(static_cast<float>(peakInL), std::memory_order_relaxed);
     meterInR.store(static_cast<float>(peakInR), std::memory_order_relaxed);
