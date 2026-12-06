@@ -136,6 +136,7 @@ public:
         const bool gl = glActive.load();
         if (!gl) paintBackgroundCpu(g);
         drawGrid(g);
+        drawGridGlow(g);
         g.saveState(); g.reduceClipRegion(p.toNearestInt());
         const auto aud = ps.g.audition.getInt();
         const bool dimN = aud == 1, dimT = aud == 2;
@@ -169,7 +170,7 @@ public:
         drawGrab(g);
         if (rectSel.active) { g.setColour(juce::Colours::white.withAlpha(0.08f)); g.fillRect(rectSel.r()); g.setColour(juce::Colours::white.withAlpha(0.5f)); g.drawRect(rectSel.r(), 1.0f); }
         if (sketch.on && sketch.pts.size() > 1) {
-            juce::Path sp; for (size_t k = 0; k < sketch.pts.size(); ++k) pLine(sp, sketch.pts[k].x, sketch.pts[k].y);
+            SPath sp; for (size_t k = 0; k < sketch.pts.size(); ++k) pLine(sp, sketch.pts[k].x, sketch.pts[k].y);
             g.setColour(pl.amber.withAlpha(0.25f)); g.strokePath(sp, juce::PathStrokeType(8.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
             g.setColour(pl.amber); g.strokePath(sp, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
@@ -263,7 +264,7 @@ public:
         const auto h = hit(pt);
         if (h.valid()) { auto& b = ps.b[(size_t) h.i]; if (h.s == 0 || h.stacked) b.tGain.commit(0.0f); if (h.s == 1 || h.stacked) b.nGain.commit(0.0f); if (host.commit) host.commit(); return; }
         if (!p.contains(pt)) return;
-        const int i = spawn(pt, true, e.mods.isAltDown()); if (i < 0) return;
+        const int i = spawn(pt, !previewShelfZone(pt.x, pt.y), e.mods.isAltDown()); if (i < 0) return;
         const float db = std::clamp(std::round(dbOf(pt.y) * 10.0f) / 10.0f, -30.0f, 30.0f);
         auto& b = ps.b[(size_t) i];
         if (b.type.getInt() <= 2) { b.tGain.commit(prefs().showT ? db : 0.0f); b.nGain.commit(prefs().showN ? db : 0.0f); }
@@ -483,14 +484,23 @@ private:
     }
     // JUCE's software renderer can fault on a NaN / Inf coordinate inside a Path: every point goes through these guards
     static bool finXY(float x, float y) noexcept { return std::isfinite(x) && std::isfinite(y); }
-    static void pLine(juce::Path& pa, float x, float y) { if (!finXY(x, y)) return; if (pa.isEmpty()) pa.startNewSubPath(x, y); else pa.lineTo(x, y); }
+    // NOTE: juce::Path::isEmpty() is true for a path that holds only a moveTo, so it can NOT tell "first point" from "next point" (every point would
+    // just overwrite the start and the path stayed empty -> no spectrum / curves / ribbon). SPath therefore remembers whether it has been started.
+    struct SPath {   // juce::Path is final, so it is wrapped (not derived)
+        juce::Path path; bool started = false;
+        operator const juce::Path&() const noexcept { return path; }
+        void closeSubPath() { path.closeSubPath(); }
+    };
+    static void pLine(SPath& pa, float x, float y) { if (!finXY(x, y)) return; if (!pa.started) { pa.path.startNewSubPath(x, y); pa.started = true; } else pa.path.lineTo(x, y); }
+    // gradients with NaN / Inf or (nearly) coincident end points can break the software renderer: such a gradient is never created
+    static bool gradOk(float x1, float y1, float x2, float y2) noexcept { return finXY(x1, y1) && finXY(x2, y2) && std::hypot(x2 - x1, y2 - y1) >= 1.0f; }
     void fillSpectrum(juce::Graphics& g, const std::vector<float>& arr, juce::Colour c, float fillA, float strokeA, float lw = 1.2f, float bottomMul = 0.25f) {
-        const auto p = P(); juce::Path line; juce::Path area;
-        area.startNewSubPath(p.getX(), p.getBottom());
+        const auto p = P(); SPath line; SPath area;
+        pLine(area, p.getX(), p.getBottom());
         for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * kStep, y = yS(arr[(size_t) i]); pLine(area, x, y); pLine(line, x, y); }
         pLine(area, p.getX() + (float) (cols - 1) * kStep, p.getBottom()); area.closeSubPath();
-        { const float yt = yS(0.0); juce::ColourGradient cg(c.withAlpha(fillA), 0, yt, c.withAlpha(fillA * bottomMul), 0, p.getBottom(), false); g.setGradientFill(cg); g.fillPath(area); }
-        g.setColour(c.withAlpha(strokeA)); g.strokePath(line, juce::PathStrokeType(lw, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        if (area.started) { const float yt = yS(0.0); if (gradOk(0.0f, yt, 0.0f, p.getBottom())) { juce::Graphics::ScopedSaveState ss(g); g.setGradientFill(juce::ColourGradient(c.withAlpha(fillA), 0.0f, yt, c.withAlpha(fillA * bottomMul), 0.0f, p.getBottom(), false)); g.fillPath(area); } else { g.setColour(c.withAlpha(fillA)); g.fillPath(area); } }
+        if (line.started) { g.setColour(c.withAlpha(strokeA)); g.strokePath(line, juce::PathStrokeType(lw, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
     }
     void drawMasking(juce::Graphics& g) {
         const auto p = P(); const auto& pl = pal();
@@ -501,12 +511,13 @@ private:
             const float al = std::clamp(heat, 0.0f, 1.0f) * 0.5f; if (al < 0.02f) continue;
             g.setColour(pl.coral.withAlpha(al)); g.fillRect(p.getX() + (float) i * kStep - 1.0f, p.getY(), 3.0f, p.getHeight());
         }
-        juce::Path pp; for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * kStep, y = yS(dP[(size_t) i]); pLine(pp, x, y); }
+        SPath pp; for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * kStep, y = yS(dP[(size_t) i]); pLine(pp, x, y); }
+        if (!pp.started) return;
         juce::Path dashed; const float dl[2] = { 5.0f, 4.0f }; juce::PathStrokeType(1.4f).createDashedStroke(dashed, pp, dl, 2);
         g.setColour(pl.coral); g.fillPath(dashed);
     }
     void drawRibbon(juce::Graphics& g, const std::vector<float>& stat, const std::vector<float>& live, juce::Colour c, float alpha) {
-        const auto p = P(); juce::Path rib, line; float bestD = 0.0f, yDyn = 0.0f, yStat = 0.0f;
+        const auto p = P(); SPath rib, line; float bestD = 0.0f, yDyn = 0.0f, yStat = 0.0f;
         auto Y = [&](float db) { return yOf(std::clamp((double) db, -curRange * 8.0, curRange * 8.0)); };
         for (int i = 0; i < cols; ++i) {
             const float x = p.getX() + (float) i * kStep, yl = Y(live[(size_t) i]);
@@ -514,16 +525,19 @@ private:
             const float d = std::abs(live[(size_t) i] - stat[(size_t) i]); if (std::isfinite(d) && d > bestD) { bestD = d; yDyn = yl; yStat = Y(stat[(size_t) i]); }
         }
         for (int i = cols - 1; i >= 0; --i) pLine(rib, p.getX() + (float) i * kStep, Y(stat[(size_t) i]));
-        if (rib.isEmpty() || bestD < 0.05f || !finXY(yDyn, yStat)) return;
+        if (!rib.started || !line.started || bestD < 0.05f || !finXY(yDyn, yStat)) return;
         rib.closeSubPath();
         if (std::abs(yDyn - yStat) < 1.0f) yStat = yDyn + 1.0f;
-        juce::ColourGradient cg(c.withAlpha(0.32f * alpha), 0.0f, yDyn, c.withAlpha(0.04f * alpha), 0.0f, yStat, false);
-        g.setGradientFill(cg); g.fillPath(rib);
+        juce::Graphics::ScopedSaveState ss(g);
+        if (gradOk(0.0f, yDyn, 0.0f, yStat)) g.setGradientFill(juce::ColourGradient(c.withAlpha(0.32f * alpha), 0.0f, yDyn, c.withAlpha(0.04f * alpha), 0.0f, yStat, false));
+        else g.setColour(c.withAlpha(0.18f * alpha));
+        g.fillPath(rib);
         g.setColour(c.withAlpha(0.85f * alpha)); g.strokePath(line, juce::PathStrokeType(1.25f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
     void strokeCurve(juce::Graphics& g, const std::vector<float>& arr, juce::Colour c, float lw, float alpha, bool dashed, bool glow) {
-        const auto p = P(); juce::Path path;
+        const auto p = P(); SPath path;
         for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * kStep, y = yOf(std::clamp((double) arr[(size_t) i], -curRange * 8.0, curRange * 8.0)); pLine(path, x, y); }
+        if (!path.started) return;
         if (glow) { g.setColour(c.withAlpha(0.16f * alpha)); g.strokePath(path, juce::PathStrokeType(lw + 6.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
         g.setColour(c.withAlpha(alpha));
         if (dashed) { juce::Path d; const float dl[2] = { 6.0f, 5.0f }; juce::PathStrokeType(lw).createDashedStroke(d, path, dl, 2); g.fillPath(d); }
@@ -533,7 +547,7 @@ private:
         const auto& b = bv[(size_t) i]; const auto p = P(); const float z = yOf(0.0); const auto col = bandColour(i);
         for (int s = 0; s < 2; ++s) {
             if ((s == 0 && !prefs().showT) || (s == 1 && !prefs().showN) || (!hasGain(b.type) && s == 1)) continue;
-            juce::Path pa; pa.startNewSubPath(p.getX(), z);
+            SPath pa; pLine(pa, p.getX(), z);
             for (int k = 0; k < cols; ++k) pLine(pa, p.getX() + (float) k * kStep, yOf(std::clamp(bandDbAt(b, colF[(size_t) k], s), -curRange * 8.0, curRange * 8.0)));
             pLine(pa, p.getX() + (float) (cols - 1) * kStep, z); pa.closeSubPath();
             g.setColour(col.withAlpha(s == 0 ? 0.3f : 0.2f)); g.fillPath(pa);
@@ -631,6 +645,26 @@ private:
         }
         for (int i = 0; i < kNumBands; ++i) { if (!bv[(size_t) i].on) continue; const float x = xOf(bv[(size_t) i].freq); if (x < p.getX() || x > p.getRight()) continue; g.setColour(bandColour(i)); g.fillEllipse(x - 3.6f, y0 + h - 8.6f, 7.2f, 7.2f); }
     }
+    // Subtle grid glow around the cursor: the same grid lines re-stroked with a radial white gradient (alpha 0.12 in the centre -> 0 at 120 px)
+    void drawGridGlow(juce::Graphics& g) {
+        if (!hover.inside || drag.active() || bgPress.active || grab.on || !std::isfinite(hover.x) || !std::isfinite(hover.y)) return;
+        const auto p = P(); if (hover.x < p.getX() || hover.x > p.getRight() || hover.y < p.getY() || hover.y > p.getBottom()) return;
+        constexpr float kR = 120.0f;
+        if (!gradOk(hover.x, hover.y, hover.x + kR, hover.y)) return;
+        juce::Graphics::ScopedSaveState ss(g); g.reduceClipRegion(p.toNearestInt());
+        g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.12f), hover.x, hover.y, juce::Colours::white.withAlpha(0.0f), hover.x + kR, hover.y, true));
+        const float R = curRange; const int step = R <= 3 ? 1 : (R <= 6 ? 2 : (R <= 12 ? 3 : 6));
+        for (int v = -((int) std::floor(R / step)) * step; v <= R + 1e-6; v += step) {
+            const float y = std::round(yOf(v)) + 0.5f; if (std::abs(y - hover.y) < kR) g.drawLine(p.getX(), y, p.getRight(), y, 1.0f);
+        }
+        for (int dec = (int) std::floor(std::log10(VF0)); dec <= (int) std::ceil(std::log10(VF1)); ++dec)
+            for (int m = 1; m < 10; ++m) {
+                const double f = m * std::pow(10.0, dec); if (f < VF0 || f > VF1) continue;
+                const float x = std::round(xOf(f)) + 0.5f; if (std::abs(x - hover.x) < kR) g.drawLine(x, p.getY(), x, p.getBottom(), 1.0f);
+            }
+    }
+    // Band preview kind under the cursor: Low Cut / High Cut at the side edges, Low / High Shelf at the extreme top / bottom of the side edges, Bell elsewhere
+    bool previewShelfZone(float x, float y) const { return edgeZone(x) != 0 && std::abs(dbOf(y)) > 0.75f * curRange; }
     void drawPreview(juce::Graphics& g) {
         if (!hover.inside || drag.active() || bgPress.active || grab.on || sketch.on || hover.h.valid()) return;
         const auto p = P(); const float x = hover.x, y = hover.y; if (y > p.getBottom() || x > p.getRight() || x < p.getX()) return;
@@ -638,16 +672,38 @@ private:
             const int i = std::clamp((int) std::round((x - p.getX()) / kStep), 0, cols - 1); const float yy = yOf(std::clamp((double) curT[(size_t) i], -(double) curRange, (double) curRange));
             g.setColour(juce::Colours::white.withAlpha(0.8f)); g.drawEllipse(x - 6, yy - 6, 12, 12, 2.0f); return;
         }
-        const int ez = edgeZone(x); const float gdb = ez ? 0.0f : std::clamp(dbOf(y), -30.0f, 30.0f); const double f0 = fOf(x);
-        juce::Path path;
+        // delay ~130 ms after the cursor stops (or enters), then an ~80 ms fade-in
+        const double since = juce::Time::getMillisecondCounterHiRes() - hover.lastMove;
+        const float a = (float) std::clamp((since - 130.0) / 80.0, 0.0, 1.0); if (a <= 0.0f) return;
+        const int ez = edgeZone(x); const bool shelf = previewShelfZone(x, y); const bool cutK = ez != 0 && !shelf;
+        const float gdb = cutK ? 0.0f : std::clamp(dbOf(y), -30.0f, 30.0f); const double f0 = fOf(x);
+        SPath path; float xFirst = 0.0f, xLast = 0.0f, yPk = yOf(0.0); float pkAbs = 0.0f;
         for (int k = 0; k < cols; ++k) {
             const double f = colF[(size_t) k];
-            const double m = ez ? eq::magDb(ez < 0 ? 3 : 4, fOf(ez < 0 ? x + 10 : x - 10), 1.0, 0, 1, f, hfAnalog(), sr()) : eq::magDb(0, f0, 1.2, gdb, 1, f, hfAnalog(), sr());
-            const float xx = p.getX() + (float) k * kStep, yy = yOf(std::clamp(m, -curRange * 1.5, curRange * 1.5)); pLine(path, xx, yy);
+            const double m = cutK ? eq::magDb(ez < 0 ? 3 : 4, fOf(ez < 0 ? x + 10 : x - 10), 1.0, 0, 1, f, hfAnalog(), sr())
+                                  : (shelf ? eq::magDb(ez < 0 ? 1 : 2, f0, 1.0, gdb, 1, f, hfAnalog(), sr()) : eq::magDb(0, f0, 1.2, gdb, 1, f, hfAnalog(), sr()));
+            if (!std::isfinite(m)) continue;
+            const float xx = p.getX() + (float) k * kStep, yy = yOf(std::clamp(m, -curRange * 1.5, curRange * 1.5));
+            if (!finXY(xx, yy)) continue;
+            if (!path.started) xFirst = xx; xLast = xx; pLine(path, xx, yy);
+            const float dv = std::abs(yy - yOf(0.0)); if (dv > pkAbs) { pkAbs = dv; yPk = yy; }
         }
-        juce::Path d; const float dl[2] = { 5.0f, 4.0f }; juce::PathStrokeType(1.4f).createDashedStroke(d, path, dl, 2);
-        g.setColour(juce::Colours::white.withAlpha(0.55f)); g.fillPath(d);
-        if (!ez) { g.setColour(juce::Colours::white.withAlpha(0.7f)); g.fillEllipse(x - 4, yOf(gdb) - 4, 8, 8); }
+        if (!path.started) return;
+        juce::Graphics::ScopedSaveState ss(g);
+        const float zy = yOf(0.0);
+        if (pkAbs > 1.0f && finXY(xFirst, zy) && gradOk(0.0f, yPk, 0.0f, zy)) {
+            juce::Path fill(path.path); fill.lineTo(xLast, zy); fill.lineTo(xFirst, zy); fill.closeSubPath();
+            g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.14f * a), 0.0f, yPk, juce::Colours::white.withAlpha(0.0f), 0.0f, zy, false));
+            g.fillPath(fill);
+        }
+        g.setColour(juce::Colours::white.withAlpha(0.45f * a)); g.strokePath(path, juce::PathStrokeType(1.25f));
+        // translucent ring with a small "+" in the centre
+        const float ny = cutK ? zy : yOf(gdb);
+        if (finXY(x, ny)) {
+            g.setColour(juce::Colours::white.withAlpha(0.07f * a)); g.fillEllipse(x - 7.0f, ny - 7.0f, 14.0f, 14.0f);
+            g.setColour(juce::Colours::white.withAlpha(0.55f * a)); g.drawEllipse(x - 7.0f, ny - 7.0f, 14.0f, 14.0f, 1.25f);
+            g.drawLine(x - 3.0f, ny, x + 3.0f, ny, 1.25f); g.drawLine(x, ny - 3.0f, x, ny + 3.0f, 1.25f);
+        }
     }
     void drawGrab(juce::Graphics& g) {
         if (!grab.on) return; const auto& pl = pal(); const auto col = grab.perm ? pl.sky : pl.amber; const auto ink = juce::Colour(0xff14121a);
@@ -719,7 +775,7 @@ private:
         if (pt.y > p.getBottom() + (prefs().piano ? kPianoH : 0.0f)) { setMouseCursor(juce::MouseCursor::UpDownResizeCursor); tip = {}; return; }
         if (prefs().piano && pt.y >= p.getBottom()) { piano.hover = (int) std::round(hz2midi(fOf(pt.x))); tip = noteName(midi2hz(piano.hover)) + "  " + fmtHz(midi2hz(piano.hover)); tipPos = { pt.x, pt.y - 26.0f }; hover.overHandle = false; return; }
         piano.hover = -1; const auto h = hit(pt); hover.h = h; hover.overHandle = h.valid(); hover.curve = !h.valid() && curveHit(pt);
-        setMouseCursor(sketch.on ? juce::MouseCursor::CrosshairCursor : (h.valid() ? juce::MouseCursor::DraggingHandCursor : (hover.curve ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::CrosshairCursor)));
+        setMouseCursor(sketch.on ? juce::MouseCursor::CrosshairCursor : (h.valid() ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor));   // OS arrow everywhere; hand only over band nodes (crosshair only while EQ Sketch is drawing)
         if (h.valid()) {
             const auto& b = bv[(size_t) h.i]; tip = fmtHz(b.freq) + "  " + noteName(b.freq) + "  " + typeName(b.type) + (hasGain(b.type) ? "  T " + sgn1(b.tG) + "  N " + sgn1(b.nG) : juce::String());
             tipPos = { h.x, h.y - 22.0f }; if (host.hint) host.hint(h.s >= 2 ? hintText(1) : hintText(1));
