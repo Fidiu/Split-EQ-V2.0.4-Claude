@@ -63,6 +63,11 @@ public:
         addChildComponent(dynSeg); dynSeg.setItems({ "Transient", "Tonal" }); dynSeg.setSmall(true); dynSeg.setAccents({ pal().amber, pal().sky });
         dynSeg.onChange = [this](int i) { dynCh = i; rebind(); repaint(); };
         addChildComponent(dynPower); dynPower.onClick = [this] { dynParams().on.toggle(); if (hooks.commit) hooks.commit(); };
+        // DYNAMIC SIDECHAIN bar (V1 layout): detector scope Broadband | In-Band, detector source All | Split | External. Same APVTS parameters (scScope / scSource) as before.
+        addChildComponent(scopeSeg); scopeSeg.setItems({ "Broadband", "In-Band" }); scopeSeg.setSmall(true); scopeSeg.setAccents({ pal().amber, pal().amber });
+        scopeSeg.onChange = [this](int i) { ps.b[(size_t) plot.sel].scScope.commit((float) i); if (hooks.commit) hooks.commit(); repaint(); };
+        addChildComponent(sourceSeg); sourceSeg.setItems({ "All", "Split", "External" }); sourceSeg.setSmall(true); sourceSeg.setAccents({ pal().sky, pal().sky, pal().sky });
+        sourceSeg.onChange = [this](int i) { ps.b[(size_t) plot.sel].scSource.commit((float) i); if (hooks.commit) hooks.commit(); repaint(); };
         addChildComponent(dynMode); dynMode.setSmall(true); dynMode.setItems({ "Compress", "Expand" }); dynMode.setAccents({ pal().coral, pal().coral });
         dynMode.onChange = [this](int i) { dynParams().mode.commit((float) i); if (hooks.commit) hooks.commit(); };
         rebind();
@@ -73,7 +78,7 @@ public:
     void setDynOpen(bool o) { dynOpen = o; if (onLayoutChange) onLayoutChange(); layoutNow(); repaint(); }
     std::function<void()> onLayoutChange;
 
-    static constexpr int kW = 654, kArrow = 8, kMainH = 90, kDynExtra = 107;
+    static constexpr int kW = 654, kArrow = 8, kMainH = 90, kDynExtra = 141;   // +34 px: the DYNAMIC SIDECHAIN bar under the dynamics controls
     int wantedHeight() const { return kArrow + kMainH + (dynOpen ? kDynExtra : 0); }
     void setArrowX(int x) { arrowX = x; repaint(); }
 
@@ -86,6 +91,7 @@ public:
         const bool cut = typeNow() == 3 || typeNow() == 4; kS->setVisible(cut); kQ->setVisible(!cut);
         soloT.setOn(h.soloT.getBool()); soloN.setOn(h.soloN.getBool());
         dynTog.setOn(h.dynT.on.getBool() || h.dynN.on.getBool());
+        scopeSeg.setSelected(ps.b[(size_t) plot.sel].scScope.getInt()); sourceSeg.setSelected(ps.b[(size_t) plot.sel].scSource.getInt());
         dynSeg.setSelected(dynCh); dynMode.setSelected(dynParams().mode.getInt()); dynPower.setOn(dynParams().on.getBool());
         const float gr = (float) (dynCh == 0 ? proc.bandTransGrDb[(size_t) plot.sel].load() : proc.bandTonalGrDb[(size_t) plot.sel].load());
         if (std::abs(gr - lastGr) > 0.04f) { lastGr = gr; repaintDyn(); }
@@ -175,6 +181,8 @@ public:
         dynSeg.setBounds(12, dy, 150, 24); dynPower.setBounds(12, dy + 31, 28, 28); dynMode.setBounds(46, dy + 33, 116, 24);
         int kx = 12 + 150 + 6 + 92 + 6;
         for (auto& k : dKnobs) { k->setVisible(dynOpen); k->setBounds(kx, dy, 58, 88); kx += 58; }
+        scopeSeg.setVisible(dynOpen); sourceSeg.setVisible(dynOpen);
+        { const int sy = dy + 100, srcW = 196, scW = 160; const int srcX = kW - 12 - srcW; sourceSeg.setBounds(srcX, sy, srcW, 26); scopeSeg.setBounds(srcX - 8 - scW, sy, scW, 26); }
         repaint();
     }
     // hit-testing: the transparent arrow margin must not eat clicks on the plot
@@ -185,7 +193,7 @@ private:
     std::unique_ptr<FKnob> kFreq, kT, kN, kQ, kS; std::array<std::unique_ptr<FKnob>, 6> dKnobs;
     FButton power{ "", FButton::Power }, shape{ "", FButton::Flat }, slopeBtn{ "", FButton::Mini }, prev{ "", FButton::Icon }, next{ "", FButton::Icon },
             dynTog{ "", FButton::Mini }, stereoBtn{ "", FButton::Flat }, soloT{ "T", FButton::Mini }, soloN{ "N", FButton::Mini }, del{ "", FButton::Icon }, dynPower{ "", FButton::Power };
-    FSeg dynSeg, dynMode; int arrowX = -1; float lastGr = 0; int navAreaX = 0;
+    FSeg dynSeg, dynMode, scopeSeg, sourceSeg; int arrowX = -1; float lastGr = 0; int navAreaX = 0;
 
     int typeNow() const { return ps.b[(size_t) plot.sel].type.getInt(); }
     BandHandles::Dyn& dynParams() { return dynCh == 0 ? ps.b[(size_t) plot.sel].dynT : ps.b[(size_t) plot.sel].dynN; }
@@ -226,6 +234,15 @@ private:
     }
     void paintDynRow(juce::Graphics& g) {
         const auto& p = pal(); const int dy = kArrow + 8; auto& D = dynParams(); const bool en = dynEnabled();
+        {   // DYNAMIC SIDECHAIN bar: separator, label + current state (e.g. "In-Band - Split"); the two segmented groups are child components on the right
+            g.setColour(p.line.withAlpha(0.8f)); g.fillRect(12.0f, (float) dy + 96.0f, (float) kW - 24.0f, 1.0f);
+            const auto& b = ps.b[(size_t) plot.sel]; const int sc = juce::jlimit(0, 1, b.scScope.getInt()), so = juce::jlimit(0, 2, b.scSource.getInt());
+            g.setColour(p.text); g.setFont(uiBold(10.5f)); g.drawText(tr("DYNAMIC SIDECHAIN", "SIDECHAIN DINAMIC"), 12, dy + 100, 150, 26, juce::Justification::centredLeft);
+            static const char* scN[2] = { "Broadband", "In-Band" }; static const char* soN[3] = { "All", "Split", "External" };
+            const bool noExt = so == 2 && !proc.externalSidechainBusEnabled.load();
+            g.setFont(mono(10.5f)); g.setColour(noExt ? p.coral : p.amber);
+            g.drawText(juce::String(scN[sc]) + juce::String::fromUTF8(" \342\200\242 ") + soN[so] + (noExt ? juce::String(" (no input)") : juce::String()), 150 + (prefs().ro ? 20 : 0), dy + 100, 124, 26, juce::Justification::centredLeft, true);
+        }
         // GR bar + readout
         const float gr = lastGr; const float mx = std::max(1.0f, std::min(D.range.get(), D.ceiling.get()));
         auto bar = juce::Rectangle<float>(12.0f, (float) dy + 64.0f, 150.0f, 6.0f);
