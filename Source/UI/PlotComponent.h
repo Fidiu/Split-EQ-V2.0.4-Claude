@@ -12,6 +12,7 @@ namespace fidiu::ui {
 
 struct PlotHost {
     std::function<void()> selectionChanged, commit, openDynamics, panelNeedsLayout;
+    std::function<juce::Rectangle<int>()> panelScreenArea;   // screen bounds of the band panel when it is open (empty otherwise)
     std::function<void(const juce::String&)> toast, hint;
     std::function<int()> dynCh;                       // 0 = Transient, 1 = Tonal
 };
@@ -43,7 +44,12 @@ public:
     int createdBand = -1; double createdAt = 0;                       // set when a band is created (double-click / drag / grab / sketch)
     int dragBand() const noexcept { return drag.kind == Drag::Band ? drag.i : -1; }
     bool grabOrSketch() const noexcept { return grab.on || sketch.on; }
-    std::vector<juce::Point<float>> otherHandlePoints(int band) const { std::vector<juce::Point<float>> v; for (auto& h : handles()) if (h.i != band) v.push_back({ h.x, h.y }); return v; }
+    // every visible node except the bubble's own node: other bands AND the paired Transient / Tonal node of the same band
+    std::vector<juce::Point<float>> otherHandlePoints(int band) const {
+        std::vector<juce::Point<float>> v; const auto own = handlePosition(juce::jlimit(0, kNumBands - 1, band));
+        for (auto& h : handles()) { if (h.i != band) v.push_back({ h.x, h.y }); else if (std::hypot(h.x - own.x, h.y - own.y) > 3.0f) v.push_back({ h.x, h.y }); }
+        return v;
+    }
     int bubbleCandidate() const {                                    // band whose node is within ~44 px of the cursor
         if (!hover.inside || (grab.on && grab.hov >= 0) || sketch.on) return -1; int best = -1; float bd = 44.0f;
         for (auto& h : handles()) { const float d = std::hypot(h.x - hover.x, h.y - hover.y); if (d < bd) { bd = d; best = h.i; } }
@@ -100,7 +106,9 @@ public:
     // ================================ timer tick (message thread, ~60 Hz) ================================
     // below -72 dB the display value falls 3x faster (the analyzer floor sits near -78 and would otherwise rest as a flat line), so a cut / empty region leaves through the bottom edge instead of resting on a flat floor line
     static float softFloor(float v) noexcept { return v; }   // identity: the old x3 knee below -72 dB (tuned for the shallow Hann spectrum) is no longer needed and hid the HF noise floor
+    std::atomic<bool> isShuttingDown{ false };   // set by the editor destructor: tick() stops at once
     void tick() {
+        if (isShuttingDown.load(std::memory_order_acquire)) return;
         readBands();
         analyzer.read(snapData);
         updateSpectra();
@@ -1029,10 +1037,19 @@ private:
             m.addSeparator();
             m.addItem("EQ Sketch", true, sketch.on, [this] { setSketch(!sketch.on); });
             m.addItem("Spectrum Grab", [this] { if (!enterGrab(true) && host.toast) host.toast(tr("No peaks to grab", "Niciun v\303\242rf de prins")); });
-        m.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(juce::Rectangle<int>(e.getScreenX(), e.getScreenY(), 1, 1)));
+        m.showMenuAsync(menuOptions(juce::Rectangle<int>(e.getScreenX(), e.getScreenY(), 1, 1)));
     }
 public:
     // Pro-Q style node menu (also opened from the quick-edit bubble)
+    // Menus open upwards when the anchor is in the lower half of the window, or when a downward menu would run over the band panel.
+    juce::PopupMenu::Options menuOptions(juce::Rectangle<int> target) const {
+        auto o = juce::PopupMenu::Options().withTargetScreenArea(target);
+        bool up = false;
+        if (auto* top = getTopLevelComponent()) up = target.getCentreY() > top->getScreenBounds().getCentreY();
+        if (host.panelScreenArea) { const auto pa = host.panelScreenArea(); if (!pa.isEmpty() && target.getY() < pa.getBottom() && target.getBottom() + 420 > pa.getY()) up = true; }
+        return up ? o.withPreferredPopupDirection(juce::PopupMenu::Options::PopupDirection::upwards) : o;
+    }
+
     void openBandMenu(int bi, juce::Rectangle<int> target) {
         juce::PopupMenu m; if (!isMulti(bi)) selectOnly(bi);
         auto& b = ps.b[(size_t) bi]; const int type = b.type.getInt();
@@ -1081,7 +1098,7 @@ public:
                 selectOnly(fs); if (host.commit) host.commit(); });
             m.addItem(tr("Reset Band", "Resetare band\304\203"), [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { resetBandParams(i); ps.b[(size_t) i].type.commit(0.0f); ps.b[(size_t) i].q.commit(1.0f); } if (host.commit) host.commit(); });
             m.addItem(tr("Delete", "\310\230terge"), [this] { removeSelected(); });
-        m.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(target));
+        m.showMenuAsync(menuOptions(target));
     }
 private:
     void soloExclusive(int bi, bool transient) {

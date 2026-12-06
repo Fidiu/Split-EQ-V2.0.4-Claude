@@ -55,6 +55,7 @@ private:
     juce::ComponentBoundsConstrainer constrainer;
 
     fidiu::ui::FidiuLookAndFeel laf;    // per-editor (was a function-local static shared by every instance); declared before root => destroyed after it
+    std::atomic<bool> isShuttingDown{ false };      // first thing the destructor sets; every timer / GL / deferred callback checks it
     std::unique_ptr<juce::TooltipWindow> tipWin;   // created after build(), destroyed first
     std::unique_ptr<Root> root;
     std::unique_ptr<fidiu::ui::PlotComponent> plot;

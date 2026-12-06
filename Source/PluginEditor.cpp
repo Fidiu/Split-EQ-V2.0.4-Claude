@@ -61,13 +61,17 @@ FidiuSplitEQAudioProcessorEditor::FidiuSplitEQAudioProcessorEditor(FidiuSplitEQA
 }
 
 FidiuSplitEQAudioProcessorEditor::~FidiuSplitEQAudioProcessorEditor() {
-    stopTimer(); building = true;                   // 1st: no more timer ticks; every deferred callback checks `building` / a SafePointer
-    if (tipWin) { tipWin->setLookAndFeel(nullptr); tipWin.reset(); }
-    analyzer.requestStop();                         // non-blocking: the analyzer thread starts leaving while the rest is torn down (no 1.5 s wait later)
+    isShuttingDown.store(true, std::memory_order_release);             // 1st instruction: timers, GL callbacks and deferred lambdas bail out from now on
+    if (gl) gl->shuttingDown.store(true, std::memory_order_release);   // renderOpenGL() returns before touching any shared state
+    if (plot) plot->isShuttingDown.store(true, std::memory_order_release);
+    stopTimer(); building = true;                   // no more timer ticks; every deferred callback checks `building` / a SafePointer
+    if (tipWin) { tipWin->setLookAndFeel(nullptr); tipWin.reset(); }   // TooltipWindow gone before any component it could point at
+    analyzer.requestStop();                         // non-blocking: signals the thread and wakes it from its wait()
+    if (panel) panel->setVisible(false);            // floating windows go at once, no fade-out
+    if (bubble) { bubble->setVisible(false); bubble->wantShown = false; }
     panelFx.detach(); popFx.detach(); popOutFx.detach();   // stop the fade timers (they only hold SafePointers anyway)
     juce::PopupMenu::dismissAllActiveMenus();      // menu item callbacks must not fire into a half-destroyed editor
     closePop(false); instOverlay.reset();           // popovers / menus close at once, without fade-out
-    if (gl) gl->shuttingDown.store(true);           // renderOpenGL() returns before touching any shared state
     detachGl();                                     // stops the render thread before any component it could read is destroyed
     analyzer.setActive(false);
     panelPtr = nullptr; bubble.reset(); panel.reset(); plot.reset(); meters.reset();
@@ -94,7 +98,7 @@ void FidiuSplitEQAudioProcessorEditor::updateGl() {
 namespace { std::atomic<int> sGlOwners { 0 }; }   // trivially destructible: safe at DLL unload
 
 void FidiuSplitEQAudioProcessorEditor::attachGl() {
-    if (glContext.isAttached() || building) return;
+    if (glContext.isAttached() || building || isShuttingDown.load(std::memory_order_acquire)) return;
     // Only ONE OpenGL context per plugin DLL at a time: a second editor (floating peer window) renders on the CPU, which keeps the
     // number of GL contexts living in the host process (next to FabFilter's, the DAW's own...) to the strict minimum.
     if (sGlOwners.load() > 0) return;
@@ -109,6 +113,7 @@ void FidiuSplitEQAudioProcessorEditor::attachGl() {
 
 void FidiuSplitEQAudioProcessorEditor::detachGl() {
     if (glContext.isAttached()) glContext.detach();
+    glContext.setRenderer(nullptr);                  // only legal (and safe) once the render thread has stopped, i.e. AFTER detach()
     glAttached = false; glHealthySince = 0.0;
     if (glToken) { glToken = false; sGlOwners.fetch_sub(1); }
     GlGuard::disarm();                               // a clean detach means the session did not crash
@@ -188,6 +193,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     hk.toggleStereoPop = [this](juce::Component& a) { showPop(6, a); };
     panel = std::make_unique<BandPanel>(proc, ps, *plot, hk); panelPtr = panel.get();
     panel->onLayoutChange = [this] { layoutPanel(); };
+    host.panelScreenArea = [this] { return (panel && panel->isVisible() && !panelFx.isClosing()) ? panel->getScreenBounds() : juce::Rectangle<int>(); };
     root->addAndMakeVisible(*panel);
     panel->setVisible(false); panelFx.attach(panel.get());   // layoutPanel() fades it in when a band is selected
     panelFx.onTick = [this] { if (panel) panel->setArrowX(juce::jlimit(24, BandPanel::kW - 24, (int) panelCx - panel->getX())); };
@@ -337,7 +343,11 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
     if (tgt >= 0 && !ps.b[(size_t) tgt].on.getBool()) tgt = -1;
     if (tgt >= 0) { bubble->band = tgt; bubbleSeen = now; }
     else if (bubble->isMouseOver(true) || bubble->busy() || juce::Component::getCurrentlyModalComponent() != nullptr) bubbleSeen = now;
-    bubble->wantShown = bubble->band >= 0 && (now - bubbleSeen) < 2000.0 && !pop;   // stays (power shown red) after the band is disabled so it can be re-enabled
+    // never next to the band panel for the same band (Pro-Q style: the panel replaces the bubble for the selected band)
+    const bool panelCovers = panel->isVisible() && !panelFx.isClosing() && plot->hasSelection() && bubble->band >= 0 && plot->isMulti(bubble->band);
+    const bool plotDrag = plot->dragBand() >= 0;   // hidden at once while any node is being dragged
+    bubble->wantShown = bubble->band >= 0 && (now - bubbleSeen) < 2000.0 && !pop && !panelCovers && !plotDrag;
+    if (plotDrag && !bubble->busy() && bubble->isVisible()) { bubble->setAlpha(0.0f); bubble->setVisible(false); }   // instant, no fade   // stays (power shown red) after the band is disabled so it can be re-enabled
     if (bubble->band >= 0 && bubble->isVisible()) {
         const auto pb = plot->getBounds(); const auto hp = plot->handlePosition(bubble->band);
         const int W = NodeBubble::kW, H = NodeBubble::kH;
@@ -356,7 +366,7 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
             if (std::abs(cl.getY() - r.getY()) > 0.5f && k < 2) sc += 400.0f;                   // would slide over the node
             r = cl;
             for (auto& o : others) if (r.expanded(14.0f).contains(o)) sc += 1000.0f;
-            if (! pnl.isEmpty()) { const auto ov = r.getIntersection(pnl); sc += ov.getWidth() * ov.getHeight() * 0.05f; }
+            if (! pnl.isEmpty() && r.intersects(pnl)) { const auto ov = r.getIntersection(pnl); sc += 2000.0f + ov.getWidth() * ov.getHeight() * 0.05f; }   // never touch the band panel
             if (r.expanded(8.0f).contains(juce::Point<float>(hx, hy))) sc += 5000.0f;            // never cover the node itself
             if (k >= 2) sc += 40.0f;                                                             // prefer vertical placement
             if (k != bubbleSide) sc += 60.0f;                                                    // hysteresis: avoid flicker while dragging
@@ -376,11 +386,24 @@ void FidiuSplitEQAudioProcessorEditor::layoutPanel() {
     const int h = panel->wantedHeight(), w = BandPanel::kW; const auto pb = plot->getBounds();
     const float cx = (float) pb.getX() + plot->xCentre(plot->sel);
     int x = juce::jlimit(pb.getX() + 8, pb.getRight() - 64 - w, (int) cx - w / 2);
-    const int y = pb.getBottom() - h - 34 - (prefs().piano ? (int) PlotComponent::kPianoH : 0);
+    int y = pb.getBottom() - h - 34 - (prefs().piano ? (int) PlotComponent::kPianoH : 0);
+    // collision avoidance: the panel must never cover the active node
+    bool above = false;
+    {   const auto hp = plot->handlePosition(plot->sel); const float nx = (float) pb.getX() + hp.x, ny = (float) pb.getY() + hp.y;
+        auto hit = [&](int rx, int ry) { return juce::Rectangle<float>((float) rx, (float) ry, (float) w, (float) h).expanded(26.0f).contains(juce::Point<float>(nx, ny)); };
+        if (hit(x, y)) {
+            const int right = juce::jlimit(pb.getX() + 8, pb.getRight() - 64 - w, (int) nx + 44);       // 1) slide to the right of the node (node in the far-left, < ~200 Hz)
+            const int left  = (int) nx - 44 - w;                                                           //    or to its left
+            if (!hit(right, y)) x = right;
+            else if (left >= pb.getX() + 8 && !hit(left, y)) x = left;
+            else { y = juce::jmax(pb.getY() + 8, (int) ny - h - 34); above = true; }                        // 2) lift it above the node
+        }
+        if (!above && ny > (float) pb.getY() + pb.getHeight() * 0.67f && hit(x, y - 0)) { y = juce::jmax(pb.getY() + 8, (int) ny - h - 34); above = true; }
+    }
     panelCx = cx; const juce::Rectangle<int> target(x, y, w, h);
     if (!panel->isVisible() || panelFx.isClosing()) { panelFx.setTarget(target); panelFx.show(0); }   // opening (a hover trigger would pass ~70 ms here)
     else panelFx.setTarget(target);                                                                       // already shown: only the position glides, no new fade-in
-    panel->setArrowX(juce::jlimit(24, w - 24, (int) cx - panel->getX()));
+    panel->setArrowX(above || x != juce::jlimit(pb.getX() + 8, pb.getRight() - 64 - w, (int) cx - w / 2) ? -1 : juce::jlimit(24, w - 24, (int) cx - panel->getX()));
 }
 
 // ------------------------------------------------------------------------------------------------ painting
@@ -435,7 +458,7 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
 
 // ------------------------------------------------------------------------------------------------ timer
 void FidiuSplitEQAudioProcessorEditor::timerCallback() {
-    if (building) return;
+    if (building || isShuttingDown.load(std::memory_order_acquire)) return;
     { const double nowMs = juce::Time::getMillisecondCounterHiRes(); serviceGl(nowMs); watchFocus(nowMs); }
     if (!plot || !panelPtr || !meters) return;
     plot->glActive.store(glAttached && !gl->failed.load());

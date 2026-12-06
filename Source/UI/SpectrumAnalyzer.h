@@ -37,7 +37,8 @@ public:
         snap[0].trans = snap[1].trans = workT; snap[0].tonal = snap[1].tonal = workN; snap[0].comp = snap[1].comp = workC;
         buildLut();
     }
-    ~SpectrumAnalyzer() override { stopThread(1500); }
+    // The editor calls requestStop() first thing in its destructor, so the thread has had the whole teardown to leave; wait() is woken by notify().
+    ~SpectrumAnalyzer() override { signalThreadShouldExit(); notify(); stopThread(100); }
 
     void start() { if (!isThreadRunning()) startThread(juce::Thread::Priority::low); }
     void requestStop() { signalThreadShouldExit(); notify(); }   // non-blocking; the destructor still joins

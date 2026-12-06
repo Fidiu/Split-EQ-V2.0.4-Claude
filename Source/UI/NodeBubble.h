@@ -18,6 +18,14 @@ public:
     int band = -1;
     bool wantShown = false;
     bool isEditing() const { return editor != nullptr; }
+    // nodes win over the bubble: near any other node (or the paired T / N node) the click falls through to the plot
+    bool hitTest(int x, int y) override {
+        if (band >= 0 && !isEditing()) {
+            const auto p = juce::Point<float>((float) (getX() + x), (float) (getY() + y)) - plot.getPosition().toFloat();
+            for (auto& o : plot.otherHandlePoints(band)) if (o.getDistanceFrom(p) < 16.0f) return false;
+        }
+        return juce::Component::hitTest(x, y);
+    }
     bool busy() const { return editor != nullptr || dragging >= 0; }
     ~NodeBubble() override { if (dragging >= 0 && band >= 0) { phOf(dragging).end(); dragging = -1; } }
     void cancelInteraction() { if (dragging >= 0 && band >= 0) { phOf(dragging).end(); } dragging = -1; }
