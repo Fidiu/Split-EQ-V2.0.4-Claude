@@ -144,24 +144,10 @@ private:
                 float sq = 0, pk = 0; int n = 0; for (int b = b0; b <= b1; ++b) { const float m = data[(size_t) b] * invHalf; sq += m * m; pk = std::max(pk, m); ++n; }
                 // A column at high frequency spans dozens of zero-padded bins, while a harmonic occupies only ~4-6 of them: a power average would dilute it
                 // by 10 dB or more and make the highs sag (tilt looks "cancelled"). Peak-weighted, like a point-sampled analyzer: peaks keep their true level.
-                const float m = 0.25f * std::sqrt(sq / (float) juce::jmax(1, n)) + 0.75f * pk;
+                const float m = pk;   // 100% peak per pixel column (Pro-Q 4)
                 v = juce::jlimit(-124.0f, 12.0f, std::log(m + 1e-7f) * 8.685889638f + 18.0f);
             }
             out[i] = juce::jlimit(-124.0f, 6.0f, v + fineTilt[i]);
-        }
-        FineArr t = out; for (size_t i = 1; i + 1 < kFine; ++i) out[i] = 0.25f * t[i - 1] + 0.5f * t[i] + 0.25f * t[i + 1];   // light 3-tap, keeps narrow peaks
-        // Valley calming: peaks stay as they are, but dips below the local mean are pulled towards it (kills the narrow micro-oscillations between
-        // harmonics), then valleys are deepened by up to 3 dB relative to the local peak envelope (Pro-Q-like lower, quieter floor).
-        t = out;
-        for (size_t i = 0; i < kFine; ++i) {
-            float wv = 0, ws = 0, env = t[i];
-            for (int k = -8; k <= 8; ++k) { const size_t j = (size_t) juce::jlimit(0, (int) kFine - 1, (int) i + k); const float w = lut.gv[(size_t) (k + 8)]; wv += t[j] * w; ws += w; }
-            wv /= ws;
-            for (int k = -20; k <= 20; k += 2) env = std::max(env, t[(size_t) juce::jlimit(0, (int) kFine - 1, (int) i + k)]);
-            const float dip = wv - t[i];
-            float v = dip > 0.0f ? t[i] + dip * juce::jlimit(0.0f, 1.0f, dip / 8.0f) * 0.55f * juce::jlimit(0.0f, 1.0f, (18.0f - dip) / 6.0f) : t[i];   // deep valleys (dip > 18 dB) stay deep
-            v -= juce::jlimit(0.0f, 1.0f, (env - wv) / 24.0f) * 3.0f;
-            out[i] = v;
         }
     }
 
@@ -240,15 +226,8 @@ private:
                             ft[i] = std::log(std::max(avgPT[i], 1e-13f)) * 4.34294482f; fn[i] = std::log(std::max(avgPN[i], 1e-13f)) * 4.34294482f;
                         }
                     }
-                    // valleys (far below the local envelope) rise 3x slower than peaks: spikes of noise between harmonics barely register
-                    const float riseV = coef(kRiseTau[speed] * 3.0);
                     auto upd = [&](FineArr& w, const FineArr& tg) {
-                        FineArr prev = w;
-                        for (size_t i = 0; i < kFine; ++i) {
-                            float env = prev[i]; for (int k = -10; k <= 10; k += 2) env = std::max(env, prev[(size_t) juce::jlimit(0, (int) kFine - 1, (int) i + k)]);
-                            const float r = (env - prev[i] > 10.0f) ? riseV : rise;
-                            w[i] += (tg[i] - w[i]) * (tg[i] > w[i] ? r : fall);
-                        }
+                        for (size_t i = 0; i < kFine; ++i) w[i] += (tg[i] - w[i]) * (tg[i] > w[i] ? rise : fall);
                     };
                     upd(workFT, ft); upd(workFN, fn);
                 } else for (size_t i = 0; i < kFine; ++i) { workFT[i] = workFT[i] * (1 - pull) - 70.0f * pull; workFN[i] = workFN[i] * (1 - pull) - 70.0f * pull; }
