@@ -27,7 +27,7 @@ public:
     explicit SpectrumAnalyzer(FidiuSplitEQAudioProcessor& p)
         : juce::Thread("Fidiu Spectrum Analyzer"), proc(p), fft(FidiuSplitEQAudioProcessor::kFftOrder),
           window((size_t) kFft, juce::dsp::WindowingFunction<float>::hann),
-          fftHi(14), windowHi((size_t) kFftHi, juce::dsp::WindowingFunction<float>::hann)
+          fftHi(14), windowHi((size_t) kFftHi, juce::dsp::WindowingFunction<float>::blackmanHarris)   // -92 dB sidelobes: no leakage "skirts" or hash between harmonics
     {
         speedP = proc.apvts.getRawParameterValue("analyzerSpeed");
         maskP = proc.apvts.getRawParameterValue("maskingOn");
