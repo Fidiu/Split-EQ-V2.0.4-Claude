@@ -59,7 +59,6 @@ private:
     std::unique_ptr<fidiu::ui::NodeBubble> bubble; double bubbleSeen = 0; int bubbleCreatedSeen = -1; int bubbleSide = 0;
     void updateBubble();
     std::unique_ptr<Meters> meters;
-    std::unique_ptr<juce::DropShadower> popShadow;
     std::unique_ptr<juce::Component> pop; juce::Component* popAnchor = nullptr; int popKind = -1;
     std::unique_ptr<fidiu::ui::InstanceOverlay> instOverlay;
     
@@ -76,6 +75,14 @@ private:
     juce::String hintText; juce::String toastText; double toastUntil = 0;
     fidiu::ui::BandPanel* panelPtr = nullptr;
     float scale = 1.0f; double glAttachedAt = 0.0; int themeShown = 0;
+    // lifetime / re-entrancy guards
+    bool building = false;              // build() or the destructor is tearing components down: timers / commits / callbacks must not touch them
+    bool inCommit = false;              // commit() re-entrancy guard (a refresh must never trigger another commit)
+    // OpenGL lifecycle (deferred attach, health check, crash sentinel)
+    bool glWanted = false, glGaveUp = false; double showSince = 0.0, glHealthySince = 0.0;
+    void attachGl();
+    void detachGl();
+    void serviceGl(double now);
 
     // undo / redo (snapshots of the parameter tree)
     std::vector<juce::ValueTree> history; int histIdx = -1; bool restoring = false;

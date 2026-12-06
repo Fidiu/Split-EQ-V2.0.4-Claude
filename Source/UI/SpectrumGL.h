@@ -4,6 +4,8 @@
 // The CPU therefore only produces ~700 floats per curve per frame and stays free for audio processing.
 #include <juce_opengl/juce_opengl.h>
 #include <vector>
+#include <cmath>
+#include <algorithm>
 
 namespace fidiu::ui {
 
@@ -44,9 +46,12 @@ public:
                && flat->addFragmentShader(juce::OpenGLHelpers::translateFragmentShaderToV3(fsFlat)) && flat->link();
         ok = ok && grad->addVertexShader(juce::OpenGLHelpers::translateVertexShaderToV3(vs))
                && grad->addFragmentShader(juce::OpenGLHelpers::translateFragmentShaderToV3(fsGrad)) && grad->link();
-        failed.store(!ok);
+        vbo = 0; vao = 0;
         glGenBuffers(1, &vbo);
-        if (glGenVertexArrays != nullptr) glGenVertexArrays(1, &vao);
+        if (vbo == 0) ok = false;                                              // no buffer object -> never draw
+        if (ok && glGenVertexArrays != nullptr) glGenVertexArrays(1, &vao);
+        if (!ok) { flat.reset(); grad.reset(); }                               // compile / link failure: release and let the editor fall back to CPU
+        failed.store(!ok);
     }
 
     void openGLContextClosing() override {
@@ -66,8 +71,9 @@ public:
             valid = scene.valid; plot = scene.plot; page = scene.page; c0 = scene.bg0; c1 = scene.bg1; c2 = scene.bg2; radial = scene.radial;
             rs = scene.rootScale; ew = scene.editorW; eh = scene.editorH; layers = scene.layers;
         }
-        const float sc = (float) ctx.getRenderingScale();
+        const float sc = juce::jmax(0.5f, (float) ctx.getRenderingScale());
         const float W = (float) ew * sc, H = (float) eh * sc;
+        if (W < 2.0f || H < 2.0f || vbo == 0) return;                          // window not laid out yet / minimised
 
         glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         glClearColor(page.getFloatRed(), page.getFloatGreen(), page.getFloatBlue(), 1.0f); glClear(GL_COLOR_BUFFER_BIT);
@@ -79,7 +85,7 @@ public:
         const float k = rs * sc;                                   // root -> framebuffer px
         const float px = plot.getX() * k, py = plot.getY() * k, pw = plot.getWidth() * k, ph = plot.getHeight() * k;
         glEnable(GL_SCISSOR_TEST);
-        glScissor((GLint) std::floor(px), (GLint) std::floor(H - (py + ph)), (GLsizei) std::ceil(pw), (GLsizei) std::ceil(ph));
+        glScissor((GLint) std::max(0.0f, std::floor(px)), (GLint) std::max(0.0f, std::floor(H - (py + ph))), (GLsizei) std::max(0.0f, std::ceil(pw)), (GLsizei) std::max(0.0f, std::ceil(ph)));
 
         // --- background (radial gradient like the preview's Pro Studio plot) ---
         {
@@ -98,6 +104,8 @@ public:
         std::vector<float> v;
         for (const auto& L : layers) {
             const size_t n = L.pts.size(); if (n < 2) continue;
+            bool finite = true; for (auto& q : L.pts) if (!std::isfinite(q.x) || !std::isfinite(q.y)) { finite = false; break; }
+            if (!finite || !std::isfinite(L.baseline)) continue;                 // never feed NaN / inf to the driver
             v.clear(); v.reserve(n * 4);
             for (auto& p : L.pts) { v.push_back(p.x * k); v.push_back(p.y * k); v.push_back(p.x * k); v.push_back(L.baseline * k); }
             setU4(*flat, "c", L.colour, L.fillAlpha); setU3(*flat, "gr", L.gradTop * k, L.baseline * k, L.fillBottomMul);

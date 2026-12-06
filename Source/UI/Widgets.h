@@ -319,6 +319,7 @@ public:
         editor.setJustification(juce::Justification::centred); editor.setFont(mono(11.0f)); editor.addListener(this);
         editor.setIndents(0, 0); editor.setBorder(juce::BorderSize<int>(0));
     }
+    ~FKnob() override { editor.removeListener(this); editor.setVisible(false); }   // no listener callbacks while the knob is being destroyed
     float value() const { return cfg.param.get(); }
     void refresh() {
         const float v = cfg.param.get(); const bool a = cfg.autoParam.valid() && cfg.autoParam.getBool();
@@ -415,9 +416,12 @@ private:
         }
         repaint();
     }
-    void textEditorReturnKeyPressed(juce::TextEditor&) override { finishEdit(true); }
-    void textEditorEscapeKeyPressed(juce::TextEditor&) override { finishEdit(false); }
-    void textEditorFocusLost(juce::TextEditor&) override { finishEdit(true); }
+    // The edit is finished from a deferred message, never from inside the TextEditor's own key / focus callback: finishing there ran
+    // onCommit -> editor commit() -> panel refresh while the focus change (or a panel rebuild) was still in progress.
+    void deferFinish(bool apply) { juce::Component::SafePointer<FKnob> sp(this); juce::MessageManager::callAsync([sp, apply] { if (sp != nullptr) sp->finishEdit(apply); }); }
+    void textEditorReturnKeyPressed(juce::TextEditor&) override { deferFinish(true); }
+    void textEditorEscapeKeyPressed(juce::TextEditor&) override { deferFinish(false); }
+    void textEditorFocusLost(juce::TextEditor&) override { deferFinish(true); }
 };
 
 // ----------------------------------------------------------------------------------------------

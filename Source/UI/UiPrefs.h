@@ -40,6 +40,20 @@ struct UiPrefs {
     }
 };
 
+// OpenGL crash sentinel. A small marker file is written right before an OpenGL context is attached to the editor and removed
+// once the renderer has produced healthy frames for a few seconds. If the host dies in between (driver / DPI / window-hierarchy
+// problems), the marker is still there at the next start and GPU drawing is switched off automatically (CPU fallback), so one bad
+// session can never turn into a crash loop. A marker younger than 20 s is ignored (another live instance may be initialising).
+struct GlGuard {
+    static juce::File file() { return UiPrefs::file().getSiblingFile("gl_init.guard"); }
+    static bool crashedLastTime() {
+        const auto f = file(); if (!f.existsAsFile()) return false;
+        return (juce::Time::getCurrentTime() - f.getLastModificationTime()).inSeconds() > 20.0;
+    }
+    static void arm() { const auto f = file(); if (!f.existsAsFile()) f.replaceWithText("armed"); }
+    static void disarm() { const auto f = file(); if (f.existsAsFile()) f.deleteFile(); }
+};
+
 inline UiPrefs& prefs() {
     static UiPrefs p = [] { UiPrefs q; q.load(); return q; }();
     return p;

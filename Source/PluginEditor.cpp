@@ -54,27 +54,74 @@ FidiuSplitEQAudioProcessorEditor::FidiuSplitEQAudioProcessorEditor(FidiuSplitEQA
 }
 
 FidiuSplitEQAudioProcessorEditor::~FidiuSplitEQAudioProcessorEditor() {
-    stopTimer(); closePop(); instOverlay.reset();
-    if (glContext.isAttached()) glContext.detach();
+    stopTimer(); building = true;
+    juce::PopupMenu::dismissAllActiveMenus();      // menu item callbacks must not fire into a half-destroyed editor
+    closePop(); instOverlay.reset();
+    detachGl();                                     // stops the render thread before any component it could read is destroyed
     analyzer.setActive(false);
+    panelPtr = nullptr; bubble.reset(); panel.reset(); plot.reset(); meters.reset();
+    if (root) { root->setLookAndFeel(nullptr); root->removeAllChildren(); }
+    root.reset();
 }
 
+// OpenGL lifecycle. The context is never attached from the constructor: the editor must be showing, own a native peer and have a size
+// (hosts create the window first and show it later; attaching earlier is what crashes some hosts). It is detached whenever the window is
+// hidden / loses its peer, health-checked, and protected by a crash sentinel (see GlGuard in UiPrefs.h).
 void FidiuSplitEQAudioProcessorEditor::updateGl() {
-    const bool want = prefs().gpu;
-    if (want && !glContext.isAttached()) {
-        glContext.setRenderer(this); glContext.setComponentPaintingEnabled(true); glContext.setContinuousRepainting(true); glContext.setSwapInterval(1);
-        glContext.attachTo(*this); glAttachedAt = juce::Time::getMillisecondCounterHiRes();
-    } else if (!want && glContext.isAttached()) { glContext.detach(); }
-    glAttached = glContext.isAttached();
-    if (plot) plot->glActive.store(glAttached && !gl->failed.load());
+    static bool sentinelChecked = false;
+    if (!sentinelChecked) {
+        sentinelChecked = true;
+        if (prefs().gpu && GlGuard::crashedLastTime()) { prefs().gpu = false; prefs().save(); GlGuard::disarm(); toast(tr("GPU rendering was switched off after a previous crash - click GPU to retry", "Randarea GPU a fost oprit\304\203 dup\304\203 un crash anterior - apas\304\203 GPU ca s\304\203 re\303\256ncerci")); }
+    }
+    glWanted = prefs().gpu;
+    if (glWanted) { glGaveUp = false; gl->failed.store(false); }
+    else if (glContext.isAttached()) detachGl();
+    if (plot) plot->glActive.store(glContext.isAttached() && !gl->failed.load());
     repaint();
+}
+
+void FidiuSplitEQAudioProcessorEditor::attachGl() {
+    if (glContext.isAttached() || building) return;
+    GlGuard::arm();
+    gl->lastFrameMs.store(0.0);
+    glContext.setRenderer(this); glContext.setComponentPaintingEnabled(true); glContext.setContinuousRepainting(true);
+    glContext.setMultisamplingEnabled(false); glContext.setSwapInterval(1);
+    glContext.attachTo(*this);
+    glAttachedAt = juce::Time::getMillisecondCounterHiRes(); glHealthySince = 0.0; glAttached = glContext.isAttached();
+}
+
+void FidiuSplitEQAudioProcessorEditor::detachGl() {
+    if (glContext.isAttached()) glContext.detach();
+    glAttached = false; glHealthySince = 0.0;
+    GlGuard::disarm();                               // a clean detach means the session did not crash
+    if (plot) plot->glActive.store(false);
+    if (! building) repaint();
+}
+
+void FidiuSplitEQAudioProcessorEditor::serviceGl(double now) {
+    const bool ready = isShowing() && getPeer() != nullptr && getWidth() > 0 && getHeight() > 0;
+    if (!ready) { showSince = 0.0; if (glContext.isAttached()) detachGl(); return; }
+    if (showSince <= 0.0) showSince = now;
+    if (glWanted && !glGaveUp && !glContext.isAttached() && now - showSince > 450.0) attachGl();
+    if (glContext.isAttached()) {
+        const double last = gl->lastFrameMs.load();
+        if (gl->failed.load() || (last <= 0.0 && now - glAttachedAt > 2500.0)) { glGaveUp = true; detachGl(); gl->failed.store(true); }
+        else if (last > 0.0) { if (glHealthySince <= 0.0) glHealthySince = now; if (now - glHealthySince > 6000.0) GlGuard::disarm(); }
+    }
+    glAttached = glContext.isAttached();
 }
 
 // ------------------------------------------------------------------------------------------------ helpers
 fidiu::ui::Ctx FidiuSplitEQAudioProcessorEditor::ctx() {
-    return { proc, ps, [this] { commit(); }, [this] { return plot->sel; }, [this](const juce::String& s) { toast(s); } };
+    return { proc, ps, [this] { commit(); }, [this] { return plot ? plot->sel : 0; }, [this](const juce::String& s) { toast(s); } };
 }
-void FidiuSplitEQAudioProcessorEditor::commit() { if (!restoring) pushHistory(); if (panelPtr) panelPtr->refresh(); repaint(); }
+void FidiuSplitEQAudioProcessorEditor::commit() {
+    if (building || inCommit) return;
+    const juce::ScopedValueSetter<bool> guard(inCommit, true);
+    if (!restoring) pushHistory();
+    if (panelPtr) panelPtr->refresh();
+    repaint();
+}
 
 void FidiuSplitEQAudioProcessorEditor::pushHistory() {
     auto st = proc.apvts.copyState();
@@ -97,10 +144,11 @@ juce::String FidiuSplitEQAudioProcessorEditor::outLabel() const { const int a = 
 // ------------------------------------------------------------------------------------------------ build
 void FidiuSplitEQAudioProcessorEditor::rebuildLater() {
     juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor> sp(this);
-    juce::MessageManager::callAsync([sp] { if (sp) { sp->closePop(); sp->instOverlay.reset(); sp->build(); sp->resized(); sp->repaint(); } });
+    juce::MessageManager::callAsync([sp] { if (sp != nullptr && ! sp->building) { sp->closePop(); sp->instOverlay.reset(); sp->build(); sp->resized(); sp->repaint(); } });
 }
 
 void FidiuSplitEQAudioProcessorEditor::build() {
+    const juce::ScopedValueSetter<bool> buildGuard(building, true);   // timers / commits / deferred callbacks are inert while components are replaced
     closePop(); panelPtr = nullptr; instOverlay.reset(); bubble.reset(); panel.reset(); plot.reset(); meters.reset(); root->removeAllChildren();
     setCurrentTheme(fidiu::ui::sanitizeThemeIndex(proc.uiTheme.load()));
     static FidiuLookAndFeel laf; juce::Desktop::getInstance().getDefaultLookAndFeel(); root->setLookAndFeel(&laf);
@@ -139,8 +187,8 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     bRange.onClick = [this] { juce::PopupMenu m; static const char* n[5] = { "Auto", "3 dB", "6 dB", "12 dB", "30 dB" };
         for (int i = 0; i < 5; ++i) m.addItem(n[i], true, prefs().rangeMode == i, [i] { prefs().rangeMode = i; prefs().save(); });
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&bRange)); };
-    bSketch.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::pencil(g, r, c); }); bSketch.onClick = [this] { plot->setSketch(!plot->sketchOn()); };
-    bPiano.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::piano(g, r, c); }); bPiano.onClick = [this] { plot->togglePiano(); layoutRoot(); };
+    bSketch.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::pencil(g, r, c); }); bSketch.onClick = [this] { if (plot) plot->setSketch(!plot->sketchOn()); };
+    bPiano.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::piano(g, r, c); }); bPiano.onClick = [this] { if (plot) { plot->togglePiano(); layoutRoot(); } };
     for (auto* b : { &chT, &chN, &chGpu, &chMask, &bRange, &bSketch, &bPiano }) root->addAndMakeVisible(*b);
 
     // top bar
@@ -168,7 +216,8 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     bbHF.chevron(); bbHF.accent(pal().green);
     bbHF.onClick = [this] { juce::PopupMenu m; const int cur = ps.g.phase.getInt(); static const char* n[3] = { "Zero Latency", "Natural Phase", "Linear Phase" };
         static const char* d[3] = { "classic IIR, 0 samples", "analog-matched IIR, 0 samples", "FIR, symmetric kernels, reports latency" };
-        for (int i = 0; i < 3; ++i) m.addItem(juce::String(n[i]) + "   -   " + d[i], true, i == cur, [this, i] { ps.g.phase.commit((float) i); commit(); });
+        juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor> sp(this);
+        for (int i = 0; i < 3; ++i) m.addItem(juce::String(n[i]) + "   -   " + d[i], true, i == cur, [sp, i] { if (sp == nullptr) return; sp->ps.g.phase.commit((float) i); sp->commit(); });
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&bbHF)); };
     bbBands.setButtonText(tr("All bands", "Toate benzile")); bbBands.onClick = [this] { showPop(4, bbBands); };
     bbInst.dot([] { return pal().green; }); bbInst.textFn([this] { return proc.getInstanceDisplayName(); }); bbInst.onClick = [this] { toggleInstOverlay(); };
@@ -184,6 +233,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
 
 // ------------------------------------------------------------------------------------------------ layout
 void FidiuSplitEQAudioProcessorEditor::resized() {
+    if (!root) return;
     scale = (float) getWidth() / (float) kW;
     root->setBounds(0, 0, kW, kH); root->setTransform(juce::AffineTransform::scale(scale));
     saveSize(); layoutRoot();
@@ -221,7 +271,7 @@ void FidiuSplitEQAudioProcessorEditor::layoutTopBottom() {
 }
 
 void FidiuSplitEQAudioProcessorEditor::updateBubble() {
-    if (!bubble || !plot) return;
+    if (!bubble || !plot || !panel || building) return;
     const double now = juce::Time::getMillisecondCounterHiRes();
     int tgt = plot->dragBand();
     if (tgt < 0) tgt = plot->bubbleCandidate();
@@ -278,6 +328,7 @@ void FidiuSplitEQAudioProcessorEditor::paint(juce::Graphics& g) { if (!glAttache
 void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
     const auto& p = pal();
     if (!glAttached || gl->failed.load()) g.fillAll(p.page);
+    if (pop) juce::DropShadow(juce::Colours::black.withAlpha(0.5f), 20, { 0, 6 }).drawForRectangle(g, pop->getBounds());   // painted, not a native shadow window
     // top bar
     // Pro-Q style floating header: no bar, controls sit directly on the page; the brand hangs from the top as a plate.
     juce::ColourGradient tg(p.page.withAlpha(0.0f), 0, (float) kTop - 10, p.page.withAlpha(0.0f), 0, (float) kTop, false); juce::ignoreUnused(tg);
@@ -304,12 +355,9 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
 
 // ------------------------------------------------------------------------------------------------ timer
 void FidiuSplitEQAudioProcessorEditor::timerCallback() {
-    if (!plot) return;
-    // GPU health: if the renderer never produced a frame, fall back to CPU painting.
-    if (glContext.isAttached()) {
-        const double now = juce::Time::getMillisecondCounterHiRes(); const double last = gl->lastFrameMs.load();
-        if (gl->failed.load() || (last <= 0.0 && now - glAttachedAt > 2500.0)) { glContext.detach(); glAttached = false; gl->failed.store(true); }
-    }
+    if (building) return;
+    serviceGl(juce::Time::getMillisecondCounterHiRes());
+    if (!plot || !panelPtr || !meters) return;
     plot->glActive.store(glAttached && !gl->failed.load());
     analyzer.setActive(prefs().anPre || prefs().anPost || prefs().anSC); analyzer.setFrozen(prefs().freeze);
 
@@ -330,7 +378,7 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
 }
 
 // ------------------------------------------------------------------------------------------------ popovers
-void FidiuSplitEQAudioProcessorEditor::closePop() { popShadow.reset(); pop.reset(); popAnchor = nullptr; popKind = -1; }
+void FidiuSplitEQAudioProcessorEditor::closePop() { pop.reset(); popAnchor = nullptr; popKind = -1; if (root && ! building) root->repaint(); }
 
 void FidiuSplitEQAudioProcessorEditor::showPop(int kind, juce::Component& anchor) {
     if (popKind == kind) { closePop(); return; }
@@ -353,8 +401,7 @@ void FidiuSplitEQAudioProcessorEditor::showPop(int kind, juce::Component& anchor
     if (kind == 5) x = kW - w - 14;
     y = juce::jlimit(kTop + 4, kH - kBottom - h - 4, y);
     p->setBounds(x, y, w, h); root->addAndMakeVisible(*p); p->toFront(false);
-    popShadow = std::make_unique<juce::DropShadower>(juce::DropShadow(juce::Colours::black.withAlpha(0.5f), 20, { 0, 6 })); popShadow->setOwner(p.get());
-    pop = std::move(p); popAnchor = &anchor; popKind = kind;
+    pop = std::move(p); popAnchor = &anchor; popKind = kind; root->repaint();
 }
 
 void FidiuSplitEQAudioProcessorEditor::mouseDown(const juce::MouseEvent& e) {
@@ -365,7 +412,7 @@ void FidiuSplitEQAudioProcessorEditor::mouseDown(const juce::MouseEvent& e) {
 
 void FidiuSplitEQAudioProcessorEditor::toggleInstOverlay() {
     if (instOverlay) { instOverlay.reset(); return; }
-    instOverlay = std::make_unique<InstanceOverlay>(proc); instOverlay->onClose = [this] { juce::MessageManager::callAsync([this] { instOverlay.reset(); }); };
+    instOverlay = std::make_unique<InstanceOverlay>(proc); { juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor> sp(this); instOverlay->onClose = [sp] { juce::MessageManager::callAsync([sp] { if (sp != nullptr && ! sp->building) sp->instOverlay.reset(); }); }; }
     root->addAndMakeVisible(*instOverlay); instOverlay->refresh(); layoutRoot();
 }
 
@@ -375,11 +422,12 @@ void FidiuSplitEQAudioProcessorEditor::presetStep(int d) {
 
 void FidiuSplitEQAudioProcessorEditor::showThemeMenu() {
     juce::PopupMenu m; const int cur = proc.uiTheme.load();
-    for (int i = 0; i < kNumThemes; ++i) m.addItem(themeName(i), true, i == cur, [this, i] { proc.uiTheme.store(i); proc.saveUserPreferences(); rebuildLater(); });
+    juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor> sp(this);
+    for (int i = 0; i < kNumThemes; ++i) m.addItem(themeName(i), true, i == cur, [sp, i] { if (sp == nullptr) return; sp->proc.uiTheme.store(i); sp->proc.saveUserPreferences(); sp->rebuildLater(); });
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&bTheme));
 }
 
 void FidiuSplitEQAudioProcessorEditor::showSizeMenu() {
-    juce::PopupMenu m; for (int pct : { 60, 75, 90, 100, 125, 150, 175 }) m.addItem(juce::String(pct) + " %", true, std::abs(scale * 100.0f - (float) pct) < 2.0f, [this, pct] { setSize(kW * pct / 100, kH * pct / 100); });
+    juce::PopupMenu m; for (int pct : { 60, 75, 90, 100, 125, 150, 175 }) m.addItem(juce::String(pct) + " %", true, std::abs(scale * 100.0f - (float) pct) < 2.0f, [sp = juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor>(this), pct] { if (sp != nullptr) sp->setSize(kW * pct / 100, kH * pct / 100); });
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&bbSize));
 }
