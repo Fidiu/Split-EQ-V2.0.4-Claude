@@ -2,12 +2,13 @@
 // Fidiu Split EQ V2.0.4 - true linear-phase engine (64-bit).
 //
 // The Transient and Tonal streams are filtered with symmetric (linear-phase) FIR kernels designed every few ms from the
-// *exact* magnitude responses of the 8 dynamic bands (static gain + live dynamics gain, all filter types and slopes,
+// *exact* magnitude responses of the 24 dynamic bands (static gain + live dynamics gain, all filter types and slopes,
 // Left / Right / Mid / Side targeting).  Convolution is uniform-partitioned FFT (block 256, 12 partitions, kernel 3071
 // taps) in double precision, with an output cross-fade whenever the kernel changes.  Nothing allocates after prepare().
 // Latency = kLatency samples (reported to the host by the processor).  Band dynamics detection keeps running on the
 // un-delayed signal, which behaves as look-ahead for the gain that is applied to the delayed audio.
 #include <array>
+#include "BandCount.h"
 #include <cmath>
 #include <complex>
 #include <vector>
@@ -58,7 +59,7 @@ public:
     static constexpr int G = 512;                 // log-frequency grid points for magnitude evaluation
     using Cx = std::complex<double>;
 
-    void prepare(double sampleRate, const std::array<DynamicSplitBand64, 8>* b) {
+    void prepare(double sampleRate, const std::array<DynamicSplitBand64, kNumBands>* b) {
         sr = std::max(8000.0, sampleRate); bands = b;
         fftP.init(NP); fftD.init(Fd);
         win.resize((size_t) Kt); for (int j = 0; j < Kt; ++j) win[(size_t) j] = 0.5 * (1.0 + std::cos(3.14159265358979323846 * (j - Half) / (double) (Half + 1)));
@@ -99,7 +100,7 @@ public:
     }
 
 private:
-    double sr = 48000.0; const std::array<DynamicSplitBand64, 8>* bands = nullptr;
+    double sr = 48000.0; const std::array<DynamicSplitBand64, kNumBands>* bands = nullptr;
     FftD fftP, fftD; std::vector<double> win, grid, binIdx;
     std::array<std::array<std::vector<double>, 2>, 2> inCur, inPrev, out;      // [stream][channel]
     std::array<std::array<std::vector<Cx>, 2>, 2> fdl;                         // [stream][inputCh] ring of P spectra
@@ -109,8 +110,8 @@ private:
     std::array<std::array<std::vector<double>, 2>, 2> dbCurve;                 // [stream][unused/b] scratch (dB per band is kept below)
     std::array<std::vector<double>, 4> mat;                                    // per-bin 2x2 matrix scratch
     int pos = 0, blockCounter = 0, ringPos = 0; bool sigValid = false;
-    std::array<double, 8 * 10> sig{};
-    std::array<std::array<std::array<double, G>, 2>, 8> bandDb{};              // [band][stream][grid]
+    std::array<double, kNumBands * 10> sig{};
+    std::array<std::array<std::array<double, G>, 2>, kNumBands> bandDb{};              // [band][stream][grid]
 
     static Cx cj(const Cx& a) noexcept { return Cx(a.real(), -a.imag()); }
 
@@ -121,12 +122,12 @@ private:
         for (int q : { 0, 3 }) for (int k = 0; k < NB; ++k) { const double a = -2.0 * 3.14159265358979323846 * (double) k * off / (double) NP; ker[s][slot][q][(size_t) (p * NB + k)] = Cx(std::cos(a), std::sin(a)); }
     }
 
-    void gatherSig(std::array<double, 80>& o) const noexcept {
-        for (int b = 0; b < 8; ++b) (*bands)[(size_t) b].linearParams(&o[(size_t) b * 10]);
+    void gatherSig(std::array<double, kNumBands * 10>& o) const noexcept {
+        for (int b = 0; b < kNumBands; ++b) (*bands)[(size_t) b].linearParams(&o[(size_t) b * 10]);
     }
 
     void evalCurves() noexcept {
-        for (int b = 0; b < 8; ++b) {
+        for (int b = 0; b < kNumBands; ++b) {
             const auto& bd = (*bands)[(size_t) b]; const double mix = sig[(size_t) b * 10];
             for (int s = 0; s < 2; ++s) {
                 auto& c = bandDb[(size_t) b][(size_t) s];
@@ -148,7 +149,7 @@ private:
         for (auto& m : mat) { std::fill(m.begin(), m.end(), 0.0); }
         for (int k = 0; k < FdBins; ++k) { mat[0][(size_t) k] = 1; mat[3][(size_t) k] = 1; }
         bool any = false;
-        for (int b = 0; b < 8; ++b) {
+        for (int b = 0; b < kNumBands; ++b) {
             const double mix = sig[(size_t) b * 10]; if (mix < 1.0e-4) continue;
             const int type = (int) sig[(size_t) b * 10 + 5]; const double gdb = sig[(size_t) b * 10 + 3 + s];
             const bool cut = type == 3 || type == 4 || type == 5;
@@ -204,7 +205,7 @@ private:
 
     void maybeUpdateKernels() noexcept {
         if (!bands) return;
-        std::array<double, 80> now{}; gatherSig(now);
+        std::array<double, kNumBands * 10> now{}; gatherSig(now);
         bool changed = !sigValid;
         if (sigValid) for (size_t i = 0; i < now.size(); ++i) if (std::abs(now[i] - sig[i]) > ((i % 10 == 1) ? 1e-5 : (i % 10 == 2 ? 1e-4 : 2e-4))) { changed = true; break; }
         if (!changed) return;

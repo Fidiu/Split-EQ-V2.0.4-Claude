@@ -18,7 +18,7 @@ public:
         auto prop = [this](PH BandHandles::* f, bool ratio) {
             return [this, f, ratio](float o, float n) {
                 if (std::abs(o) < 1e-6f && ratio) return; if (o == n) return;
-                for (int i = 0; i < 8; ++i) if (i != plot.sel && plot.isMulti(i)) { PH q = ps.b[(size_t) i].*f; const float v = q.get(); q.commit(ratio ? v * (n / o) : v + (n - o)); }
+                for (int i = 0; i < kNumBands; ++i) if (i != plot.sel && plot.isMulti(i)) { PH q = ps.b[(size_t) i].*f; const float v = q.get(); q.commit(ratio ? v * (n / o) : v + (n - o)); }
             };
         };
         auto mk = [&](FKnob::Cfg c) { auto k = std::make_unique<FKnob>(std::move(c)); addAndMakeVisible(*k); return k; };
@@ -39,7 +39,7 @@ public:
         dKnobs[3] = mk(dk("RATIO", pal().amber, [](float v) { return juce::String(v, 1) + ":1"; }));
         dKnobs[4] = mk(dk("ATK", pal().silver, [](float v) { return fmtMs(v); })); dKnobs[5] = mk(dk("REL", pal().silver, [](float v) { return fmtMs(v); }));
 
-        addAndMakeVisible(power); power.onClick = [this] { const bool v = !ps.b[(size_t) plot.sel].on.getBool(); for (int i = 0; i < 8; ++i) if (plot.isMulti(i)) ps.b[(size_t) i].on.commitBool(v); if (hooks.commit) hooks.commit(); };
+        addAndMakeVisible(power); power.onClick = [this] { const bool v = !ps.b[(size_t) plot.sel].on.getBool(); for (int i = 0; i < kNumBands; ++i) if (plot.isMulti(i)) ps.b[(size_t) i].on.commitBool(v); if (hooks.commit) hooks.commit(); };
         shape.icon([this](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::shape(g, r, c, typeNow()); });
         shape.chevron(); shape.alignLeft(); shape.textFn([this] { return PlotComponent::typeName(typeNow()); });
         addAndMakeVisible(shape); shape.onClick = [this] { showTypeMenu(); };
@@ -77,6 +77,7 @@ public:
     int wantedHeight() const { return kArrow + kMainH + (dynOpen ? kDynExtra : 0); }
     void setArrowX(int x) { arrowX = x; repaint(); }
 
+    void cancelInteraction() { for (auto& k : dKnobs) if (k) k->cancelInteraction(); }
     void refresh() {
         for (auto* k : allKnobs()) k->refresh();
         const auto& h = ps.b[(size_t) plot.sel];
@@ -176,7 +177,7 @@ private:
     void repaintDyn() { repaint(); }
 
     void stepBand(int d) {
-        std::vector<int> on; for (int i = 0; i < 8; ++i) if (ps.b[(size_t) i].on.getBool()) on.push_back(i);
+        std::vector<int> on; for (int i = 0; i < kNumBands; ++i) if (ps.b[(size_t) i].on.getBool()) on.push_back(i);
         if (on.empty()) return; int k = 0; for (size_t j = 0; j < on.size(); ++j) if (on[j] == plot.sel) k = (int) j;
         k = (k + d + (int) on.size()) % (int) on.size(); plot.selectOnly(on[(size_t) k]);
     }
@@ -188,7 +189,7 @@ private:
     void showTypeMenu() {
         juce::PopupMenu m; const int cur = typeNow();
         juce::Component::SafePointer<BandPanel> sp(this);
-        for (int t = 0; t < 6; ++t) m.addItem(PlotComponent::typeName(t), true, cur == t, [sp, t] { if (sp == nullptr) return; auto& s = *sp; for (int i = 0; i < 8; ++i) if (s.plot.isMulti(i)) s.ps.b[(size_t) i].type.commit((float) t); if (s.hooks.commit) s.hooks.commit(); });
+        for (int t = 0; t < 6; ++t) m.addItem(PlotComponent::typeName(t), true, cur == t, [sp, t] { if (sp == nullptr) return; auto& s = *sp; for (int i = 0; i < kNumBands; ++i) if (s.plot.isMulti(i)) s.ps.b[(size_t) i].type.commit((float) t); if (s.hooks.commit) s.hooks.commit(); });
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&shape).withMinimumWidth(shape.getWidth()));
     }
     void showSlopeMenu() {

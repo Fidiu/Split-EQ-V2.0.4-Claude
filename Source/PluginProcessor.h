@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdint>
 #include <vector>
+#include "DSP/BandCount.h"
 #include "DSP/StructuralSplitter.h"
 #include "DSP/DynamicSplitBand.h"
 #include "DSP/GlobalDynamics.h"
@@ -104,9 +105,9 @@ public:
     std::atomic<int> displayRangePreset{ 1 }; // 0=3dB, 1=6dB (Default), 2=9dB, 3=12dB, 4=24dB, 5=32dB
     std::atomic<bool> displayRangeAuto{ true };
     std::atomic<int> displayRangeLatchedPreset{ -1 }; // -1=base preset, 0..5=latched expanded tier
-    std::array<std::atomic<float>, 8> bandGainReductionDb;
-    std::array<std::atomic<float>, 8> bandTransGrDb;
-    std::array<std::atomic<float>, 8> bandTonalGrDb;
+    std::array<std::atomic<float>, fidiu::kNumBands> bandGainReductionDb;
+    std::array<std::atomic<float>, fidiu::kNumBands> bandTransGrDb;
+    std::array<std::atomic<float>, fidiu::kNumBands> bandTonalGrDb;
 
     std::shared_ptr<std::atomic<bool>> getAliveToken() const noexcept { return aliveToken; }
 
@@ -212,7 +213,7 @@ public:
     static constexpr int kLinearPhaseLatency = fidiu::LinearPhaseEngine::kLatency;
 private:
     fidiu::StructuralSplitter64 splitter;
-    std::array<fidiu::DynamicSplitBand64, 8> bands;
+    std::array<fidiu::DynamicSplitBand64, fidiu::kNumBands> bands;
     fidiu::GlobalDynamics64 globalDynamics;
     double currentSampleRate = 48000.0;
     int currentProgramIndex = 0; // Always starts on Fidiu Default (In == Out)
@@ -223,7 +224,7 @@ private:
 
     // Cached real-time atomic pointers (ZERO heap allocations / ZERO string ops on audio thread)
     CachedGlobalParams cachedGlobal;
-    std::array<CachedBandParams, 8> cachedBands{};
+    std::array<CachedBandParams, fidiu::kNumBands> cachedBands{};
 
     // Inter-instance DAW discovery & lifetime-safe shared audio ring
     uint64_t instanceId = 0;
@@ -256,8 +257,8 @@ private:
 
     // Click-free frequency-isolated Band Solo audition crossfade state (separate Transient & Tonal)
     double smoothSoloMix = 0.0;
-    std::array<double, 8> smoothBandSoloTransGain{};
-    std::array<double, 8> smoothBandSoloTonalGain{};
+    std::array<double, fidiu::kNumBands> smoothBandSoloTransGain{};
+    std::array<double, fidiu::kNumBands> smoothBandSoloTonalGain{};
 
     // A/B state compare slots (including per-slot preset metadata & modified baseline)
     int activeSlot = 0;

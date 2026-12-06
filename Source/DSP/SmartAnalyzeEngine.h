@@ -1,4 +1,5 @@
 #pragma once
+#include "BandCount.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -112,7 +113,7 @@ struct AnalyzeSolution {
     float recommendedSeparation = 55.0f;
     float recommendedDecayMs = 45.0f;
     float recommendedSensitivityDb = 0.0f;
-    std::array<AnalyzedBandPlan, 8> bands{};
+    std::array<AnalyzedBandPlan, kNumBands> bands{};
 };
 
 struct PeerAnalyzeSnapshot {
@@ -601,13 +602,13 @@ private:
         }
     }
 
-    static void initDefaultBandLayout(std::array<AnalyzedBandPlan, 8>& bands) noexcept {
+    static void initDefaultBandLayout(std::array<AnalyzedBandPlan, kNumBands>& bands) noexcept {
         static constexpr double kFreqs[8] = { 30.0, 95.0, 280.0, 1400.0, 3400.0, 10500.0, 180.0, 5600.0 };
         static constexpr FilterType kTypes[8] = {
             FilterType::LowCut, FilterType::Bell, FilterType::Bell, FilterType::Bell,
             FilterType::Bell, FilterType::HighShelf, FilterType::Bell, FilterType::Bell
         };
-        for (int i = 0; i < 8; ++i) {
+        for (int i = 0; i < kLegacyBands; ++i) {
             auto& b = bands[static_cast<size_t>(i)];
             b = AnalyzedBandPlan{};
             b.bandIndex = i;
@@ -617,9 +618,22 @@ private:
             b.q = (i == 0 || i == 5) ? 0.72 : 1.35;
             b.slopeIndex = (i == 0) ? 2 : 1;
         }
+        // Bands 9..24: disabled, neutral Bell, logically spread; Smart Analyze never turns them on by itself.
+        static constexpr double kExtra[kNumBands - kLegacyBands] = {
+            40.0, 90.0, 150.0, 200.0, 340.0, 500.0, 700.0, 1000.0, 1800.0, 2200.0, 3200.0, 4500.0, 7000.0, 8500.0, 12000.0, 16000.0 };
+        for (int i = kLegacyBands; i < kNumBands; ++i) {
+            auto& b = bands[static_cast<size_t>(i)];
+            b = AnalyzedBandPlan{};
+            b.bandIndex = i;
+            b.enabled = false;
+            b.type = FilterType::Bell;
+            b.freqHz = kExtra[i - kLegacyBands];
+            b.q = 1.35;
+            b.slopeIndex = 1;
+        }
     }
 
-    static void applyProfileCurve(AnalyzeProfile prof, std::array<AnalyzedBandPlan, 8>& b) noexcept {
+    static void applyProfileCurve(AnalyzeProfile prof, std::array<AnalyzedBandPlan, kNumBands>& b) noexcept {
         // Band 1: Rumble / Side Low-End Cleanup
         b[0].enabled = true;
         b[0].type = FilterType::LowCut;
@@ -715,7 +729,7 @@ private:
         }
     }
 
-    void detectAndNotchTonalResonances(std::array<AnalyzedBandPlan, 8>& bands) const noexcept {
+    void detectAndNotchTonalResonances(std::array<AnalyzedBandPlan, kNumBands>& bands) const noexcept {
         auto findPeakInBins = [&](size_t bStart, size_t bEnd, double& outFreq, double& outPromDb) {
             outFreq = 0.0;
             outPromDb = 0.0;

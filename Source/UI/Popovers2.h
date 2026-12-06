@@ -8,30 +8,60 @@ namespace fidiu::ui {
 // ------------------------------------------------------------------------------------------------
 class OverviewPop : public PopCard {
 public:
-    OverviewPop(Ctx c, PlotComponent& p) : cx(c), plot(p) {}
-    static constexpr int kW = 400, kH = 12 + 28 + 8 * 32 + 12;
-    void refresh() { repaint(); }
-    void paint(juce::Graphics& g) override {
-        PopCard::paint(g); const auto& pl = pal(); drawSection(g, tr("All bands", "Toate benzile"), { 14, 12, 200, 18 });
-        for (int i = 0; i < 8; ++i) {
-            auto& h = cx.ps.b[(size_t) i]; const bool on = h.on.getBool(); auto row = juce::Rectangle<int>(10, 36 + i * 32, getWidth() - 20, 30);
-            if (plot.isMulti(i)) { g.setColour(bandColour(i).withAlpha(0.14f)); g.fillRoundedRectangle(row.toFloat(), 7.0f); }
-            g.setColour(on ? bandColour(i) : pl.text3.withAlpha(0.5f)); g.fillEllipse((float) row.getX() + 8, (float) row.getCentreY() - 6, 12, 12);
-            g.setColour(juce::Colours::black.withAlpha(0.75f)); g.setFont(uiBold(9.0f)); g.drawText(juce::String(i + 1), row.withX(row.getX() + 8).withWidth(12), juce::Justification::centred);
-            g.setColour(on ? pl.text : pl.text3); g.setFont(uiSemi(12.0f)); g.drawText(PlotComponent::typeName(h.type.getInt()), row.withTrimmedLeft(30).withWidth(110), juce::Justification::centredLeft);
-            g.setFont(mono(11.0f)); g.drawText(fmtHz(h.freq.get()), row.withTrimmedLeft(140).withWidth(70), juce::Justification::centredLeft);
-            if (hasGain(h.type.getInt())) { g.setColour(on ? pl.amber : pl.text3); g.drawText(fmtDb(h.tGain.get()), row.withTrimmedLeft(212).withWidth(66), juce::Justification::centredLeft); g.setColour(on ? pl.sky : pl.text3); g.drawText(fmtDb(h.nGain.get()), row.withTrimmedLeft(280).withWidth(66), juce::Justification::centredLeft); }
-            g.setColour(on ? pl.green : pl.text3); g.setFont(uiBold(10.0f)); g.drawText(on ? "ON" : "OFF", row.removeFromRight(40), juce::Justification::centred);
-        }
+    // 24 rows no longer fit the 900 px window, so the rows live in a scrollable Viewport with a capped popover height.
+    static constexpr int kRow = 32, kHead = 36, kW = 400, kH = 340;
+    OverviewPop(Ctx c, PlotComponent& p) : cx(c), plot(p) {
+        rows.owner = this;
+        vp.setViewedComponent(&rows, false);
+        vp.setScrollBarsShown(true, false);
+        vp.setScrollBarThickness(8);
+        addAndMakeVisible(vp);
+        setSize(kW, kH);
+        vp.setViewPosition(0, juce::jmax(0, plot.sel * kRow - 2 * kRow));
     }
-    void mouseDown(const juce::MouseEvent& e) override {
-        const int i = (e.y - 36) / 32; if (i < 0 || i > 7) return;
-        if (e.x > getWidth() - 56) { cx.ps.b[(size_t) i].on.toggle(); cx.commit(); }
-        else if (e.mods.isShiftDown() || e.mods.isCommandDown()) plot.selectToggle(i); else plot.selectOnly(i);
-        repaint();
+    ~OverviewPop() override { rows.owner = nullptr; vp.setViewedComponent(nullptr, false); }
+    void refresh() { rows.repaint(); repaint(); }
+    void paint(juce::Graphics& g) override {
+        PopCard::paint(g);
+        drawSection(g, tr("All bands", "Toate benzile"), { 14, 12, 200, 18 });
+        int n = 0; for (int i = 0; i < kNumBands; ++i) n += cx.ps.b[(size_t) i].on.getBool() ? 1 : 0;
+        g.setColour(pal().text3); g.setFont(mono(10.5f));
+        g.drawText(juce::String(n) + " / " + juce::String(kNumBands), juce::Rectangle<int>(getWidth() - 14 - 80, 12, 80, 18), juce::Justification::centredRight);
+    }
+    void resized() override {
+        vp.setBounds(0, kHead, getWidth(), getHeight() - kHead - 8);
+        rows.setSize(vp.getMaximumVisibleWidth(), kNumBands * kRow + 4);
     }
 private:
+    struct Rows : public juce::Component {
+        OverviewPop* owner = nullptr;
+        void paint(juce::Graphics& g) override {
+            if (owner == nullptr) return;
+            auto& cx = owner->cx; auto& plot = owner->plot; const auto& pl = pal();
+            for (int i = 0; i < kNumBands; ++i) {
+                auto row = juce::Rectangle<int>(10, i * kRow, getWidth() - 20, 30);
+                if (!g.getClipBounds().intersects(row)) continue;
+                auto& h = cx.ps.b[(size_t) i]; const bool on = h.on.getBool();
+                if (plot.isMulti(i)) { g.setColour(bandColour(i).withAlpha(0.14f)); g.fillRoundedRectangle(row.toFloat(), 7.0f); }
+                g.setColour(on ? bandColour(i) : pl.text3.withAlpha(0.5f)); g.fillEllipse((float) row.getX() + 8, (float) row.getCentreY() - 6, 12, 12);
+                g.setColour(juce::Colours::black.withAlpha(0.75f)); g.setFont(uiBold(9.0f)); g.drawText(juce::String(i + 1), row.withX(row.getX() + 8).withWidth(12), juce::Justification::centred);
+                g.setColour(on ? pl.text : pl.text3); g.setFont(uiSemi(12.0f)); g.drawText(PlotComponent::typeName(h.type.getInt()), row.withTrimmedLeft(30).withWidth(110), juce::Justification::centredLeft);
+                g.setFont(mono(11.0f)); g.drawText(fmtHz(h.freq.get()), row.withTrimmedLeft(140).withWidth(70), juce::Justification::centredLeft);
+                if (hasGain(h.type.getInt())) { g.setColour(on ? pl.amber : pl.text3); g.drawText(fmtDb(h.tGain.get()), row.withTrimmedLeft(212).withWidth(66), juce::Justification::centredLeft); g.setColour(on ? pl.sky : pl.text3); g.drawText(fmtDb(h.nGain.get()), row.withTrimmedLeft(280).withWidth(66), juce::Justification::centredLeft); }
+                g.setColour(on ? pl.green : pl.text3); g.setFont(uiBold(10.0f)); g.drawText(on ? "ON" : "OFF", row.removeFromRight(40), juce::Justification::centred);
+            }
+        }
+        void mouseDown(const juce::MouseEvent& e) override {
+            if (owner == nullptr) return;
+            const int i = e.y / kRow; if (i < 0 || i >= kNumBands) return;
+            auto& cx = owner->cx; auto& plot = owner->plot;
+            if (e.x > getWidth() - 56) { cx.ps.b[(size_t) i].on.toggle(); cx.commit(); }
+            else if (e.mods.isShiftDown() || e.mods.isCommandDown()) plot.selectToggle(i); else plot.selectOnly(i);
+            repaint(); owner->repaint();
+        }
+    };
     Ctx cx; PlotComponent& plot;
+    juce::Viewport vp; Rows rows;
 };
 
 // ------------------------------------------------------------------------------------------------

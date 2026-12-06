@@ -1,6 +1,7 @@
 #pragma once
 // Thin parameter helpers shared by every UI component. All values are plain (un-normalised) host values.
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "../DSP/BandCount.h"
 
 namespace fidiu::ui {
 
@@ -45,11 +46,11 @@ struct GlobalHandles {
 inline bool hasGain(int type) noexcept { return type <= 2; }
 
 struct ParamSet {
-    std::array<BandHandles, 8> b;
+    std::array<BandHandles, kNumBands> b;
     GlobalHandles g;
     explicit ParamSet(juce::AudioProcessorValueTreeState& apvts) {
         auto P = [&](const juce::String& id) { return PH(apvts.getParameter(id)); };
-        for (int i = 0; i < 8; ++i) {
+        for (int i = 0; i < kNumBands; ++i) {
             const auto s = "b" + juce::String(i + 1) + "_";
             auto& x = b[(size_t) i];
             x.on = P(s + "on"); x.solo = P(s + "solo"); x.soloT = P(s + "soloTrans"); x.soloN = P(s + "soloTonal");

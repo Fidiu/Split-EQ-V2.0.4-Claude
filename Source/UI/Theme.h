@@ -1,4 +1,6 @@
 #pragma once
+#include <cmath>
+#include "../DSP/BandCount.h"
 // Fidiu Split EQ V2.0.4 - design tokens. Mirrors the browser preview 1:1 (default theme: "Pro Studio").
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <BinaryData.h>
@@ -66,7 +68,11 @@ inline Palette makePalette(int idx) {
 // Band colours (identical to the preview)
 inline juce::Colour bandColour(int i) {
     static const std::array<juce::uint32, 8> c = { 0xff38bdf8, 0xfff5a113, 0xffff6b7d, 0xff4ade80, 0xffb794ff, 0xffe0c07a, 0xff60a5fa, 0xfff9a8d4 };
-    return juce::Colour(c[(size_t) juce::jlimit(0, 7, i)]);
+    i = juce::jlimit(0, fidiu::kNumBands - 1, i);
+    if (i < 8) return juce::Colour(c[(size_t) i]);
+    // bands 9..24: golden-ratio hue walk so neighbouring extra bands stay distinguishable
+    const float hue = std::fmod(0.58f + 0.381966f * (float) (i - 8), 1.0f);
+    return juce::Colour::fromHSV(hue, (i % 2) ? 0.45f : 0.62f, (i % 3) ? 0.96f : 0.86f, 1.0f);
 }
 
 struct Fonts {
@@ -78,7 +84,9 @@ struct Fonts {
         mono    = juce::Typeface::createSystemTypefaceFor(BinaryData::JetBrainsMonoSemiBold_ttf, BinaryData::JetBrainsMonoSemiBold_ttfSize);
     }
 };
-inline Fonts& fonts() { static Fonts f; return f; }
+// Intentionally heap-allocated and never destroyed: a function-local static would be torn down at DLL unload, i.e. after the host / JUCE
+// have shut down (typeface caches, DirectWrite), which is a classic crash when several plugins share one host process.
+inline Fonts& fonts() { static Fonts& f = *new Fonts(); return f; }
 
 inline float rd(float h) { return std::max(11.0f, h * 1.06f); }   // slightly larger / never tiny: easier to read
 inline juce::Font ui(float h)    { return juce::Font(juce::FontOptions(fonts().regular).withHeight(rd(h))); }

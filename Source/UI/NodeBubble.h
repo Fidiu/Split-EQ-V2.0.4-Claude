@@ -19,6 +19,8 @@ public:
     bool wantShown = false;
     bool isEditing() const { return editor != nullptr; }
     bool busy() const { return editor != nullptr || dragging >= 0; }
+    ~NodeBubble() override { if (dragging >= 0 && band >= 0) { phOf(dragging).end(); dragging = -1; } }
+    void cancelInteraction() { if (dragging >= 0 && band >= 0) { phOf(dragging).end(); } dragging = -1; }
 
     void tick() {
         const float tgt = wantShown ? (isMouseOver(true) || busy() ? 1.0f : 0.86f) : 0.0f; float a = getAlpha();

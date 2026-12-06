@@ -319,7 +319,7 @@ public:
         editor.setJustification(juce::Justification::centred); editor.setFont(mono(11.0f)); editor.addListener(this);
         editor.setIndents(0, 0); editor.setBorder(juce::BorderSize<int>(0));
     }
-    ~FKnob() override { editor.removeListener(this); editor.setVisible(false); }   // no listener callbacks while the knob is being destroyed
+    ~FKnob() override { editor.removeListener(this); editor.setVisible(false); if (dragging) { dragging = false; cfg.param.end(); } }   // never leave a host change-gesture open   // no listener callbacks while the knob is being destroyed
     float value() const { return cfg.param.get(); }
     void refresh() {
         const float v = cfg.param.get(); const bool a = cfg.autoParam.valid() && cfg.autoParam.getBool();
@@ -387,6 +387,8 @@ public:
         if (cfg.onChanged) cfg.onChanged(old, cfg.param.get());
     }
     void mouseUp(const juce::MouseEvent&) override { if (dragging) { dragging = false; cfg.param.end(); if (cfg.onCommit) cfg.onCommit(); } }
+    // Called when another window takes the focus mid-drag (the mouse-up never reaches us): close the host gesture cleanly.
+    void cancelInteraction() { if (dragging) { dragging = false; cfg.param.end(); } }
     void mouseDoubleClick(const juce::MouseEvent& e) override {
         if (cfg.autoParam.valid() && e.y > getHeight() - 14) return;
         startEdit();

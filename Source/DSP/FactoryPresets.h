@@ -2,6 +2,7 @@
 #include <array>
 #include <string>
 #include <vector>
+#include "BandCount.h"
 #include "DynamicSplitBand.h"
 #include "StructuralSplitter.h"
 
@@ -17,8 +18,16 @@ struct FactoryPresetEntry {
     bool globalPost;
     bool globalTransOn;
     bool globalTonalOn;
-    std::array<BandSpec, 8> bands;
+    std::array<BandSpec, kNumBands> bands;
 };
+
+// Bands 9..24: OFF + flat, logarithmically spread (a brace list with 8 entries leaves the rest zeroed, so fill them).
+inline void fillExtraBands(std::array<BandSpec, kNumBands>& b) noexcept {
+    static constexpr double kF[kNumBands - kLegacyBands] = {
+        40.0, 90.0, 150.0, 200.0, 340.0, 500.0, 700.0, 1000.0, 1800.0, 2200.0, 3200.0, 4500.0, 7000.0, 8500.0, 12000.0, 16000.0 };
+    for (int i = kLegacyBands; i < kNumBands; ++i)
+        b[(size_t) i] = { i + 1, false, FilterType::Bell, kF[i - kLegacyBands], 1.0, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 };
+}
 
 inline const std::vector<FactoryPresetEntry>& getFactoryPresets() {
     static const std::vector<FactoryPresetEntry> presets = [] {
@@ -47,6 +56,7 @@ inline const std::vector<FactoryPresetEntry>& getFactoryPresets() {
                 { 7, false, FilterType::Bell,      140.0,   1.20, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
                 { 8, false, FilterType::Bell,      4600.0,  1.20, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
             }};
+            fillExtraBands(def.bands);
             list.push_back(std::move(def));
         }
 
@@ -114,6 +124,7 @@ inline const std::vector<FactoryPresetEntry>& getFactoryPresets() {
                     { 7, false, FilterType::Bell,      140.0,        1.20, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
                     { 8, false, FilterType::Bell,      4600.0,       1.20, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 },
                 }};
+                fillExtraBands(entry.bands);
                 list.push_back(std::move(entry));
             }
         }

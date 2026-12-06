@@ -80,8 +80,14 @@ void FidiuSplitEQAudioProcessorEditor::updateGl() {
     repaint();
 }
 
+namespace { std::atomic<int> sGlOwners { 0 }; }   // trivially destructible: safe at DLL unload
+
 void FidiuSplitEQAudioProcessorEditor::attachGl() {
     if (glContext.isAttached() || building) return;
+    // Only ONE OpenGL context per plugin DLL at a time: a second editor (floating peer window) renders on the CPU, which keeps the
+    // number of GL contexts living in the host process (next to FabFilter's, the DAW's own...) to the strict minimum.
+    if (sGlOwners.load() > 0) return;
+    sGlOwners.fetch_add(1); glToken = true;
     GlGuard::arm();
     gl->lastFrameMs.store(0.0);
     glContext.setRenderer(this); glContext.setComponentPaintingEnabled(true); glContext.setContinuousRepainting(true);
@@ -93,6 +99,7 @@ void FidiuSplitEQAudioProcessorEditor::attachGl() {
 void FidiuSplitEQAudioProcessorEditor::detachGl() {
     if (glContext.isAttached()) glContext.detach();
     glAttached = false; glHealthySince = 0.0;
+    if (glToken) { glToken = false; sGlOwners.fetch_sub(1); }
     GlGuard::disarm();                               // a clean detach means the session did not crash
     if (plot) plot->glActive.store(false);
     if (! building) repaint();
@@ -151,7 +158,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     const juce::ScopedValueSetter<bool> buildGuard(building, true);   // timers / commits / deferred callbacks are inert while components are replaced
     closePop(); panelPtr = nullptr; instOverlay.reset(); bubble.reset(); panel.reset(); plot.reset(); meters.reset(); root->removeAllChildren();
     setCurrentTheme(fidiu::ui::sanitizeThemeIndex(proc.uiTheme.load()));
-    static FidiuLookAndFeel laf; juce::Desktop::getInstance().getDefaultLookAndFeel(); root->setLookAndFeel(&laf);
+    laf.refreshColours(); root->setLookAndFeel(&laf);
 
     PlotHost host;
     host.selectionChanged = [this] { if (panelPtr) { panelPtr->rebind(); panelPtr->refresh(); } layoutPanel(); repaint(); };
@@ -356,7 +363,7 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
 // ------------------------------------------------------------------------------------------------ timer
 void FidiuSplitEQAudioProcessorEditor::timerCallback() {
     if (building) return;
-    serviceGl(juce::Time::getMillisecondCounterHiRes());
+    { const double nowMs = juce::Time::getMillisecondCounterHiRes(); serviceGl(nowMs); watchFocus(nowMs); }
     if (!plot || !panelPtr || !meters) return;
     plot->glActive.store(glAttached && !gl->failed.load());
     analyzer.setActive(prefs().anPre || prefs().anPost || prefs().anSC); analyzer.setFrozen(prefs().freeze);
@@ -364,7 +371,7 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
     proc.pushAnalyzeSpectrumFromUI();
     if (proc.smartAnalyze.consumeAutoReadyTrigger()) { proc.applySmartAnalyzeNow(true); commit(); panelPtr->rebind(); }
     plot->tick(); meters->tick(); updateBubble();
-    static int n = 0; if ((++n & 3) == 0) {
+    if ((++uiTick & 3) == 0) {
         panelPtr->refresh(); chT.setOn(prefs().showT); chN.setOn(prefs().showN); chMask.setOn(ps.g.maskingOn.getBool()); chGpu.setOn(plot->glActive.load()); chGpu.setButtonText(plot->glActive.load() ? "GPU" : "CPU");
         bSketch.setOn(plot->sketchOn()); bPiano.setOn(prefs().piano); bA.setOn(proc.getActiveABSlot() == 0); bB.setOn(proc.getActiveABSlot() == 1);
         bDelta.setOn(ps.g.delta.getBool()); bbHF.setOn(ps.g.hf.getBool()); bbTrack.setOn(fidiu::GlobalTrackingBypassBus::state().load()); bbTrack.setWarn(bbTrack.isOn());
@@ -378,6 +385,31 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
 }
 
 // ------------------------------------------------------------------------------------------------ popovers
+// Several plugins (ours, FabFilter Pro-Q / Pro-C / Pro-L / Pro-MB...) share one host process but not one JUCE instance, so JUCE cannot tell us that
+// a foreign window took the focus. We watch our own peers instead: if none of them owns the keyboard focus for >300 ms after one did,
+// someone else has it and every transient UI (menus, popovers, drags, host change-gestures) is cancelled cleanly.
+void FidiuSplitEQAudioProcessorEditor::watchFocus(double now) {
+    if (building || !isShowing()) { hadFocus = false; focusLostSince = 0.0; return; }
+    bool ours = false;
+    for (int i = 0; i < juce::ComponentPeer::getNumPeers(); ++i)
+        if (auto* p = juce::ComponentPeer::getPeer(i)) if (p->isFocused()) { ours = true; break; }
+    if (ours) { hadFocus = true; focusLostSince = 0.0; return; }
+    if (!hadFocus) return;
+    if (focusLostSince <= 0.0) { focusLostSince = now; return; }
+    if (now - focusLostSince > 300.0) { hadFocus = false; focusLostSince = 0.0; cancelTransientUi(); }
+}
+
+void FidiuSplitEQAudioProcessorEditor::cancelTransientUi() {
+    if (building) return;
+    const juce::ScopedValueSetter<bool> guard(building, true);     // nothing below may re-enter timers / commits
+    juce::PopupMenu::dismissAllActiveMenus();
+    closePop();
+    if (plot) plot->cancelInteraction();
+    if (bubble) bubble->cancelInteraction();
+    if (panel) panel->cancelInteraction();
+    if (root) root->repaint();
+}
+
 void FidiuSplitEQAudioProcessorEditor::closePop() { pop.reset(); popAnchor = nullptr; popKind = -1; if (root && ! building) root->repaint(); }
 
 void FidiuSplitEQAudioProcessorEditor::showPop(int kind, juce::Component& anchor) {

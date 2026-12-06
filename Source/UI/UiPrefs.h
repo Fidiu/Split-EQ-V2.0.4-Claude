@@ -55,7 +55,8 @@ struct GlGuard {
 };
 
 inline UiPrefs& prefs() {
-    static UiPrefs p = [] { UiPrefs q; q.load(); return q; }();
+    // never destroyed (see fonts()): avoids unload-time destruction order problems when several plugin DLLs live in one host
+    static UiPrefs& p = *[] { auto* q = new UiPrefs(); q->load(); return q; }();
     return p;
 }
 

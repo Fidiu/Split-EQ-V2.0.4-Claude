@@ -1,10 +1,11 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "UI/Theme.h"
+#include "DSP/BandCount.h"
 
 namespace {
 // Synced snapshot from Fidiu Split EQ V1.0.3 Web Studio (Soundcheck Quick De-Box)
-static constexpr std::array<fidiu::BandSpec, 8> kDefaultBands = {{
+static constexpr std::array<fidiu::BandSpec, (size_t) fidiu::kLegacyBands> kDefaultBands = {{
     { 1, true, fidiu::FilterType::LowCut, 30.0, 0.72, 0.00, 0.00, fidiu::StereoMode::Stereo, 0.0, 100.0, false, -18.0, 2.40, 0.0, 2, false, fidiu::StereoMode::Stereo, 0.0, 100.0 },
     { 2, true, fidiu::FilterType::Bell, 68.0, 1.25, 0.80, 1.30, fidiu::StereoMode::Mid, 0.0, 100.0, false, -18.0, 2.60, 0.0, 1, false, fidiu::StereoMode::Mid, 0.0, 100.0 },
     { 3, true, fidiu::FilterType::Bell, 260.0, 1.80, -0.40, -2.60, fidiu::StereoMode::Stereo, 0.0, 100.0, false, -18.0, 2.60, 0.0, 1, false, fidiu::StereoMode::Stereo, 0.0, 100.0 },
@@ -14,6 +15,18 @@ static constexpr std::array<fidiu::BandSpec, 8> kDefaultBands = {{
     { 7, true, fidiu::FilterType::Bell, 62.0, 2.60, -1.20, -2.40, fidiu::StereoMode::Stereo, 0.0, 100.0, true, -18.0, 3.20, 2.8, 1, false, fidiu::StereoMode::Stereo, 0.0, 100.0 },
     { 8, false, fidiu::FilterType::HighShelf, 14000.0, 0.72, 0.00, 0.00, fidiu::StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.00, 6.0, 1, false, fidiu::StereoMode::Stereo, 0.0, 100.0 }
 }};
+
+// Bands 9..24 (Pro-Q 4 style extension): OFF by default, flat, spread logarithmically so that a freshly
+// enabled band lands in a useful place. "Fidiu Default" therefore stays flat (In == Out).
+static const double kExtraBandFreqs[fidiu::kNumBands - fidiu::kLegacyBands] = {
+    40.0, 90.0, 150.0, 200.0, 340.0, 500.0, 700.0, 1000.0, 1800.0, 2200.0, 3200.0, 4500.0, 7000.0, 8500.0, 12000.0, 16000.0 };
+
+static fidiu::BandSpec defaultBandSpec(size_t i) {
+    if (i < kDefaultBands.size()) return kDefaultBands[i];
+    const double f = kExtraBandFreqs[i - kDefaultBands.size()];
+    return { (int) i + 1, false, fidiu::FilterType::Bell, f, 1.00, 0.00, 0.00, fidiu::StereoMode::Stereo, 0.0, 100.0,
+             false, -18.0, 3.00, 6.0, 1, false, fidiu::StereoMode::Stereo, 0.0, 100.0 };
+}
 
 inline juce::String uint64ToHex(uint64_t val) {
     static constexpr char kHex[] = "0123456789abcdef";
@@ -261,11 +274,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout FidiuSplitEQAudioProcessor::
     params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ "deltaListen", 1 }, "Delta Audition", false));
     params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ "trackingLevelMatch", 1 }, "Tracking Bypass Level Match", true));
 
-    // 8 Full Dynamic Split EQ Bands
-    for (int i = 0; i < 8; ++i) {
+    // 24 Full Dynamic Split EQ Bands (1..8 legacy defaults, 9..24 default OFF)
+    for (int i = 0; i < fidiu::kNumBands; ++i) {
         const auto p = "b" + juce::String(i + 1) + "_";
         const auto n = "Band " + juce::String(i + 1) + " ";
-        const auto& def = kDefaultBands[static_cast<size_t>(i)];
+        const auto def = defaultBandSpec(static_cast<size_t>(i));
 
         params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "on", 1 }, n + "On", def.enabled));
         params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "solo", 1 }, n + "Solo", false));
@@ -412,7 +425,7 @@ void FidiuSplitEQAudioProcessor::applyFactoryPreset(int index) {
         setParamValue("deltaListen", 0.0f);
     }
 
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < fidiu::kNumBands; ++i) {
         const auto p = "b" + juce::String(i + 1) + "_";
         const auto& b = preset.bands[static_cast<size_t>(i)];
         setParamValue(p + "on", b.enabled ? 1.0f : 0.0f);
@@ -482,7 +495,7 @@ void FidiuSplitEQAudioProcessor::initTrackedPresetParams() {
         "dynTonalRangeAuto", "dynTonalThreshAuto", "dynTonalRatioAuto", "dynTonalAttAuto", "dynTonalRelAuto",
         "scScope", "scSource"
     };
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < fidiu::kNumBands; ++i) {
         const auto prefix = "b" + juce::String(i + 1) + "_";
         for (const char* suf : bandSuffixes) addId(prefix + suf);
     }
@@ -513,7 +526,7 @@ void FidiuSplitEQAudioProcessor::initCachedParams() {
     cachedGlobal.deltaListen        = apvts.getRawParameterValue("deltaListen");
     cachedGlobal.trackingLevelMatch = apvts.getRawParameterValue("trackingLevelMatch");
 
-    for (size_t i = 0; i < 8; ++i) {
+    for (size_t i = 0; i < fidiu::kNumBandsZ; ++i) {
         const auto p = "b" + juce::String(static_cast<int>(i) + 1) + "_";
         auto& b = cachedBands[i];
         b.on                 = apvts.getRawParameterValue(p + "on");
@@ -923,9 +936,9 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
     const double outLin = std::pow(10.0, outGainDb / 20.0);
 
     bool anySolo = false;
-    std::array<bool, 8> soloTransFlags{};
-    std::array<bool, 8> soloTonalFlags{};
-    for (size_t i = 0; i < 8; ++i) {
+    std::array<bool, fidiu::kNumBands> soloTransFlags{};
+    std::array<bool, fidiu::kNumBands> soloTonalFlags{};
+    for (size_t i = 0; i < fidiu::kNumBandsZ; ++i) {
         const auto& cb = cachedBands[i];
         const bool legacySolo = loadParam(cb.solo, 0.0f) > 0.5f;
         const bool st = (loadParam(cb.soloTrans, 0.0f) > 0.5f) || legacySolo;
@@ -936,9 +949,9 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
     }
 
     bool allBandsFlat = true;
-    for (size_t i = 0; i < 8; ++i) {
+    for (size_t i = 0; i < fidiu::kNumBandsZ; ++i) {
         const auto& cb = cachedBands[i];
-        fidiu::BandSpec s = kDefaultBands[i];
+        fidiu::BandSpec s = defaultBandSpec(i);
         const bool isBandSolo = soloTransFlags[i] || soloTonalFlags[i];
         s.enabled = (loadParam(cb.on, 0.0f) > 0.5f || isBandSolo) && (!anySolo || isBandSolo);
         s.type = static_cast<fidiu::FilterType>(juce::jlimit(0, 5, static_cast<int>(loadParam(cb.type, 0.0f))));
@@ -1100,7 +1113,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         smoothSoloMix += (targetSoloMix - smoothSoloMix) * ctrlRamp;
         if (anySolo || smoothSoloMix > 1.0e-5) {
             double sumSoloTL = 0.0, sumSoloTR = 0.0, sumSoloNL = 0.0, sumSoloNR = 0.0;
-            for (size_t bi = 0; bi < 8; ++bi) {
+            for (size_t bi = 0; bi < fidiu::kNumBandsZ; ++bi) {
                 const double targetT = soloTransFlags[bi] ? 1.0 : 0.0;
                 const double targetN = soloTonalFlags[bi] ? 1.0 : 0.0;
                 smoothBandSoloTransGain[bi] += (targetT - smoothBandSoloTransGain[bi]) * ctrlRamp;
@@ -1226,7 +1239,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
     meterOutR.store(static_cast<float>(peakOutR), std::memory_order_relaxed);
     globalTransGrDb.store(static_cast<float>(globalDynamics.getTransientDeltaDb()), std::memory_order_relaxed);
     globalTonalGrDb.store(static_cast<float>(globalDynamics.getTonalDeltaDb()), std::memory_order_relaxed);
-    for (size_t i = 0; i < 8; ++i) {
+    for (size_t i = 0; i < fidiu::kNumBandsZ; ++i) {
         bandTransGrDb[i].store(static_cast<float>(bands[i].getTransientGainDeltaDb()), std::memory_order_relaxed);
         bandTonalGrDb[i].store(static_cast<float>(bands[i].getTonalGainDeltaDb()), std::memory_order_relaxed);
         bandGainReductionDb[i].store(static_cast<float>(bands[i].getGainDeltaDb()), std::memory_order_relaxed);
@@ -1374,7 +1387,7 @@ void FidiuSplitEQAudioProcessor::setStateInformation(const void* data, int sizeI
 }
 
 void FidiuSplitEQAudioProcessor::applyAnalyzedBandPlan(const fidiu::AnalyzedBandPlan& plan, float strengthPct) {
-    const int bi = juce::jlimit(0, 7, plan.bandIndex);
+    const int bi = juce::jlimit(0, fidiu::kNumBands - 1, plan.bandIndex);
     const auto p = "b" + juce::String(bi + 1) + "_";
     const float scale = juce::jlimit(0.0f, 1.5f, strengthPct * 0.01f);
 
@@ -1425,7 +1438,8 @@ void FidiuSplitEQAudioProcessor::applyAnalyzeSolutionScaled(const fidiu::Analyze
     setParamValue("transientDecay", sol.recommendedDecayMs);
     setParamValue("sensitivity", sol.recommendedSensitivityDb);
 
-    for (size_t i = 0; i < 8; ++i) {
+    // Smart Analyze only plans the 8 classic slots; user bands 9..24 are left untouched.
+    for (size_t i = 0; i < (size_t) fidiu::kLegacyBands; ++i) {
         applyAnalyzedBandPlan(sol.bands[i], strengthPct);
     }
 }

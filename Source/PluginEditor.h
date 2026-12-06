@@ -53,6 +53,7 @@ private:
     bool glAttached = false;
     juce::ComponentBoundsConstrainer constrainer;
 
+    fidiu::ui::FidiuLookAndFeel laf;    // per-editor (was a function-local static shared by every instance); declared before root => destroyed after it
     std::unique_ptr<Root> root;
     std::unique_ptr<fidiu::ui::PlotComponent> plot;
     std::unique_ptr<fidiu::ui::BandPanel> panel;
@@ -79,10 +80,15 @@ private:
     bool building = false;              // build() or the destructor is tearing components down: timers / commits / callbacks must not touch them
     bool inCommit = false;              // commit() re-entrancy guard (a refresh must never trigger another commit)
     // OpenGL lifecycle (deferred attach, health check, crash sentinel)
+    bool glToken = false;               // this editor owns the (single) GL context allowed per plugin DLL
     bool glWanted = false, glGaveUp = false; double showSince = 0.0, glHealthySince = 0.0;
     void attachGl();
     void detachGl();
     void serviceGl(double now);
+    // Focus watchdog: when another window (a FabFilter plugin, the host...) takes the keyboard focus, open popovers / menus / drags are cancelled.
+    int uiTick = 0; bool hadFocus = false; double focusLostSince = 0.0;
+    void watchFocus(double now);
+    void cancelTransientUi();
 
     // undo / redo (snapshots of the parameter tree)
     std::vector<juce::ValueTree> history; int histIdx = -1; bool restoring = false;
