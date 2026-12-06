@@ -189,7 +189,7 @@ private:
     void showTypeMenu() {
         juce::PopupMenu m; const int cur = typeNow();
         juce::Component::SafePointer<BandPanel> sp(this);
-        for (int t = 0; t < 6; ++t) m.addItem(PlotComponent::typeName(t), true, cur == t, [sp, t] { if (sp == nullptr) return; auto& s = *sp; for (int i = 0; i < kNumBands; ++i) if (s.plot.isMulti(i)) s.ps.b[(size_t) i].type.commit((float) t); if (s.hooks.commit) s.hooks.commit(); });
+        for (int t = 0; t < 6; ++t) m.addItem(PlotComponent::typeName(t), true, cur == t, [sp, t] { if (sp == nullptr) return; auto& s = *sp; for (int i = 0; i < kNumBands; ++i) if (s.plot.isMulti(i)) setBandType(s.ps.b[(size_t) i], t); if (s.hooks.commit) s.hooks.commit(); });
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&shape).withMinimumWidth(shape.getWidth()));
     }
     void showSlopeMenu() {

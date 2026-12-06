@@ -145,7 +145,7 @@ public:
             if (pr.showT) fillSpectrum(g, dT, pl.amber, dimT ? 0.02f : 0.045f, dimT ? 0.08f : 0.22f, 1.1f, 0.0f);
         }
         if (ps.g.maskingOn.getBool() && pr.anSC) drawMasking(g);
-        if (!gl && pr.anPost && specAlive) fillSpectrum(g, dO, pl.coral.interpolatedWith(juce::Colours::white, 0.12f), grab.on ? 0.55f : 0.42f, grab.on ? 1.0f : 0.92f, grab.on ? 1.8f : 1.1f, 0.02f);
+        if (!gl && pr.anPost && specAlive) fillSpectrum(g, dO, pl.coral.interpolatedWith(juce::Colours::white, 0.12f), grab.on ? 0.30f : 0.16f, grab.on ? 1.0f : 0.90f, grab.on ? 1.8f : 1.1f, 0.5f);
         const float dimAll = grab.on ? 0.28f : 1.0f;
         g.setOpacity(dimAll);
         for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && bv[(size_t) i].on) fillBand(g, i);
@@ -194,7 +194,7 @@ public:
         // Alt+click on a (non stacked) handle = bypass band
         const auto h = hit(pt);
         if (h.valid()) {
-            if (e.mods.isAltDown() && e.mods.isCtrlDown()) { auto& b = ps.b[(size_t) h.i]; b.type.commit((float) ((b.type.getInt() + 1) % 6)); selectOnly(h.i); if (host.commit) host.commit(); return; }
+            if (e.mods.isAltDown() && e.mods.isCtrlDown()) { auto& b = ps.b[(size_t) h.i]; setBandType(b, (b.type.getInt() + 1) % 6); selectOnly(h.i); if (host.commit) host.commit(); return; }
             if (e.mods.isAltDown() && !e.mods.isCtrlDown() && !h.stacked) { auto& b = ps.b[(size_t) h.i]; b.on.toggle(); selectOnly(h.i); if (host.commit) host.commit(); return; }
             if (e.mods.isCtrlDown() || e.mods.isCommandDown()) selectToggle(h.i);
             else if (!isMulti(h.i)) selectOnly(h.i); else { sel = h.i; if (host.selectionChanged) host.selectionChanged(); }
@@ -445,7 +445,7 @@ private:
             if (pr.showN) add(dN, pl.sky, dimN ? 0.02f : 0.045f, dimN ? 0.08f : 0.22f, 1.1f, 0.0f);
             if (pr.showT) add(dT, pl.amber, dimT ? 0.02f : 0.045f, dimT ? 0.08f : 0.22f, 1.1f, 0.0f);
         }
-        if (pr.anPost && specAlive) add(dO, pl.coral.interpolatedWith(juce::Colours::white, 0.12f), grab.on ? 0.55f : 0.42f, grab.on ? 1.0f : 0.92f, grab.on ? 1.8f : 1.1f, 0.02f);
+        if (pr.anPost && specAlive) add(dO, pl.coral.interpolatedWith(juce::Colours::white, 0.12f), grab.on ? 0.30f : 0.16f, grab.on ? 1.0f : 0.90f, grab.on ? 1.8f : 1.1f, 0.5f);
     }
 public:
     int lastTheme = 0;              // set by the editor when the theme changes
@@ -583,7 +583,7 @@ private:
         juce::Path path;
         for (int k = 0; k < cols; ++k) {
             const double f = colF[(size_t) k];
-            const double m = ez ? eq::magDb(ez < 0 ? 3 : 4, fOf(ez < 0 ? x + 10 : x - 10), 1.0, 0, 1, f, hfAnalog(), sr()) : eq::magDb(0, f0, 1.2, gdb, 1, f, hfAnalog(), sr());
+            const double m = ez ? eq::magDb(ez < 0 ? 3 : 4, fOf(ez < 0 ? x + 10 : x - 10), 0.71, 0, 1, f, hfAnalog(), sr()) : eq::magDb(0, f0, 1.2, gdb, 1, f, hfAnalog(), sr());
             const float xx = p.getX() + (float) k * kStep, yy = yOf(std::clamp(m, -curRange * 1.5, curRange * 1.5)); k ? path.lineTo(xx, yy) : path.startNewSubPath(xx, yy);
         }
         juce::Path d; const float dl[2] = { 5.0f, 4.0f }; juce::PathStrokeType(1.4f).createDashedStroke(d, path, dl, 2);
@@ -686,7 +686,7 @@ private:
         const int i = freeSlot(); if (i < 0) { if (host.toast) host.toast("24 / 24"); return -1; }
         const int ez = edgeZone(pt.x); auto& h = ps.b[(size_t) i]; resetBandParams(i);
         int type = 0; float q = 1.0f; double freq = std::round(fOf(pt.x) * 10.0) / 10.0; int slope = 1;
-        if (cut && ez) { type = ez < 0 ? 3 : 4; slope = 1; freq = std::round(fOf(ez < 0 ? pt.x + 10 : pt.x - 10) * 10.0) / 10.0; q = 1.0f; }   // Q = 1, 12 dB/oct
+        if (cut && ez) { type = ez < 0 ? 3 : 4; slope = 1; freq = std::round(fOf(ez < 0 ? pt.x + 10 : pt.x - 10) * 10.0) / 10.0; q = 0.71f; }   // flat Butterworth (Q = 1 would bump), 12 dB/oct
         else if (!cut && ez) { type = ez < 0 ? 1 : 2; q = 1.0f; }
         h.type.commit((float) type); h.freq.commit((float) freq); h.q.commit(q); h.slope.commit((float) slope);
         if (dynamic) { auto& D = host.dynCh && host.dynCh() == 1 ? h.dynN : h.dynT; D.on.commitBool(true); D.range.commit(6.0f); }
@@ -781,9 +781,9 @@ private:
         auto cross = [&](int from, int dir, double level) { int k = from; while (k > 0 && k < N - 1 && std::abs(res[(size_t) k]) > std::abs(level)) k += dir; return fs[(size_t) std::clamp(k, 0, N - 1)]; };
         std::vector<int> freeS; for (int i = 0; i < kNumBands; ++i) if (!bv[(size_t) i].on) freeS.push_back(i);
         size_t slot = 0; auto add = [&](M m) { if (slot < freeS.size()) { m.slot = freeS[slot++]; made.push_back(m); return true; } return false; };
-        if (res[0] < -9) { const double f = cross(0, 1, res[0] / 2); if (add({ 0, 3, f, 1.0, 0, 1 })) sub(3, f, 1.0, 0, 1); }
+        if (res[0] < -9) { const double f = cross(0, 1, res[0] / 2); if (add({ 0, 3, f, 0.71, 0, 1 })) sub(3, f, 0.71, 0, 1); }
         else if (std::abs(res[0]) >= 2.5) { const double gg = res[0], f = cross(0, 1, gg / 2); if (add({ 0, 1, f, 1.0, gg, 1 })) sub(1, f, 1.0, gg, 1); }
-        if (res[(size_t) N - 1] < -9) { const double f = cross(N - 1, -1, res[(size_t) N - 1] / 2); if (add({ 0, 4, f, 1.0, 0, 1 })) sub(4, f, 1.0, 0, 1); }
+        if (res[(size_t) N - 1] < -9) { const double f = cross(N - 1, -1, res[(size_t) N - 1] / 2); if (add({ 0, 4, f, 0.71, 0, 1 })) sub(4, f, 0.71, 0, 1); }
         else if (std::abs(res[(size_t) N - 1]) >= 2.5) { const double gg = res[(size_t) N - 1], f = cross(N - 1, -1, gg / 2); if (add({ 0, 2, f, 1.0, gg, 1 })) sub(2, f, 1.0, gg, 1); }
         for (int n = 0; n < 6; ++n) {
             int pk = 0; for (int k = 3; k < N - 3; ++k) if (std::abs(res[(size_t) k]) > std::abs(res[(size_t) pk])) pk = k;
@@ -853,7 +853,7 @@ public:
             m.addItem(tr("Make Dynamic", "F\304\203 dinamic\304\203"), [this, bi] { auto& D = host.dynCh && host.dynCh() == 1 ? ps.b[(size_t) bi].dynN : ps.b[(size_t) bi].dynT; D.on.commitBool(true); if (D.range.get() < 1.0f) D.range.commit(6.0f); if (host.openDynamics) host.openDynamics(); if (host.commit) host.commit(); });
             m.addItem(tr("Swap Transient / Tonal", "Schimb\304\203 Transient / Tonal"), gain, false, [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && hasGain(ps.b[(size_t) i].type.getInt())) { const float t = ps.b[(size_t) i].tGain.get(), n = ps.b[(size_t) i].nGain.get(); ps.b[(size_t) i].tGain.commit(n); ps.b[(size_t) i].nGain.commit(t); } if (host.commit) host.commit(); });
             m.addSeparator();
-            { juce::PopupMenu sh; for (int t = 0; t < 6; ++t) sh.addItem(typeName(t), true, type == t, [this, t] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { ps.b[(size_t) i].type.commit((float) t); ps.b[(size_t) i].on.commitBool(true); } if (host.commit) host.commit(); });
+            { juce::PopupMenu sh; for (int t = 0; t < 6; ++t) sh.addItem(typeName(t), true, type == t, [this, t] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { setBandType(ps.b[(size_t) i], t); ps.b[(size_t) i].on.commitBool(true); } if (host.commit) host.commit(); });
               m.addSubMenu(tr("Shape", "Form\304\203"), sh); }
             { juce::PopupMenu sl; const int cur = b.slope.getInt(); for (int t = 0; t < 6; ++t) sl.addItem(juce::String(eq::kSlopeDb[t]) + " dB/oct", cut, cur == t, [this, t] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) ps.b[(size_t) i].slope.commit((float) t); if (host.commit) host.commit(); });
               m.addSubMenu(tr("Slope", "Pant\304\203"), sl, cut); }

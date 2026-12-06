@@ -768,6 +768,19 @@ void FidiuSplitEQAudioProcessor::copyFftSamples(std::array<float, kFftSize>& out
     }
 }
 
+int FidiuSplitEQAudioProcessor::copyFftSamplesWithPos(std::array<float, kFftSize>& outTransient,
+                                                      std::array<float, kFftSize>& outTonal) const noexcept {
+    if (!sharedAudioBuffer) { outTransient.fill(0.0f); outTonal.fill(0.0f); return 0; }
+    const auto& r = *sharedAudioBuffer;
+    const int wp = r.ringWritePos.load(std::memory_order_acquire) & (kFftSize - 1);
+    for (size_t i = 0; i < (size_t) kFftSize; ++i) {
+        const size_t idx = ((size_t) wp + i) & (size_t) (kFftSize - 1);
+        outTransient[i] = r.transientRing[idx];
+        outTonal[i] = r.tonalRing[idx];
+    }
+    return wp;
+}
+
 void FidiuSplitEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     currentSampleRate = sampleRate > 8000.0 ? sampleRate : 48000.0;
     if (sharedAudioBuffer) {

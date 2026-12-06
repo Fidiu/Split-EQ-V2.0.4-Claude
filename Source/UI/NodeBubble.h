@@ -135,7 +135,7 @@ private:
         (t ? ps.b[(size_t) band].soloT : ps.b[(size_t) band].soloN).commitBool(!cur); done();
     }
     void typeMenu() { plot.openBandMenu(band, localAreaToGlobal(tp())); }   // dropdown continues with the full node (right-click) menu
-    void stepType(int d) { auto& h = ps.b[(size_t) band]; h.type.commit((float) ((h.type.getInt() + d + 6) % 6)); done(); }
+    void stepType(int d) { auto& h = ps.b[(size_t) band]; setBandType(h, (h.type.getInt() + d + 6) % 6); done(); }
     void done() { if (onCommit) onCommit(); }
 
     void finish(bool apply) {

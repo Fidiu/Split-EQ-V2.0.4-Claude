@@ -90,6 +90,8 @@ public:
 
     // Copies latest 4096 samples for GUI FFT spectrum
     void copyFftSamples(std::array<float, kFftSize>& outTransient, std::array<float, kFftSize>& outTonal) const noexcept;
+    // same, but also returns the ring write position (0..kFftSize-1) the copy is aligned to, so the analyzer can stitch a longer history
+    int copyFftSamplesWithPos(std::array<float, kFftSize>& outTransient, std::array<float, kFftSize>& outTonal) const noexcept;
 
     juce::AudioProcessorValueTreeState apvts;
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();

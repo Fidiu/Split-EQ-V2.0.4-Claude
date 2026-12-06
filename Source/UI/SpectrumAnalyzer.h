@@ -1,4 +1,5 @@
 #pragma once
+#include <cstring>
 // Background analyzer thread: 4096-pt FFT -> 256 log bins (10 Hz..20 kHz) for Transient / Tonal / own + peer (masking).
 // Publishes self/peer spectra into the shared InstanceRegistry cache (consumed by Smart Analyze and other editors),
 // exactly like V1.0.3, but fully decoupled from painting.  Nothing here touches components.
@@ -12,6 +13,7 @@ public:
     static constexpr size_t kBins = fidiu::PsychoacousticMaskingEngine::kNumBins;
     static constexpr int kFft = FidiuSplitEQAudioProcessor::kFftSize;
     using Arr = std::array<float, kBins>;
+    static constexpr int kFftHi = 16384;              // display-only high-resolution FFT (4 x the shared ring)
     static constexpr size_t kFine = 1024;            // display-only high-resolution bins (10 Hz..20 kHz, log)
     using FineArr = std::array<float, kFine>;
 
@@ -24,7 +26,8 @@ public:
 
     explicit SpectrumAnalyzer(FidiuSplitEQAudioProcessor& p)
         : juce::Thread("Fidiu Spectrum Analyzer"), proc(p), fft(FidiuSplitEQAudioProcessor::kFftOrder),
-          window((size_t) kFft, juce::dsp::WindowingFunction<float>::hann)
+          window((size_t) kFft, juce::dsp::WindowingFunction<float>::hann),
+          fftHi(14), windowHi((size_t) kFftHi, juce::dsp::WindowingFunction<float>::hann)
     {
         speedP = proc.apvts.getRawParameterValue("analyzerSpeed");
         maskP = proc.apvts.getRawParameterValue("maskingOn");
@@ -47,6 +50,10 @@ public:
 private:
     FidiuSplitEQAudioProcessor& proc;
     juce::dsp::FFT fft; juce::dsp::WindowingFunction<float> window;
+    juce::dsp::FFT fftHi; juce::dsp::WindowingFunction<float> windowHi;
+    std::vector<float> dataLo, dataHi;
+    // stitched history for the hi-res path
+    std::array<float, kFftHi> histA{}, histB{}; int histContig = 0, histLastWp = -1; double histLastMs = 0.0;
     std::atomic<float>* speedP = nullptr; std::atomic<float>* maskP = nullptr;
     std::atomic<bool> active{ true }, throttled{ false }, frozen{ false };
     mutable juce::SpinLock lock; Snapshot snap[2]; int frontIdx = 0; uint64_t seqCounter = 0;
@@ -116,13 +123,17 @@ private:
     }
 
     // Display-only fine spectrum: log-resolved peaks (Catmull-Rom between FFT bins at low frequencies, band RMS+peak blend above)
-    void fineSpectrum(const std::array<float, kFft>& in, FineArr& out, double sr) {
-        std::vector<float> data((size_t) kFft * 2, 0.0f);
-        std::copy(in.begin(), in.end(), data.begin());
-        window.multiplyWithWindowingTable(data.data(), (size_t) kFft);
-        fft.performFrequencyOnlyForwardTransform(data.data());
-        const float fs = (float) (sr > 8000.0 ? sr : 48000.0), fo = (float) kFft / fs; const int half = kFft / 2; const float invHalf = 1.0f / (float) half;
-        auto db = [&](int b) { const int c = juce::jlimit(1, half - 1, b); return juce::jlimit(-96.0f, 12.0f, std::log(data[(size_t) c] * invHalf + 1e-6f) * 8.685889638f + 18.0f); };
+    void fineSpectrum(const std::array<float, kFft>& in, FineArr& out, double sr) { fineSpectrumN(in.data(), kFft, fft, window, dataLo, out, sr); }
+    // Hi-res path: 16384-point FFT over a history stitched from the shared 4096 ring (4x finer bins: thin harmonic peaks, deep clean valleys)
+    void fineSpectrumHi(const std::array<float, kFftHi>& in, FineArr& out, double sr) { fineSpectrumN(in.data(), kFftHi, fftHi, windowHi, dataHi, out, sr); }
+
+    void fineSpectrumN(const float* in, int N, juce::dsp::FFT& fftN, juce::dsp::WindowingFunction<float>& winN, std::vector<float>& data, FineArr& out, double sr) {
+        data.assign((size_t) N * 2, 0.0f);
+        std::copy(in, in + N, data.begin());
+        winN.multiplyWithWindowingTable(data.data(), (size_t) N);
+        fftN.performFrequencyOnlyForwardTransform(data.data());
+        const float fs = (float) (sr > 8000.0 ? sr : 48000.0), fo = (float) N / fs; const int half = N / 2; const float invHalf = 1.0f / (float) half;
+        auto db = [&](int b) { const int c = juce::jlimit(1, half - 1, b); return juce::jlimit(-124.0f, 12.0f, std::log(data[(size_t) c] * invHalf + 1e-7f) * 8.685889638f + 18.0f); };
         for (size_t i = 0; i < kFine; ++i) {
             const float exact = fineF[i] * fo, span = (fineNF[i] - fineF[i]) * fo; float v;
             if (span <= 1.0f) { const int b = juce::jlimit(1, half - 3, (int) std::floor(exact)); v = catmull(db(b - 1), db(b), db(b + 1), db(b + 2), juce::jlimit(0.0f, 1.0f, exact - (float) b)); }
@@ -130,9 +141,9 @@ private:
                 const int b0 = juce::jlimit(1, half - 1, (int) std::floor(exact)), b1 = juce::jlimit(b0, half - 1, (int) std::ceil(exact + span));
                 float sq = 0, pk = 0; int n = 0; for (int b = b0; b <= b1; ++b) { const float m = data[(size_t) b] * invHalf; sq += m * m; pk = std::max(pk, m); ++n; }
                 const float m = 0.85f * std::sqrt(sq / (float) juce::jmax(1, n)) + 0.15f * pk;   // mostly power-average: calmer, lower noise floor between harmonics
-                v = juce::jlimit(-96.0f, 12.0f, std::log(m + 1e-6f) * 8.685889638f + 18.0f);
+                v = juce::jlimit(-124.0f, 12.0f, std::log(m + 1e-7f) * 8.685889638f + 18.0f);
             }
-            out[i] = juce::jlimit(-96.0f, 6.0f, v + fineTilt[i]);
+            out[i] = juce::jlimit(-124.0f, 6.0f, v + fineTilt[i]);
         }
         FineArr t = out; for (size_t i = 1; i + 1 < kFine; ++i) out[i] = 0.25f * t[i - 1] + 0.5f * t[i] + 0.25f * t[i + 1];   // light 3-tap, keeps narrow peaks
         // Valley calming: peaks stay as they are, but dips below the local mean are pulled towards it (kills the narrow micro-oscillations between
@@ -144,7 +155,7 @@ private:
             wv /= ws;
             for (int k = -20; k <= 20; k += 2) env = std::max(env, t[(size_t) juce::jlimit(0, (int) kFine - 1, (int) i + k)]);
             const float dip = wv - t[i];
-            float v = dip > 0.0f ? t[i] + dip * juce::jlimit(0.0f, 1.0f, dip / 8.0f) * 0.55f : t[i];
+            float v = dip > 0.0f ? t[i] + dip * juce::jlimit(0.0f, 1.0f, dip / 8.0f) * 0.55f * juce::jlimit(0.0f, 1.0f, (18.0f - dip) / 6.0f) : t[i];   // deep valleys (dip > 18 dB) stay deep
             v -= juce::jlimit(0.0f, 1.0f, (env - wv) / 24.0f) * 3.0f;
             out[i] = v;
         }
@@ -196,7 +207,24 @@ private:
             }
             if (!fr) {
                 if (self.hasAudio) {
-                    proc.copyFftSamples(fineA, fineB); FineArr ft{}, fn{}; fineSpectrum(fineA, ft, self.sampleRate); fineSpectrum(fineB, fn, self.sampleRate);
+                    FineArr ft{}, fn{};
+                    {
+                        const int wp = proc.copyFftSamplesWithPos(fineA, fineB);
+                        const double elapsedSamples = histLastMs > 0.0 ? (now - histLastMs) * 0.001 * self.sampleRate : 1.0e9;
+                        int delta = histLastWp < 0 ? kFft : ((wp - histLastWp) & (kFft - 1));
+                        bool gap = histLastWp < 0 || elapsedSamples > (double) kFft * 0.9;
+                        if (gap) { histContig = 0; delta = kFft; }
+                        if (delta > 0) {
+                            std::memmove(histA.data(), histA.data() + delta, sizeof(float) * (size_t) (kFftHi - delta));
+                            std::memmove(histB.data(), histB.data() + delta, sizeof(float) * (size_t) (kFftHi - delta));
+                            std::copy(fineA.end() - delta, fineA.end(), histA.end() - delta);
+                            std::copy(fineB.end() - delta, fineB.end(), histB.end() - delta);
+                            histContig = std::min(kFftHi, histContig + delta);
+                        }
+                        histLastWp = wp; histLastMs = now;
+                    }
+                    if (histContig >= kFftHi) { fineSpectrumHi(histA, ft, self.sampleRate); fineSpectrumHi(histB, fn, self.sampleRate); }
+                    else { fineSpectrum(fineA, ft, self.sampleRate); fineSpectrum(fineB, fn, self.sampleRate); }
                     // valleys (far below the local envelope) rise 3x slower than peaks: spikes of noise between harmonics barely register
                     const float riseV = coef(kRiseTau[speed] * 3.0);
                     auto upd = [&](FineArr& w, const FineArr& tg) {
