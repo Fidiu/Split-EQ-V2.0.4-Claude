@@ -62,7 +62,7 @@ FidiuSplitEQAudioProcessorEditor::FidiuSplitEQAudioProcessorEditor(FidiuSplitEQA
 FidiuSplitEQAudioProcessorEditor::~FidiuSplitEQAudioProcessorEditor() {
     stopTimer(); building = true;
     juce::PopupMenu::dismissAllActiveMenus();      // menu item callbacks must not fire into a half-destroyed editor
-    closePop(); instOverlay.reset();
+    closePop(false); instOverlay.reset();
     detachGl();                                     // stops the render thread before any component it could read is destroyed
     analyzer.setActive(false);
     panelPtr = nullptr; bubble.reset(); panel.reset(); plot.reset(); meters.reset();
@@ -162,7 +162,7 @@ void FidiuSplitEQAudioProcessorEditor::rebuildLater() {
 
 void FidiuSplitEQAudioProcessorEditor::build() {
     const juce::ScopedValueSetter<bool> buildGuard(building, true);   // timers / commits / deferred callbacks are inert while components are replaced
-    closePop(); panelPtr = nullptr; instOverlay.reset(); bubble.reset(); panel.reset(); plot.reset(); meters.reset(); root->removeAllChildren();
+    closePop(false); panelFx.detach(); panelPtr = nullptr; instOverlay.reset(); bubble.reset(); panel.reset(); plot.reset(); meters.reset(); root->removeAllChildren();
     setCurrentTheme(fidiu::ui::sanitizeThemeIndex(proc.uiTheme.load()));
     laf.refreshColours(); root->setLookAndFeel(&laf);
 
@@ -184,6 +184,10 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     panel = std::make_unique<BandPanel>(proc, ps, *plot, hk); panelPtr = panel.get();
     panel->onLayoutChange = [this] { layoutPanel(); };
     root->addAndMakeVisible(*panel);
+    panel->setVisible(false); panelFx.attach(panel.get());   // layoutPanel() fades it in when a band is selected
+    panelFx.onTick = [this] { if (panel) panel->setArrowX(juce::jlimit(24, BandPanel::kW - 24, (int) panelCx - panel->getX())); };
+    popFx.onTick = [this] { if (root) root->repaint(); }; popOutFx.onTick = popFx.onTick;
+    popOutFx.onHidden = [this] { popOutFx.detach(); popOut.reset(); popOutKind = -1; if (root) root->repaint(); };
     bubble = std::make_unique<NodeBubble>(ps, *plot); bubble->onCommit = [this] { commit(); }; root->addAndMakeVisible(*bubble); bubbleSeen = 0;
     meters = std::make_unique<Meters>(proc); root->addAndMakeVisible(*meters);
 
@@ -332,12 +336,15 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
 
 void FidiuSplitEQAudioProcessorEditor::layoutPanel() {
     if (!panel || !plot) return;
-    panel->setVisible(plot->hasSelection());
+    if (!plot->hasSelection()) { if (panel->isVisible() && !panelFx.isClosing()) panelFx.hide(); return; }
     const int h = panel->wantedHeight(), w = BandPanel::kW; const auto pb = plot->getBounds();
     const float cx = (float) pb.getX() + plot->xCentre(plot->sel);
     int x = juce::jlimit(pb.getX() + 8, pb.getRight() - 64 - w, (int) cx - w / 2);
     const int y = pb.getBottom() - h - 34 - (prefs().piano ? (int) PlotComponent::kPianoH : 0);
-    panel->setBounds(x, y, w, h); panel->setArrowX(juce::jlimit(24, w - 24, (int) cx - x));
+    panelCx = cx; const juce::Rectangle<int> target(x, y, w, h);
+    if (!panel->isVisible() || panelFx.isClosing()) { panelFx.setTarget(target); panelFx.show(0); }   // opening (a hover trigger would pass ~70 ms here)
+    else panelFx.setTarget(target);                                                                       // already shown: only the position glides, no new fade-in
+    panel->setArrowX(juce::jlimit(24, w - 24, (int) cx - panel->getX()));
 }
 
 // ------------------------------------------------------------------------------------------------ painting
@@ -346,7 +353,8 @@ void FidiuSplitEQAudioProcessorEditor::paint(juce::Graphics& g) { if (!glAttache
 void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
     const auto& p = pal();
     if (!glAttached || gl->failed.load()) g.fillAll(p.page);
-    if (pop) juce::DropShadow(juce::Colours::black.withAlpha(0.5f), 20, { 0, 6 }).drawForRectangle(g, pop->getBounds());   // painted, not a native shadow window
+    if (pop) PopCard::paintShadow(g, pop->getBounds(), 16, pop->getAlpha());   // painted, not a native shadow window
+    if (popOut) PopCard::paintShadow(g, popOut->getBounds(), 16, popOut->getAlpha());
     // top bar
     // Pro-Q style floating header: no bar, controls sit directly on the page; the brand hangs from the top as a plate.
     juce::ColourGradient tg(p.page.withAlpha(0.0f), 0, (float) kTop - 10, p.page.withAlpha(0.0f), 0, (float) kTop, false); juce::ignoreUnused(tg);
@@ -440,10 +448,26 @@ void FidiuSplitEQAudioProcessorEditor::cancelTransientUi() {
     if (root) root->repaint();
 }
 
-void FidiuSplitEQAudioProcessorEditor::closePop() { pop.reset(); popAnchor = nullptr; popKind = -1; if (root && ! building) root->repaint(); }
+void FidiuSplitEQAudioProcessorEditor::closePop(bool animate) {
+    if (pop && animate && root && !building && pop->isShowing()) {           // fade-out (~90 ms) instead of vanishing; the old popover is deleted when it is invisible
+        popOutFx.detach(); popOut.reset();
+        popOut = std::move(pop); popOutKind = popKind; popOut->setInterceptsMouseClicks(false, false);
+        popOutFx.attach(popOut.get()); popOutFx.setState(popFx.getState()); popFx.detach(); popOutFx.hide();
+    } else {
+        popFx.detach(); pop.reset();
+        if (!animate || building) { popOutFx.detach(); popOut.reset(); popOutKind = -1; }
+    }
+    popAnchor = nullptr; popKind = -1; if (root && ! building) root->repaint();
+}
 
 void FidiuSplitEQAudioProcessorEditor::showPop(int kind, juce::Component& anchor) {
     if (popKind == kind) { closePop(); return; }
+    if (popOut && popOutKind == kind && popOut->isVisible()) {                 // re-opened while fading out: reverse smoothly from the current value
+        auto keep = std::move(popOut); const auto st = popOutFx.getState(); popOutFx.detach(); popOutKind = -1;
+        closePop();
+        pop = std::move(keep); pop->setInterceptsMouseClicks(true, true); popFx.attach(pop.get()); popFx.setState(st); popAnchor = &anchor; popKind = kind;
+        popFx.show(0); pop->toFront(false); if (root) root->repaint(); return;
+    }
     closePop(); auto c = ctx(); int w = 0, h = 0; std::unique_ptr<juce::Component> p;
     switch (kind) {
         case 0: { auto s = std::make_unique<SourcePop>(c); w = SourcePop::kW; h = SourcePop::kH; s->refresh(); p = std::move(s); break; }
@@ -463,7 +487,9 @@ void FidiuSplitEQAudioProcessorEditor::showPop(int kind, juce::Component& anchor
     if (kind == 5) x = kW - w - 14;
     y = juce::jlimit(kTop + 4, kH - kBottom - h - 4, y);
     p->setBounds(x, y, w, h); root->addAndMakeVisible(*p); p->toFront(false);
-    pop = std::move(p); popAnchor = &anchor; popKind = kind; root->repaint();
+    pop = std::move(p); popAnchor = &anchor; popKind = kind;
+    popFx.attach(pop.get()); popFx.setTarget({ x, y, w, h }); popFx.show(0);   // fade + micro-slide in (~125 ms)
+    root->repaint();
 }
 
 void FidiuSplitEQAudioProcessorEditor::mouseDown(const juce::MouseEvent& e) {

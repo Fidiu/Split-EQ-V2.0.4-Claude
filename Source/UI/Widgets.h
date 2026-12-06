@@ -14,12 +14,15 @@ inline void setCurrentTheme(int idx) { pal() = makePalette(idx); }
 // ----------------------------------------------------------------------------------------------
 // Look & feel: popup menus, text editors and scrollbars in the Pro Studio style
 // ----------------------------------------------------------------------------------------------
+// dark frosted-glass base colour (#121317) for menus, popovers and the floating band panel; light themes keep their own panel colour
+inline juce::Colour frostedBase(bool light, juce::Colour lightFallback) { return light ? lightFallback : juce::Colour(0xff121317); }
+
 class FidiuLookAndFeel : public juce::LookAndFeel_V4 {
 public:
     FidiuLookAndFeel() { refreshColours(); }
     void refreshColours() {
         const auto& p = pal();
-        setColour(juce::PopupMenu::backgroundColourId, p.panel2.withAlpha(0.98f));
+        setColour(juce::PopupMenu::backgroundColourId, frostedBase(p.light, p.panel2).withAlpha(0xE3 / 255.0f));   // 89 % frosted glass (also makes the menu window non-opaque)
         setColour(juce::PopupMenu::textColourId, p.text);
         setColour(juce::PopupMenu::highlightedBackgroundColourId, p.raise);
         setColour(juce::PopupMenu::highlightedTextColourId, p.text);
@@ -40,8 +43,8 @@ public:
     }
     void drawPopupMenuBackground(juce::Graphics& g, int w, int h) override {
         const auto& p = pal();
-        g.fillAll(p.panel2);
-        g.setColour(p.line2); g.drawRect(0, 0, w, h, 1);
+        g.fillAll(frostedBase(p.light, p.panel2).withAlpha(0xE3 / 255.0f));
+        g.setColour(p.light ? juce::Colours::black.withAlpha(0.12f) : juce::Colours::white.withAlpha(0.12f)); g.drawRect(0, 0, w, h, 1);
     }
     void drawPopupMenuItem(juce::Graphics& g, const juce::Rectangle<int>& area, bool isSeparator, bool isActive, bool isHighlighted,
                            bool isTicked, bool hasSubMenu, const juce::String& text, const juce::String& shortcutKeyText,
@@ -432,20 +435,94 @@ private:
 class PopCard : public juce::Component {
 public:
     int radius = 14; int arrowX = -1; // arrow (pointing up) x position, -1 = none
+    juce::uint8 bgAlpha = 0xE3;       // popovers / menus 89 %, the floating band panel uses 0xEB (92 %)
     PopCard() { setOpaque(false); }
     void paint(juce::Graphics& g) override {
         const auto& p = pal();
         auto r = getLocalBounds().toFloat().reduced(1.0f);
         if (arrowX >= 0) r = r.withTrimmedTop(0.0f);
-        juce::ColourGradient grad(p.panel2.brighter(p.light ? 0.0f : 0.12f).withAlpha(0.97f), 0, 0, p.panel.withAlpha(0.985f), 0, (float) getHeight(), false);
-        g.setGradientFill(grad); g.fillRoundedRectangle(r, (float) radius);
+        g.setColour(frostedBase(p.light, p.panel2).withAlpha((float) bgAlpha / 255.0f)); g.fillRoundedRectangle(r, (float) radius);   // dark frosted glass: #121317 at 89 %
         g.setColour(p.light ? juce::Colours::black.withAlpha(0.12f) : juce::Colours::white.withAlpha(0.12f)); g.drawRoundedRectangle(r, (float) radius, 1.0f);
     }
     // soft drop shadow drawn by the parent before children are painted
-    static void paintShadow(juce::Graphics& g, juce::Rectangle<int> b, int radius) {
-        juce::DropShadow(juce::Colours::black.withAlpha(0.55f), 22, { 0, 8 }).drawForRectangle(g, b);
+    // The blurred shadow (alpha 0.45, radius 16 px) is rendered ONCE per panel size into a cached image: a repaint is a plain image blit, no blur on the message thread.
+    static void paintShadow(juce::Graphics& g, juce::Rectangle<int> b, int radius, float alpha = 1.0f) {
         juce::ignoreUnused(radius);
+        if (b.getWidth() < 4 || b.getHeight() < 4 || b.getWidth() > 4000 || b.getHeight() > 4000) return;
+        constexpr int blur = 16, off = 4, pad = blur + off + 6;
+        struct Entry { int w = 0, h = 0; juce::Image img; };
+        static std::array<Entry, 6> cache; static unsigned next = 0;
+        Entry* hit = nullptr;
+        for (auto& e : cache) if (e.img.isValid() && e.w == b.getWidth() && e.h == b.getHeight()) { hit = &e; break; }
+        if (hit == nullptr) {
+            hit = &cache[next++ % cache.size()]; hit->w = b.getWidth(); hit->h = b.getHeight();
+            hit->img = juce::Image(juce::Image::ARGB, b.getWidth() + 2 * pad, b.getHeight() + 2 * pad, true);
+            juce::Graphics ig(hit->img);
+            juce::DropShadow(juce::Colours::black.withAlpha(0.45f), blur, { 0, off }).drawForRectangle(ig, juce::Rectangle<int>(pad, pad, b.getWidth(), b.getHeight()));
+        }
+        juce::Graphics::ScopedSaveState ss(g);
+        g.excludeClipRegion(b.reduced(5));   // keep the translucent card free of a dark under-layer
+        g.setOpacity(std::clamp(alpha, 0.0f, 1.0f)); g.drawImageAt(hit->img, b.getX() - pad, b.getY() - pad);
     }
+};
+
+// ----------------------------------------------------------------------------------------------
+// FadeSlide - fade + micro-slide for floating panels / popovers. Open ~125 ms (ease-out cubic, +5 px -> 0), close ~90 ms (-> +4 px down, then
+// setVisible(false)); reversible from the current value without a jump; while shown, a changed target position is followed with a short
+// smoothing (no new fade-in). 60 Hz timer that stops by itself as soon as the animation has settled.
+// ----------------------------------------------------------------------------------------------
+class FadeSlide : private juce::Timer {
+public:
+    struct State { float t = 0.0f, px = 0.0f, py = 0.0f, tx = 0.0f, ty = 0.0f; int w = 0, h = 0; bool closing = false, hasPos = false; };
+    std::function<void()> onTick, onHidden;
+    void attach(juce::Component* comp) { stopTimer(); c = comp; s = State(); }
+    void detach() { stopTimer(); c = nullptr; s = State(); }
+    bool isClosing() const noexcept { return s.closing; }
+    State getState() const noexcept { return s; }
+    void setState(const State& n) { s = n; }
+    void setTarget(juce::Rectangle<int> b) {
+        if (c == nullptr) return;
+        const bool sizeChanged = b.getWidth() != s.w || b.getHeight() != s.h;
+        s.w = b.getWidth(); s.h = b.getHeight(); s.tx = (float) b.getX(); s.ty = (float) b.getY();
+        if (!s.hasPos || !c->isVisible()) { s.px = s.tx; s.py = s.ty; s.hasPos = true; }   // hidden / first time: no glide
+        else if (sizeChanged) s.py = s.ty;                                                  // height change (e.g. dynamics row): keep the bottom edge steady
+        if (!isTimerRunning() && c->isVisible() && (std::abs(s.tx - s.px) > 0.4f || std::abs(s.ty - s.py) > 0.4f)) start();
+        else if (!isTimerRunning() && c->isVisible() && !s.closing) apply();
+    }
+    void show(int delayMs = 0) {
+        if (c == nullptr) return;
+        s.closing = false; delayUntil = juce::Time::getMillisecondCounterHiRes() + (double) std::max(0, delayMs);
+        c->setVisible(true); apply(); start();
+    }
+    void hide() { if (c == nullptr) return; s.closing = true; delayUntil = 0.0; start(); }
+private:
+    void start() { last = juce::Time::getMillisecondCounterHiRes(); if (!isTimerRunning()) startTimerHz(60); }
+    static float ease(float t) noexcept { const float u = 1.0f - std::clamp(t, 0.0f, 1.0f); return 1.0f - u * u * u; }
+    void apply() {
+        if (c == nullptr || !std::isfinite(s.px) || !std::isfinite(s.py)) return;
+        const float v = ease(s.t), off = (1.0f - v) * (s.closing ? 4.0f : 5.0f);
+        c->setBounds((int) std::lround(s.px), (int) std::lround(s.py + off), s.w, s.h);
+        c->setAlpha(v);
+    }
+    void timerCallback() override {
+        if (c == nullptr) { stopTimer(); return; }
+        const double now = juce::Time::getMillisecondCounterHiRes(); const float dt = (float) std::clamp(now - last, 0.0, 50.0); last = now;
+        if (!s.closing && now < delayUntil) { apply(); return; }                         // hover-triggered opening: short delay before the fade-in
+        s.t = std::clamp(s.t + (s.closing ? -dt / 90.0f : dt / 125.0f), 0.0f, 1.0f);
+        const float k = 1.0f - std::exp(-dt / 60.0f);
+        s.px += (s.tx - s.px) * k; s.py += (s.ty - s.py) * k;
+        if (std::abs(s.tx - s.px) < 0.3f) s.px = s.tx;
+        if (std::abs(s.ty - s.py) < 0.3f) s.py = s.ty;
+        apply();
+        if (onTick) onTick();
+        if (s.closing && s.t <= 0.0f) {
+            stopTimer(); c->setVisible(false); c->setAlpha(1.0f);
+            if (onHidden) onHidden();                                                    // may destroy the component: nothing is touched afterwards
+            return;
+        }
+        if (!s.closing && s.t >= 1.0f && s.px == s.tx && s.py == s.ty) { stopTimer(); c->setAlpha(1.0f); apply(); if (onTick) onTick(); }
+    }
+    juce::Component::SafePointer<juce::Component> c; State s; double last = 0.0, delayUntil = 0.0;
 };
 
 } // namespace fidiu::ui

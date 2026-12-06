@@ -110,13 +110,14 @@ public:
         if (std::abs(tgtR - curRange) < 0.01f) curRange = tgtR;
         const double now = juce::Time::getMillisecondCounterHiRes();
         if (hover.inside && !drag.active() && !bgPress.active && !grab.on && !sketch.on && prefs().grabOn && prefs().anPost
-            && now - hover.lastMove > 1500.0 && now - lastGrabExit > 700.0 && !hover.overHandle) {
+            && now - hover.lastMove > 400.0 && now - lastGrabExit > 700.0 && !hover.overHandle && hover.y > P().getY() + P().getHeight() * 0.50f) {   // ~400 ms still, lower half of the plot only
             enterGrab(false);
         }
         if (bgPress.active && !bgPress.moved && now - bgPress.t0 > 650.0 && prefs().grabOn) {
             if (enterGrab(true)) { bgPress.active = false; }
         }
         hasSignal = snapData.hasAudio;
+        updateAnim(now);
         if (grab.on && !grab.perm && grab.leaveAt > 0 && now > grab.leaveAt && grab.hov < 0) { exitGrab(); lastGrabExit = now; }
         pushScene();
         repaint();
@@ -146,10 +147,12 @@ public:
             if (pr.showN) fillSpectrum(g, dN, pl.sky, dimN ? 0.02f : 0.045f, dimN ? 0.08f : 0.22f, 1.1f, 0.0f);
             if (pr.showT) fillSpectrum(g, dT, pl.amber, dimT ? 0.02f : 0.045f, dimT ? 0.08f : 0.22f, 1.1f, 0.0f);
         }
+        if (grabA > 0.003f) { juce::Graphics::ScopedSaveState ss(g); g.setColour(juce::Colours::black.withAlpha(0.16f * grabA)); g.fillRect(p); }   // Grab: discreetly darken the area behind the spectrum
         if (ps.g.maskingOn.getBool() && pr.anSC) drawMasking(g);
         if (!gl && pr.anPost && pr.anPeak && specAlive && cleanMain()) fillSpectrum(g, dPeak, juce::Colours::white, 0.0f, 0.42f, 1.0f, 0.0f);
         if (!gl && pr.anPost && specAlive) fillSpectrum(g, dO, pl.coral.interpolatedWith(juce::Colours::white, 0.12f), grab.on ? 0.30f : 0.16f, grab.on ? 1.0f : 0.90f, grab.on ? 1.8f : 1.1f, 0.5f);
-        const float dimAll = grab.on ? 0.28f : 1.0f;
+        if (!gl && grabA > 0.003f && specAlive && pr.anPost) drawGrabGlow(g);
+        const float dimAll = 1.0f - 0.72f * grabA;
         g.setOpacity(dimAll);
         for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && bv[(size_t) i].on) fillBand(g, i);
         const bool bypass = fidiu::GlobalTrackingBypassBus::state().load(std::memory_order_relaxed);
@@ -164,7 +167,7 @@ public:
         drawPreview(g);
         g.restoreState();
         drawPiano(g);
-        g.setOpacity((bypass ? 0.35f : 1.0f) * (grab.on ? 0.3f : 1.0f));
+        g.setOpacity((bypass ? 0.35f : 1.0f) * (1.0f - 0.70f * grabA));
         drawHandles(g);
         g.setOpacity(1.0f);
         drawGrab(g);
@@ -319,6 +322,9 @@ private:
     struct RectSel { bool active = false; juce::Point<float> a, b; juce::Rectangle<float> r() const { return juce::Rectangle<float>(a, b); } } rectSel;
     struct Hover { float x = -1, y = -1; bool inside = false, curve = false, overHandle = false; double lastMove = 0; Handle h; } hover;
     struct Grab { double leaveAt = 0; bool on = false, perm = false; std::vector<Peak> peaks; int hov = -1; float x0 = 0, y0 = 0; } grab;
+    // Band Preview + Spectrum Grab animation state (advanced from tick(), time based)
+    struct PrevAnim { bool prevWant = false, ready = false; double enterAt = 0, last = 0; float alpha = 0.0f, sx = 0.0f, sy = 0.0f; } prev;
+    float grabA = 0.0f;       // 0..1: Spectrum Grab activation (dimming, glow, indicators)
     struct Sketch { bool on = false, drawing = false; std::vector<juce::Point<float>> pts; } sketch;
     struct Piano { int hover = -1; } piano;
     juce::String tip; juce::Point<float> tipPos; double lastGrabExit = 0;
@@ -665,16 +671,34 @@ private:
     }
     // Band preview kind under the cursor: Low Cut / High Cut at the side edges, Low / High Shelf at the extreme top / bottom of the side edges, Bell elsewhere
     bool previewShelfZone(float x, float y) const { return edgeZone(x) != 0 && std::abs(dbOf(y)) > 0.75f * curRange; }
+    // Band Preview: ~120 ms delay only after entering the plot / leaving a node, ~100 ms fade-in, then it follows the cursor continuously (~25 ms smoothing);
+    // ~120 ms fade-out when the cursor leaves, hovers a node or Spectrum Grab starts. Spectrum Grab: grabA 0 -> 1 in ~180 ms.
+    void updateAnim(double now) {
+        const float dt = (float) std::clamp(now - prev.last, 0.0, 50.0); prev.last = now;
+        const auto p = P();
+        const bool want = hover.inside && std::isfinite(hover.x) && std::isfinite(hover.y) && hover.y <= p.getBottom() && !drag.active() && !bgPress.active
+                          && !grab.on && !sketch.on && !hover.h.valid() && !hover.curve && piano.hover < 0;
+        if (!want) prev.ready = false; else if (!prev.prevWant) { prev.enterAt = now; prev.ready = false; }
+        prev.prevWant = want;
+        if (want && !prev.ready && now - prev.enterAt >= 120.0) prev.ready = true;
+        if (want) {
+            if (prev.alpha <= 0.001f && !prev.ready) { prev.sx = hover.x; prev.sy = hover.y; }
+            else { const float k = 1.0f - std::exp(-dt / 25.0f); prev.sx += (hover.x - prev.sx) * k; prev.sy += (hover.y - prev.sy) * k; }
+        }
+        if (!std::isfinite(prev.sx) || !std::isfinite(prev.sy)) { prev.sx = hover.x; prev.sy = hover.y; }
+        prev.alpha = std::clamp(prev.alpha + (prev.ready ? dt / 100.0f : -dt / 120.0f), 0.0f, 1.0f);
+        grabA = std::clamp(grabA + (grab.on ? dt / 180.0f : -dt / 120.0f), 0.0f, 1.0f);
+    }
     void drawPreview(juce::Graphics& g) {
-        if (!hover.inside || drag.active() || bgPress.active || grab.on || sketch.on || hover.h.valid()) return;
-        const auto p = P(); const float x = hover.x, y = hover.y; if (y > p.getBottom() || x > p.getRight() || x < p.getX()) return;
-        if (hover.curve) {
+        if (drag.active() || bgPress.active || grab.on || sketch.on) return;
+        const auto p = P();
+        if (hover.inside && !hover.h.valid() && hover.curve && hover.y <= p.getBottom() && hover.x <= p.getRight() && hover.x >= p.getX()) {
+            const float x = hover.x;
             const int i = std::clamp((int) std::round((x - p.getX()) / kStep), 0, cols - 1); const float yy = yOf(std::clamp((double) curT[(size_t) i], -(double) curRange, (double) curRange));
             g.setColour(juce::Colours::white.withAlpha(0.8f)); g.drawEllipse(x - 6, yy - 6, 12, 12, 2.0f); return;
         }
-        // delay ~130 ms after the cursor stops (or enters), then an ~80 ms fade-in
-        const double since = juce::Time::getMillisecondCounterHiRes() - hover.lastMove;
-        const float a = (float) std::clamp((since - 130.0) / 80.0, 0.0, 1.0); if (a <= 0.0f) return;
+        const float a = prev.alpha; if (a <= 0.003f || !finXY(prev.sx, prev.sy)) return;
+        const float x = std::clamp(prev.sx, p.getX(), p.getRight()), y = std::clamp(prev.sy, p.getY(), p.getBottom());
         const int ez = edgeZone(x); const bool shelf = previewShelfZone(x, y); const bool cutK = ez != 0 && !shelf;
         const float gdb = cutK ? 0.0f : std::clamp(dbOf(y), -30.0f, 30.0f); const double f0 = fOf(x);
         SPath path; float xFirst = 0.0f, xLast = 0.0f, yPk = yOf(0.0); float pkAbs = 0.0f;
@@ -705,30 +729,43 @@ private:
             g.drawLine(x - 3.0f, ny, x + 3.0f, ny, 1.25f); g.drawLine(x, ny - 3.0f, x, ny + 3.0f, 1.25f);
         }
     }
+    void drawGrabGlow(juce::Graphics& g) {   // subtle glow on the frozen spectrum outline while Spectrum Grab is active
+        const auto p = P(); SPath line;
+        for (int i = 0; i < cols; ++i) pLine(line, p.getX() + (float) i * kStep, yS(dO[(size_t) i]));
+        if (!line.started) return;
+        juce::Graphics::ScopedSaveState ss(g);
+        const auto c = pal().coral.interpolatedWith(juce::Colours::white, 0.12f);
+        g.setColour(c.withAlpha(0.14f * grabA)); g.strokePath(line, juce::PathStrokeType(5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour(c.withAlpha(0.30f * grabA)); g.strokePath(line, juce::PathStrokeType(2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+    void setC(juce::Graphics& g, juce::Colour c) const { g.setColour(c.withMultipliedAlpha(grabA)); }   // setColour would drop a setOpacity, so the Grab fade multiplies the alpha instead
     void drawGrab(juce::Graphics& g) {
-        if (!grab.on) return; const auto& pl = pal(); const auto col = grab.perm ? pl.sky : pl.amber; const auto ink = juce::Colour(0xff14121a);
-        const auto pr = P(); g.setColour(juce::Colours::black.withAlpha(0.18f)); g.fillRect(pr);     // veil: makes the markers stand out
+        if (!grab.on || grabA <= 0.003f) return; const auto& pl = pal(); const auto col = grab.perm ? pl.sky : pl.amber; const auto ink = juce::Colour(0xff14121a);
+        const auto pr = P(); juce::Graphics::ScopedSaveState gs(g); 
         for (size_t k = 0; k < grab.peaks.size(); ++k) {
             const auto& pk = grab.peaks[k]; const auto q = peakXY(pk); const bool hv = (int) k == grab.hov;
             // guide line down to the axis
-            { const float dash[2] = { 3.0f, 4.0f }; g.setColour(col.withAlpha(hv ? 0.75f : 0.38f)); g.drawDashedLine(juce::Line<float>(q.x, q.y + 8.0f, q.x, pr.getBottom()), dash, 2, 1.0f); }
-            // halo + marker
-            const float R = hv ? 10.0f : 7.5f;
-            g.setColour(col.withAlpha(hv ? 0.38f : 0.22f)); g.fillEllipse(q.x - R - 3.0f, q.y - R - 3.0f, (R + 3.0f) * 2.0f, (R + 3.0f) * 2.0f);
-            g.setColour(ink); g.fillEllipse(q.x - R, q.y - R, R * 2.0f, R * 2.0f);
-            g.setColour(col); g.fillEllipse(q.x - R + 2.0f, q.y - R + 2.0f, (R - 2.0f) * 2.0f, (R - 2.0f) * 2.0f);
-            g.setColour(ink); g.fillEllipse(q.x - 1.8f, q.y - 1.8f, 3.6f, 3.6f);
+            { const float dash[2] = { 3.0f, 4.0f }; setC(g, col.withAlpha(hv ? 0.75f : 0.38f)); g.drawDashedLine(juce::Line<float>(q.x, q.y + 8.0f, q.x, pr.getBottom()), dash, 2, 1.0f); }
+            // indicator: 3 px luminous dot that grows smoothly to 5.5 px with a halo as the cursor approaches
+            const float dist = (hover.inside && finXY(hover.x, hover.y)) ? q.getDistanceFrom({ hover.x, hover.y }) : 1000.0f;
+            const float near_ = hv ? 1.0f : std::clamp(1.0f - (dist - 12.0f) / 60.0f, 0.0f, 1.0f); const float sm = near_ * near_ * (3.0f - 2.0f * near_);
+            const float R = 3.0f + 2.5f * sm;
+            if (!finXY(q.x, q.y)) continue;
+            setC(g, col.withAlpha(0.14f + 0.30f * sm)); g.fillEllipse(q.x - R - 4.0f, q.y - R - 4.0f, (R + 4.0f) * 2.0f, (R + 4.0f) * 2.0f);
+            setC(g, col.withAlpha(0.28f + 0.30f * sm)); g.fillEllipse(q.x - R - 1.5f, q.y - R - 1.5f, (R + 1.5f) * 2.0f, (R + 1.5f) * 2.0f);
+            setC(g, ink); g.fillEllipse(q.x - R, q.y - R, R * 2.0f, R * 2.0f);
+            setC(g, col.brighter(0.2f)); g.fillEllipse(q.x - R + 1.2f, q.y - R + 1.2f, (R - 1.2f) * 2.0f, (R - 1.2f) * 2.0f);
             // label chip (note + frequency) with a pointer towards the marker
             const auto t = fmtHz(pk.f) + "  " + noteName(pk.f); const auto fnt = uiBold(hv ? 12.5f : 11.5f); g.setFont(fnt);
             const float w = fnt.getStringWidthFloat(t) + 16.0f, hgt = hv ? 22.0f : 20.0f, x = std::clamp(q.x - w / 2, 6.0f, (float) getWidth() - w - 6.0f), y = q.y - R - 8.0f - hgt;
             juce::Path tri; tri.addTriangle(q.x - 5.0f, y + hgt - 0.5f, q.x + 5.0f, y + hgt - 0.5f, q.x, y + hgt + 5.5f);
-            g.setColour(hv ? col.brighter(0.25f) : col); g.fillRoundedRectangle(x, y, w, hgt, 6.0f); g.fillPath(tri);
-            g.setColour(ink); g.drawText(t, juce::Rectangle<float>(x, y, w, hgt), juce::Justification::centred);
+            setC(g, hv ? col.brighter(0.25f) : col); g.fillRoundedRectangle(x, y, w, hgt, 6.0f); g.fillPath(tri);
+            setC(g, ink); g.drawText(t, juce::Rectangle<float>(x, y, w, hgt), juce::Justification::centred);
         }
         // tag
         const auto txt = grab.perm ? juce::String("SPECTRUM GRAB - PERMANENT") : juce::String("SPECTRUM GRAB"); g.setFont(uiBold(10.0f));
         const float tw = uiBold(10.0f).getStringWidthFloat(txt) + 22.0f; const auto tb = juce::Rectangle<float>(P().getCentreX() - tw / 2, 40.0f, tw, 22.0f);
-        g.setColour(col.withAlpha(0.18f)); g.fillRoundedRectangle(tb, 11.0f); g.setColour(col); g.drawRoundedRectangle(tb, 11.0f, 1.0f); g.drawText(txt, tb, juce::Justification::centred);
+        setC(g, col.withAlpha(0.18f)); g.fillRoundedRectangle(tb, 11.0f); setC(g, col); g.drawRoundedRectangle(tb, 11.0f, 1.0f); g.drawText(txt, tb, juce::Justification::centred);
     }
     void drawTip(juce::Graphics& g) {
         if (bubbleShown && piano.hover < 0) return;   // the quick-edit bubble already shows the node values
@@ -845,7 +882,8 @@ private:
 
     // -------------------- Spectrum Grab --------------------
     juce::Point<float> peakXY(const Peak& pk) const { return { P().getX() + (float) pk.i * kStep, yS(pk.v) }; }
-    int peakAt(juce::Point<float> pt) const { int best = -1; float bd = 16.0f; for (size_t k = 0; k < grab.peaks.size(); ++k) { const float d = peakXY(grab.peaks[k]).getDistanceFrom(pt); if (d < bd) { bd = d; best = (int) k; } } return best; }
+    int peakAt(juce::Point<float> pt) const { int best = -1; float bd = 28.0f;   // magnetic: snaps to the nearest peak within 28 px
+         for (size_t k = 0; k < grab.peaks.size(); ++k) { const float d = peakXY(grab.peaks[k]).getDistanceFrom(pt); if (d < bd) { bd = d; best = (int) k; } } return best; }
     std::vector<Peak> findPeaks() const {
         const auto& v = dO; std::vector<Peak> cand; const int S = (int) (2.0f / kStep); const int k = 5 * S; struct C { int i; float v, prom; }; std::vector<C> cc;
         for (int i = k; i < cols - k; ++i) {

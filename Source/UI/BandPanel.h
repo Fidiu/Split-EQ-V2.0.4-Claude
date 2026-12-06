@@ -114,15 +114,32 @@ public:
         const auto& p = pal();
         auto card = getLocalBounds().toFloat().withTrimmedTop((float) kArrow).reduced(1.0f);
         PopCard::paintShadow(g, card.toNearestInt().reduced(2), 18);
-        juce::ColourGradient cg(p.panel2.brighter(p.light ? 0.0f : 0.14f).withAlpha(0.95f), 0, card.getY(), p.panel.withAlpha(0.97f), 0, card.getBottom(), false);
-        g.setGradientFill(cg); g.fillRoundedRectangle(card, 18.0f);
+        g.setColour(frostedBase(p.light, p.panel2).withAlpha(0xEB / 255.0f)); g.fillRoundedRectangle(card, 18.0f);   // #121317 at 92 %
         const auto edge = p.light ? juce::Colours::black.withAlpha(0.12f) : juce::Colours::white.withAlpha(0.12f);
         g.setColour(edge); g.drawRoundedRectangle(card, 18.0f, 1.0f);
+        // Top ambient glow + rim light taken from the selected band's colour (soft reflection on the upper edge)
+        if (card.getWidth() > 2.0f && card.getHeight() > 2.0f && plot.sel >= 0 && plot.sel < kNumBands) {
+            const auto glowC = bandColour(plot.sel); const float cy0 = card.getY(), cx0 = card.getX(), cx1 = card.getRight();
+            if (std::isfinite(cy0) && std::isfinite(cx0) && std::isfinite(cx1)) {
+                juce::Graphics::ScopedSaveState ss(g);
+                juce::Path rr; rr.addRoundedRectangle(card, 18.0f); g.reduceClipRegion(rr);
+                if (cy0 + 22.0f - cy0 >= 1.0f) {
+                    g.setGradientFill(juce::ColourGradient(glowC.withAlpha(0.16f), 0.0f, cy0, glowC.withAlpha(0.0f), 0.0f, cy0 + 22.0f, false));
+                    g.fillRect(cx0, cy0, card.getWidth(), 22.0f);
+                }
+                const float rx0 = cx0 + 18.0f, rx1 = cx1 - 18.0f;
+                if (rx1 - rx0 >= 2.0f) {
+                    juce::ColourGradient rim(glowC.withAlpha(0.0f), rx0, 0.0f, glowC.withAlpha(0.0f), rx1, 0.0f, false);
+                    rim.addColour(0.5, glowC.withAlpha(0.60f));
+                    g.setGradientFill(rim); g.fillRect(rx0, cy0, rx1 - rx0, 1.0f);
+                }
+            }
+        }
         // arrow
         if (arrowX >= 0) {
             juce::Path a; const float ax = (float) juce::jlimit(30, getWidth() - 30, arrowX);
             a.startNewSubPath(ax - 7, (float) kArrow + 1.0f); a.lineTo(ax, 1.5f); a.lineTo(ax + 7, (float) kArrow + 1.0f); a.closeSubPath();
-            g.setColour(p.panel2.brighter(0.1f).withAlpha(0.97f)); g.fillPath(a); g.setColour(edge); g.strokePath(a, juce::PathStrokeType(1.0f));
+            g.setColour(frostedBase(p.light, p.panel2).withAlpha(0xEB / 255.0f)); g.fillPath(a); g.setColour(edge); g.strokePath(a, juce::PathStrokeType(1.0f));
             g.setColour(p.panel2.brighter(p.light ? 0.0f : 0.14f)); g.fillRect(ax - 6.0f, (float) kArrow + 0.5f, 12.0f, 2.0f);
         }
         const int y0 = dynOpen ? kDynExtra : 0;
