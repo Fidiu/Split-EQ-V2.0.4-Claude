@@ -9,9 +9,9 @@ void FidiuSplitEQAudioProcessorEditor::Meters::tick() {
     for (int i = 0; i < 4; ++i) {
         const float db = juce::Decibels::gainToDecibels(in[i], -130.0f);
         const float dt = (float) juce::jlimit(0.0, 100.0, now - lastTick) * 0.001f;   // time-based ballistics, independent of the timer rate
-        v[i] = db > v[i] ? v[i] + (db - v[i]) * (1.0f - std::exp(-dt / 0.018f)) : juce::jmax(-130.0f, v[i] - 20.0f * dt);   // near-instant attack, 24 dB/s release
+        v[i] = db > v[i] ? db : juce::jmax(db, v[i] - 20.0f * dt);   // instant attack, linear 20 dB/s release (Pro-Q 4)
         if (db >= hold[i]) { hold[i] = db; t[i] = now; }
-        else if (now - t[i] > 2000.0) hold[i] = juce::jmax(v[i], hold[i] - 40.0f * dt);          // peak-hold 2 s, then falls to the bar
+        else if (now - t[i] > 1800.0) hold[i] = juce::jmax(v[i], hold[i] - 20.0f * dt);          // peak hold frozen 1.8 s, then 20 dB/s
     }
     lastTick = now;
     repaint();

@@ -146,6 +146,7 @@ public:
             if (pr.showT) fillSpectrum(g, dT, pl.amber, dimT ? 0.02f : 0.045f, dimT ? 0.08f : 0.22f, 1.1f, 0.0f);
         }
         if (ps.g.maskingOn.getBool() && pr.anSC) drawMasking(g);
+        if (!gl && pr.anPost && pr.anPeak && specAlive && cleanMain()) fillSpectrum(g, dPeak, juce::Colours::white, 0.0f, 0.42f, 1.0f, 0.0f);
         if (!gl && pr.anPost && specAlive) fillSpectrum(g, dO, pl.coral.interpolatedWith(juce::Colours::white, 0.12f), grab.on ? 0.30f : 0.16f, grab.on ? 1.0f : 0.90f, grab.on ? 1.8f : 1.1f, 0.5f);
         const float dimAll = grab.on ? 0.28f : 1.0f;
         g.setOpacity(dimAll);
@@ -167,7 +168,7 @@ public:
         drawGrab(g);
         if (rectSel.active) { g.setColour(juce::Colours::white.withAlpha(0.08f)); g.fillRect(rectSel.r()); g.setColour(juce::Colours::white.withAlpha(0.5f)); g.drawRect(rectSel.r(), 1.0f); }
         if (sketch.on && sketch.pts.size() > 1) {
-            juce::Path sp; for (size_t k = 0; k < sketch.pts.size(); ++k) k ? sp.lineTo(sketch.pts[k]) : sp.startNewSubPath(sketch.pts[k]);
+            juce::Path sp; for (size_t k = 0; k < sketch.pts.size(); ++k) pLine(sp, sketch.pts[k].x, sketch.pts[k].y);
             g.setColour(pl.amber.withAlpha(0.25f)); g.strokePath(sp, juce::PathStrokeType(8.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
             g.setColour(pl.amber); g.strokePath(sp, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
@@ -299,7 +300,7 @@ private:
     FidiuSplitEQAudioProcessor& proc; ParamSet& ps; SpectrumAnalyzer& analyzer; GLScene& scene; PlotHost host;
     std::array<BV, kNumBands> bv;
     SpectrumAnalyzer::Snapshot snapData;
-    int cols = 2; std::vector<double> colF; std::vector<float> tiltA, specT, specN, specP, specPre, specPost, dPre, dT, dN, dO, dP, curT, curN, liveT, liveN;
+    int cols = 2; std::vector<double> colF; std::vector<float> tiltA, specT, specN, specP, specPre, specPost, specPeak, dPeak, dPre, dT, dN, dO, dP, curT, curN, liveT, liveN;
     double VF0 = 10.0, VF1 = 20000.0, LR = std::log(2000.0);
     float curRange = 6.0f;
     double sr() const { return proc.getSampleRateSafe(); }
@@ -335,7 +336,7 @@ private:
 
     void allocCols() {
         const auto p = P(); cols = std::max(2, (int) std::floor(p.getWidth() / kStep) + 1);
-        for (auto* v : { &specT, &specN, &specP, &specPre, &specPost, &dPre, &dT, &dN, &dO, &dP }) v->assign((size_t) cols, -100.0f);
+        for (auto* v : { &specT, &specN, &specP, &specPre, &specPost, &specPeak, &dPeak, &dPre, &dT, &dN, &dO, &dP }) v->assign((size_t) cols, -100.0f);
         for (auto* v : { &curT, &curN, &liveT, &liveN }) v->assign((size_t) cols, 0.0f);
         calcColF();
     }
@@ -381,8 +382,9 @@ private:
         const float fall = 22.0f * dt; float mx = -200.0f;
         for (int i = 0; i < cols; ++i) {
             const size_t k = (size_t) i;
-            if (snapData.hasAudio) { const double f = colF[k]; specT[k] = sampleFine(snapData.fTrans, f); specN[k] = sampleFine(snapData.fTonal, f); specP[k] = sampleBins(snapData.comp, f); specPre[k] = sampleFine(snapData.fPre, f); specPost[k] = sampleFine(snapData.fPost, f); }
-            else { specT[k] -= fall; specN[k] -= fall; specP[k] -= fall; specPre[k] -= fall; specPost[k] -= fall; }
+            if (snapData.hasAudio) { const double f = colF[k]; specT[k] = sampleFine(snapData.fTrans, f); specN[k] = sampleFine(snapData.fTonal, f); specP[k] = sampleBins(snapData.comp, f); specPre[k] = sampleFine(snapData.fPre, f); specPost[k] = sampleFine(snapData.fPost, f); specPeak[k] = sampleFine(snapData.fPeak, f); }
+            else { specT[k] -= fall; specN[k] -= fall; specP[k] -= fall; specPre[k] -= fall; specPost[k] -= fall; specPeak[k] -= fall; }
+            for (auto* v : { &specT, &specN, &specP, &specPre, &specPost, &specPeak }) if (!std::isfinite((*v)[k])) (*v)[k] = -100.0f;
             mx = std::max({ mx, specT[k], specN[k], specP[k] });
         }
         specAlive = snapData.hasAudio || (mx > -92.0f);
@@ -424,8 +426,9 @@ private:
             dO[k] = softFloor((float) (10.0 * std::log10(pT + pN + 1e-12)));
             dP[k] = softFloor(specP[k] + tiltA[k]);
             // Mixed (non-isolated) view: the main curve is the measured clean mono Post spectrum, the thin curve the clean Pre spectrum
-            dPre[k] = softFloor(specPre[k] + tiltA[k]);
+            dPre[k] = softFloor(specPre[k] + tiltA[k]); dPeak[k] = softFloor(specPeak[k] + tiltA[k]);
             if (cleanMain()) dO[k] = softFloor(specPost[k] + tiltA[k]);
+            for (auto* v : { &dT, &dN, &dO, &dP, &dPre, &dPeak }) if (!std::isfinite((*v)[k])) (*v)[k] = -100.0f;
         }
     }
 
@@ -443,7 +446,7 @@ private:
         auto add = [&](const std::vector<float>& arr, juce::Colour c, float fa, float la, float lw, float bottomMul = 0.25f) {
             GLLayer L; L.colour = c; L.fillAlpha = fa; L.lineAlpha = la; L.lineWidth = lw; L.baseline = (float) getY() + p.getBottom(); L.fillBottomMul = bottomMul; L.gradTop = (float) getY() + p.getY();
             L.pts.reserve((size_t) cols);
-            for (int i = 0; i < cols; ++i) L.pts.push_back({ (float) getX() + p.getX() + (float) i * kStep, (float) getY() + yS(arr[(size_t) i]) });
+            for (int i = 0; i < cols; ++i) { const float px = (float) getX() + p.getX() + (float) i * kStep; float py = (float) getY() + yS(arr[(size_t) i]); if (!finXY(px, py)) py = L.baseline; L.pts.push_back({ px, py }); }
             scene.layers.push_back(std::move(L));
         };
         if (pr.anPre && specAlive && cleanMain()) add(dPre, juce::Colours::white, 0.0f, 0.30f, 1.1f, 0.0f);
@@ -451,6 +454,7 @@ private:
             if (pr.showN) add(dN, pl.sky, dimN ? 0.02f : 0.045f, dimN ? 0.08f : 0.22f, 1.1f, 0.0f);
             if (pr.showT) add(dT, pl.amber, dimT ? 0.02f : 0.045f, dimT ? 0.08f : 0.22f, 1.1f, 0.0f);
         }
+        if (pr.anPost && pr.anPeak && specAlive && cleanMain()) add(dPeak, juce::Colours::white, 0.0f, 0.42f, 1.0f, 0.0f);
         if (pr.anPost && specAlive) add(dO, pl.coral.interpolatedWith(juce::Colours::white, 0.12f), grab.on ? 0.30f : 0.16f, grab.on ? 1.0f : 0.90f, grab.on ? 1.8f : 1.1f, 0.5f);
     }
 public:
@@ -470,11 +474,14 @@ private:
             g.setFillType(ft); g.fillAll();
         } else { g.fillAll(pl.plot); }
     }
+    // JUCE's software renderer can fault on a NaN / Inf coordinate inside a Path: every point goes through these guards
+    static bool finXY(float x, float y) noexcept { return std::isfinite(x) && std::isfinite(y); }
+    static void pLine(juce::Path& pa, float x, float y) { if (!finXY(x, y)) return; if (pa.isEmpty()) pa.startNewSubPath(x, y); else pa.lineTo(x, y); }
     void fillSpectrum(juce::Graphics& g, const std::vector<float>& arr, juce::Colour c, float fillA, float strokeA, float lw = 1.2f, float bottomMul = 0.25f) {
         const auto p = P(); juce::Path line; juce::Path area;
         area.startNewSubPath(p.getX(), p.getBottom());
-        for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * kStep, y = yS(arr[(size_t) i]); area.lineTo(x, y); i ? line.lineTo(x, y) : line.startNewSubPath(x, y); }
-        area.lineTo(p.getX() + (float) (cols - 1) * kStep, p.getBottom()); area.closeSubPath();
+        for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * kStep, y = yS(arr[(size_t) i]); pLine(area, x, y); pLine(line, x, y); }
+        pLine(area, p.getX() + (float) (cols - 1) * kStep, p.getBottom()); area.closeSubPath();
         { const float yt = yS(0.0); juce::ColourGradient cg(c.withAlpha(fillA), 0, yt, c.withAlpha(fillA * bottomMul), 0, p.getBottom(), false); g.setGradientFill(cg); g.fillPath(area); }
         g.setColour(c.withAlpha(strokeA)); g.strokePath(line, juce::PathStrokeType(lw, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
@@ -487,13 +494,13 @@ private:
             const float al = std::clamp(heat, 0.0f, 1.0f) * 0.5f; if (al < 0.02f) continue;
             g.setColour(pl.coral.withAlpha(al)); g.fillRect(p.getX() + (float) i * kStep - 1.0f, p.getY(), 3.0f, p.getHeight());
         }
-        juce::Path pp; for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * kStep, y = yS(dP[(size_t) i]); i ? pp.lineTo(x, y) : pp.startNewSubPath(x, y); }
+        juce::Path pp; for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * kStep, y = yS(dP[(size_t) i]); pLine(pp, x, y); }
         juce::Path dashed; const float dl[2] = { 5.0f, 4.0f }; juce::PathStrokeType(1.4f).createDashedStroke(dashed, pp, dl, 2);
         g.setColour(pl.coral); g.fillPath(dashed);
     }
     void strokeCurve(juce::Graphics& g, const std::vector<float>& arr, juce::Colour c, float lw, float alpha, bool dashed, bool glow) {
         const auto p = P(); juce::Path path;
-        for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * kStep, y = yOf(std::clamp((double) arr[(size_t) i], -curRange * 8.0, curRange * 8.0)); i ? path.lineTo(x, y) : path.startNewSubPath(x, y); }
+        for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * kStep, y = yOf(std::clamp((double) arr[(size_t) i], -curRange * 8.0, curRange * 8.0)); pLine(path, x, y); }
         if (glow) { g.setColour(c.withAlpha(0.16f * alpha)); g.strokePath(path, juce::PathStrokeType(lw + 6.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
         g.setColour(c.withAlpha(alpha));
         if (dashed) { juce::Path d; const float dl[2] = { 6.0f, 5.0f }; juce::PathStrokeType(lw).createDashedStroke(d, path, dl, 2); g.fillPath(d); }
@@ -504,8 +511,8 @@ private:
         for (int s = 0; s < 2; ++s) {
             if ((s == 0 && !prefs().showT) || (s == 1 && !prefs().showN) || (!hasGain(b.type) && s == 1)) continue;
             juce::Path pa; pa.startNewSubPath(p.getX(), z);
-            for (int k = 0; k < cols; ++k) pa.lineTo(p.getX() + (float) k * kStep, yOf(std::clamp(bandDbAt(b, colF[(size_t) k], s), -curRange * 8.0, curRange * 8.0)));
-            pa.lineTo(p.getX() + (float) (cols - 1) * kStep, z); pa.closeSubPath();
+            for (int k = 0; k < cols; ++k) pLine(pa, p.getX() + (float) k * kStep, yOf(std::clamp(bandDbAt(b, colF[(size_t) k], s), -curRange * 8.0, curRange * 8.0)));
+            pLine(pa, p.getX() + (float) (cols - 1) * kStep, z); pa.closeSubPath();
             g.setColour(col.withAlpha(s == 0 ? 0.3f : 0.2f)); g.fillPath(pa);
         }
     }
@@ -591,7 +598,7 @@ private:
         for (int k = 0; k < cols; ++k) {
             const double f = colF[(size_t) k];
             const double m = ez ? eq::magDb(ez < 0 ? 3 : 4, fOf(ez < 0 ? x + 10 : x - 10), 1.0, 0, 1, f, hfAnalog(), sr()) : eq::magDb(0, f0, 1.2, gdb, 1, f, hfAnalog(), sr());
-            const float xx = p.getX() + (float) k * kStep, yy = yOf(std::clamp(m, -curRange * 1.5, curRange * 1.5)); k ? path.lineTo(xx, yy) : path.startNewSubPath(xx, yy);
+            const float xx = p.getX() + (float) k * kStep, yy = yOf(std::clamp(m, -curRange * 1.5, curRange * 1.5)); pLine(path, xx, yy);
         }
         juce::Path d; const float dl[2] = { 5.0f, 4.0f }; juce::PathStrokeType(1.4f).createDashedStroke(d, path, dl, 2);
         g.setColour(juce::Colours::white.withAlpha(0.55f)); g.fillPath(d);

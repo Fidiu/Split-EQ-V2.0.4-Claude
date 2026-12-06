@@ -145,10 +145,11 @@ class AnalyzerPop : public PopCard {
 public:
     AnalyzerPop(Ctx c, std::function<void()> prefsChanged, std::function<void(bool)> freeze) : cx(c), changed(std::move(prefsChanged)), onFreeze(std::move(freeze)) {
         pre.setButtonText("Pre"); post.setButtonText("Post"); sc.setButtonText("SC / Ext");
-        for (auto* b : { &pre, &post, &sc, &freezeBtn, &grabBtn }) { b->accent(pal().amber); addAndMakeVisible(*b); }
+        for (auto* b : { &pre, &post, &sc, &freezeBtn, &peakBtn, &grabBtn }) { b->accent(pal().amber); addAndMakeVisible(*b); }
         pre.onClick = [this] { prefs().anPre = !prefs().anPre; prefs().save(); changed(); }; post.onClick = [this] { prefs().anPost = !prefs().anPost; prefs().save(); changed(); };
         sc.onClick = [this] { prefs().anSC = !prefs().anSC; prefs().save(); changed(); };
         freezeBtn.setButtonText(tr("Freeze", "\303\216nghea\310\233\304\203")); freezeBtn.onClick = [this] { prefs().freeze = !prefs().freeze; onFreeze(prefs().freeze); };
+        peakBtn.setButtonText(tr("Peak hold", "Peak hold")); peakBtn.onClick = [this] { prefs().anPeak = !prefs().anPeak; prefs().save(); changed(); };
         grabBtn.setButtonText("Spectrum Grab"); grabBtn.onClick = [this] { prefs().grabOn = !prefs().grabOn; prefs().save(); changed(); };
         speed.setItems({ "Slow", "Medium", "Fast" }); speed.setSmall(true); addAndMakeVisible(speed); speed.onChange = [this](int i) { cx.ps.g.analyzerSpeed.commit((float) i); };
         tilt.setRange(0, 9, 4.5, 0.5); tilt.accent = pal().amber; addAndMakeVisible(tilt); tilt.onInput = [this](double v) { prefs().tilt = (float) v; prefs().save(); changed(); };
@@ -162,7 +163,7 @@ public:
     }
     static constexpr int kW = 320, kH = 266;
     juce::String peerName() const { const auto id = cx.proc.getSelectedMaskingPeerId(); if (!id) return tr("Choose track...", "Alege pista..."); auto n = fidiu::InstanceRegistry::getInstance().getDisplayNameForId(id); return n.isEmpty() ? tr("Choose track...", "Alege pista...") : n; }
-    void refresh() { pre.setOn(prefs().anPre); post.setOn(prefs().anPost); sc.setOn(prefs().anSC); freezeBtn.setOn(prefs().freeze); grabBtn.setOn(prefs().grabOn); speed.setSelected(cx.ps.g.analyzerSpeed.getInt()); tilt.setValue(prefs().tilt); repaint(); }
+    void refresh() { pre.setOn(prefs().anPre); post.setOn(prefs().anPost); sc.setOn(prefs().anSC); freezeBtn.setOn(prefs().freeze); peakBtn.setOn(prefs().anPeak); grabBtn.setOn(prefs().grabOn); speed.setSelected(cx.ps.g.analyzerSpeed.getInt()); tilt.setValue(prefs().tilt); repaint(); }
     void paint(juce::Graphics& g) override {
         PopCard::paint(g); drawSection(g, tr("Analyzer", "Analizor"), { 14, 12, 200, 16 });
         drawLabel(g, "vs", { 14, 82, 20, 26 }); drawLabel(g, tr("Speed", "Vitez\304\203"), { 14, 148, 60, 24 }); drawLabel(g, "Tilt", { 14, 178, 60, 24 });
@@ -173,11 +174,11 @@ public:
         const int w3 = (getWidth() - 28 - 12) / 3; pre.setBounds(14, 36, w3, 28); post.setBounds(14 + w3 + 6, 36, w3, 28); sc.setBounds(14 + 2 * (w3 + 6), 36, w3, 28);
         peerBtn.setBounds(40, 80, getWidth() - 54, 28); openBtn.setBounds(14, 112, getWidth() - 28, 26);
         speed.setBounds(70, 148, getWidth() - 84, 24); tilt.setBounds(60, 178, getWidth() - 60 - 100, 24);
-        freezeBtn.setBounds(14, 208, (getWidth() - 34) / 2, 26); grabBtn.setBounds(20 + (getWidth() - 34) / 2, 208, (getWidth() - 34) / 2, 26);
+        { const int wb = (getWidth() - 28 - 12) / 3; freezeBtn.setBounds(14, 208, wb, 26); peakBtn.setBounds(14 + wb + 6, 208, wb, 26); grabBtn.setBounds(14 + 2 * (wb + 6), 208, wb, 26); }
     }
 private:
     Ctx cx; std::function<void()> changed; std::function<void(bool)> onFreeze;
-    FButton pre{ "", FButton::Flat }, post{ "", FButton::Flat }, sc{ "", FButton::Flat }, freezeBtn{ "", FButton::Flat }, grabBtn{ "", FButton::Flat }, peerBtn{ "", FButton::Flat }, openBtn{ "", FButton::Flat };
+    FButton pre{ "", FButton::Flat }, post{ "", FButton::Flat }, sc{ "", FButton::Flat }, freezeBtn{ "", FButton::Flat }, peakBtn{ "", FButton::Flat }, grabBtn{ "", FButton::Flat }, peerBtn{ "", FButton::Flat }, openBtn{ "", FButton::Flat };
     FSeg speed; FSlider tilt;
 };
 
