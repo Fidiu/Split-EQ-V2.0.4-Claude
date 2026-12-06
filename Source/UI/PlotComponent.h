@@ -155,9 +155,10 @@ public:
         const float bp = bypass ? 0.25f : 1.0f;
         if (pr.showN) strokeCurve(g, curN, pl.sky, 2.2f, bp * dimAll, bypass, false);
         if (pr.showT) strokeCurve(g, curT, pl.amber, 2.8f, bp * dimAll, bypass, !bypass);
-        bool anyLive = false;
-        for (auto& b : bv) if (b.on && ((b.dTon && std::abs(b.grT) > 0.05) || (b.dNon && std::abs(b.grN) > 0.05))) anyLive = true;
-        if (!bypass && anyLive) { if (pr.showN) strokeCurve(g, liveN, pl.text, 1.0f, dimAll, true, false); if (pr.showT) strokeCurve(g, liveT, pl.text, 1.0f, dimAll, true, false); }
+        // Dynamic Ribbon: the area between the static EQ curve and the live, dynamically modulated curve (no dashed line any more)
+        bool liveT_ = false, liveN_ = false;
+        for (auto& b : bv) if (b.on) { if (b.dTon && std::abs(b.grT) > 0.05) liveT_ = true; if (b.dNon && std::abs(b.grN) > 0.05) liveN_ = true; }
+        if (!bypass) { if (pr.showN && liveN_) drawRibbon(g, curN, liveN, pl.sky, dimAll); if (pr.showT && liveT_) drawRibbon(g, curT, liveT, pl.amber, dimAll); }
         g.setOpacity(1.0f);
         drawPreview(g);
         g.restoreState();
@@ -300,6 +301,7 @@ private:
     FidiuSplitEQAudioProcessor& proc; ParamSet& ps; SpectrumAnalyzer& analyzer; GLScene& scene; PlotHost host;
     std::array<BV, kNumBands> bv;
     SpectrumAnalyzer::Snapshot snapData;
+    std::array<double, kNumBands> smGrT{}, smGrN{}; double smGrMs = 0.0;   // gain reduction smoothed for display: ~15 ms attack, ~70 ms release
     int cols = 2; std::vector<double> colF; std::vector<float> tiltA, specT, specN, specP, specPre, specPost, specPeak, dPeak, dPre, dT, dN, dO, dP, curT, curN, liveT, liveN;
     double VF0 = 10.0, VF1 = 20000.0, LR = std::log(2000.0);
     float curRange = 6.0f;
@@ -358,12 +360,17 @@ private:
 
     // -------------------- data --------------------
     void readBands() {
+        const double nowGr = juce::Time::getMillisecondCounterHiRes(); const double dtGr = smGrMs > 0.0 ? juce::jlimit(1.0, 100.0, nowGr - smGrMs) : 16.0; smGrMs = nowGr;
+        const double atk = 1.0 - std::exp(-dtGr / 15.0), rel = 1.0 - std::exp(-dtGr / 70.0);
         for (int i = 0; i < kNumBands; ++i) {
             auto& h = ps.b[(size_t) i]; auto& b = bv[(size_t) i];
             b.on = h.on.getBool(); b.type = h.type.getInt(); b.freq = h.freq.get(); b.q = h.q.get(); b.tG = h.tGain.get(); b.nG = h.nGain.get(); b.slope = h.slope.getInt();
             b.dTon = h.dynT.on.getBool(); b.dNon = h.dynN.on.getBool();
             b.rngT = h.dynT.range.get(); b.rngN = h.dynN.range.get(); b.ceilT = h.dynT.ceiling.get(); b.ceilN = h.dynN.ceiling.get();
             b.grT = proc.bandTransGrDb[(size_t) i].load(std::memory_order_relaxed); b.grN = proc.bandTonalGrDb[(size_t) i].load(std::memory_order_relaxed);
+            if (!std::isfinite(b.grT)) b.grT = 0.0; if (!std::isfinite(b.grN)) b.grN = 0.0;
+            auto sm = [&](double& cur, double tgt) { const double k = std::abs(tgt) > std::abs(cur) ? atk : rel; cur += (tgt - cur) * k; if (std::abs(cur) < 0.01 && std::abs(tgt) < 0.01) cur = 0.0; return cur; };
+            b.grT = sm(smGrT[(size_t) i], b.grT); b.grN = sm(smGrN[(size_t) i], b.grN);
         }
     }
     static float sampleFine(const SpectrumAnalyzer::FineArr& a, double f) {
@@ -389,7 +396,7 @@ private:
         }
         specAlive = snapData.hasAudio || (mx > -92.0f);
     }
-    bool hfAnalog() const { return ps.g.phase.getInt() != 0; }
+    bool hfAnalog() const { return ps.g.hf.getBool(); }   // Cramping-Free HF parameter (default on), same flag the DSP uses in every latency mode
     double bandDbAt(const BV& b, double f, int s) const {
         if (!b.on) return 0.0;
         const double g = s == 0 ? b.tG : b.nG;
@@ -498,6 +505,22 @@ private:
         juce::Path dashed; const float dl[2] = { 5.0f, 4.0f }; juce::PathStrokeType(1.4f).createDashedStroke(dashed, pp, dl, 2);
         g.setColour(pl.coral); g.fillPath(dashed);
     }
+    void drawRibbon(juce::Graphics& g, const std::vector<float>& stat, const std::vector<float>& live, juce::Colour c, float alpha) {
+        const auto p = P(); juce::Path rib, line; float bestD = 0.0f, yDyn = 0.0f, yStat = 0.0f;
+        auto Y = [&](float db) { return yOf(std::clamp((double) db, -curRange * 8.0, curRange * 8.0)); };
+        for (int i = 0; i < cols; ++i) {
+            const float x = p.getX() + (float) i * kStep, yl = Y(live[(size_t) i]);
+            pLine(rib, x, yl); pLine(line, x, yl);
+            const float d = std::abs(live[(size_t) i] - stat[(size_t) i]); if (std::isfinite(d) && d > bestD) { bestD = d; yDyn = yl; yStat = Y(stat[(size_t) i]); }
+        }
+        for (int i = cols - 1; i >= 0; --i) pLine(rib, p.getX() + (float) i * kStep, Y(stat[(size_t) i]));
+        if (rib.isEmpty() || bestD < 0.05f || !finXY(yDyn, yStat)) return;
+        rib.closeSubPath();
+        if (std::abs(yDyn - yStat) < 1.0f) yStat = yDyn + 1.0f;
+        juce::ColourGradient cg(c.withAlpha(0.32f * alpha), 0.0f, yDyn, c.withAlpha(0.04f * alpha), 0.0f, yStat, false);
+        g.setGradientFill(cg); g.fillPath(rib);
+        g.setColour(c.withAlpha(0.85f * alpha)); g.strokePath(line, juce::PathStrokeType(1.25f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
     void strokeCurve(juce::Graphics& g, const std::vector<float>& arr, juce::Colour c, float lw, float alpha, bool dashed, bool glow) {
         const auto p = P(); juce::Path path;
         for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * kStep, y = yOf(std::clamp((double) arr[(size_t) i], -curRange * 8.0, curRange * 8.0)); pLine(path, x, y); }
@@ -548,11 +571,33 @@ private:
         if (selected) { g.setColour(c.withAlpha(0.25f)); g.fillEllipse(h.x - 16, h.y - 16, 32, 32); }
         const bool dynOn = h.s == 0 ? b.dTon : (h.s == 1 ? b.dNon : false);
         if (h.s < 2 && dynOn) {
-            const double gr = -(h.s == 0 ? b.grT : b.grN), mx = std::max(1.0, std::min(h.s == 0 ? b.rngT : b.rngN, h.s == 0 ? b.ceilT : b.ceilN));
+            const auto sc = h.s == 0 ? pl.amber : pl.sky;
+            const double grS = h.s == 0 ? b.grT : b.grN, rng = h.s == 0 ? b.rngT : b.rngN, gStat = hasGain(b.type) ? (h.s == 0 ? b.tG : b.nG) : 0.0;
+            const float amt = (float) std::clamp(std::abs(grS) / std::max(0.5, rng), 0.0, 1.0);
+            // live ball on the dynamic curve, tied to the static node by a thin gradient line
+            const float yBall = yOf(std::clamp(gStat + grS, -curRange * 8.0, curRange * 8.0));
+            if (finXY(h.x, yBall) && std::abs(yBall - h.y) > 1.0f) {
+                juce::ColourGradient lg(sc.withAlpha(0.10f), h.x, h.y, sc.withAlpha(0.90f), h.x, yBall, false);
+                g.setGradientFill(lg); g.fillRect(juce::Rectangle<float>(h.x - 0.5f, std::min(h.y, yBall), 1.0f, std::abs(yBall - h.y)));
+            }
+            // gain-reduction arc (2.5 px) around the node, filled proportionally to |reduction| / range
             juce::Path a0; a0.addCentredArc(h.x, h.y, 12, 12, 0, 0, juce::MathConstants<float>::twoPi, true);
-            g.setColour(pl.coral.withAlpha(0.25f)); g.strokePath(a0, juce::PathStrokeType(2.4f));
-            juce::Path a1; a1.addCentredArc(h.x, h.y, 12, 12, 0, 0, (float) std::clamp(gr / mx, 0.0, 1.0) * juce::MathConstants<float>::twoPi, true);
-            g.setColour(pl.coral); g.strokePath(a1, juce::PathStrokeType(2.4f));
+            g.setColour(pl.coral.withAlpha(0.25f)); g.strokePath(a0, juce::PathStrokeType(2.5f));
+            if (amt > 0.002f) { juce::Path a1; a1.addCentredArc(h.x, h.y, 12, 12, 0, 0, amt * juce::MathConstants<float>::twoPi, true); g.setColour(pl.coral); g.strokePath(a1, juce::PathStrokeType(2.5f)); }
+            if (finXY(h.x, yBall)) {
+                g.setColour(sc.withAlpha(0.28f)); g.fillEllipse(h.x - 8.0f, yBall - 8.0f, 16.0f, 16.0f);
+                g.setColour(sc.brighter(0.5f)); g.fillEllipse(h.x - 4.0f, yBall - 4.0f, 8.0f, 8.0f);
+                g.setColour(juce::Colours::white.withAlpha(0.8f)); g.fillEllipse(h.x - 1.6f, yBall - 1.8f, 3.2f, 3.2f);
+            }
+            // selected band: small horizontal cap at the dynamic limit (gain +- range)
+            if (selected) {
+                const double dir = std::abs(grS) > 0.05 ? (grS > 0.0 ? 1.0 : -1.0) : (gStat >= 0.0 ? -1.0 : 1.0);
+                const float yCap = yOf(std::clamp(gStat + dir * rng, -curRange * 8.0, curRange * 8.0));
+                if (finXY(h.x, yCap)) {
+                    g.setColour(sc.withAlpha(0.75f)); g.fillRoundedRectangle(h.x - 8.0f, yCap - 1.0f, 16.0f, 2.0f, 1.0f);
+                    g.setColour(sc.withAlpha(0.30f)); g.fillRect(h.x - 0.5f, std::min(h.y, yCap), 1.0f, std::abs(yCap - h.y));
+                }
+            }
         }
         if (h.s == 1) {
             juce::Path d; d.addRectangle(-5.2f, -5.2f, 10.4f, 10.4f); const auto t = juce::AffineTransform::rotation(juce::MathConstants<float>::pi / 4).translated(h.x, h.y);

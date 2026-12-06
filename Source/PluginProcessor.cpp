@@ -957,7 +957,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         loadParam(cachedGlobal.sensitivity, 0.0f)
     );
 
-    const bool analogHF = phaseActive != 0;   // Natural Phase / Linear Phase use analog-matched (cramping-free) responses
+    const bool analogHF = loadParam(cachedGlobal.hfAnalogMatched, 1.0f) > 0.5f;   // Cramping-Free HF parameter (default on): now also in Zero Latency
     const bool globalPost = loadParam(cachedGlobal.globalDynPost, 1.0f) > 0.5f;
     const int audition = juce::jlimit(0, 2, static_cast<int>(loadParam(cachedGlobal.auditionMode, 0.0f)));
     const double transMasterDb = static_cast<double>(loadParam(cachedGlobal.transMasterGain, 0.0f));

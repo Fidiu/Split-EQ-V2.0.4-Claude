@@ -55,23 +55,46 @@ class FirstOrder64 {
 public:
     void reset() noexcept { s1 = 0.0; }
 
-    void update(bool isHighPass, double freqHz, double sr) noexcept {
+    // matchedLP: analog-matched low-pass (no Nyquist cramping). Pole by matched-z, numerator matches the analog magnitude at DC and Nyquist.
+    // It runs in the same TPT structure: y = c0*x + c1*lp, with lp's pole at p = 1 - 2G.
+    void update(bool isHighPass, double freqHz, double sr, bool matchedLP = false) noexcept {
         constexpr double pi = 3.14159265358979323846;
         hp = isHighPass;
         const double f0 = std::clamp(freqHz, 10.0, sr * 0.485);
         gTan = std::tan(pi * f0 / sr);
         G = gTan / (1.0 + gTan);
+        matched = false; c0 = 0.0; c1 = 1.0;
+        if (matchedLP && !isHighPass) {
+            const double w0 = 2.0 * pi * f0 / sr, cw = std::cos(w0);
+            const double p = std::exp(-w0);                                   // matched-z pole of 1/(s+1)
+            const double S = 1.0 - p, den2 = 1.0 - 2.0 * p * cw + p * p;      // numerator: |H(0)| = 1 and |H(f0)| = 1/sqrt2 (exactly -3.01 dB at f0)
+            const double P = (S * S - 0.5 * den2) / (2.0 * (1.0 - cw)), disc = S * S - 4.0 * P;
+            if (disc >= 0.0) {
+                const double r = std::sqrt(disc);
+                pM = p; b0M = 0.5 * (S + r); b1M = 0.5 * (S - r);
+                G = 0.5 * (1.0 - p);
+                c0 = (b0M - b1M) / (1.0 + p); c1 = (b0M - c0) / G;
+                matched = true;
+            }
+        }
     }
 
     inline double process(double x) noexcept {
         const double v = (x - s1) * G;
         const double lp = v + s1;
         s1 = lp + v;
+        if (matched) return c0 * x + c1 * lp;
         return hp ? (x - lp) : lp;
     }
 
     double getMagnitudeDb(double evalFreqHz, double sr) const noexcept {
         constexpr double pi = 3.14159265358979323846;
+        if (matched) {
+            const double w = 2.0 * pi * std::clamp(evalFreqHz, 8.0, sr * 0.5) / sr;
+            const double nr = b0M + b1M * std::cos(w), ni = -b1M * std::sin(w);
+            const double dr = 1.0 - pM * std::cos(w), di = pM * std::sin(w);
+            return 10.0 * std::log10(std::max(1e-12, (nr * nr + ni * ni) / std::max(1e-18, dr * dr + di * di)));
+        }
         const double w = std::tan(pi * std::clamp(evalFreqHz, 8.0, sr * 0.495) / sr);
         const double denSq = std::max(1e-18, gTan * gTan + w * w);
         const double numSq = hp ? (w * w) : (gTan * gTan);
@@ -79,10 +102,11 @@ public:
     }
 
 private:
-    bool hp = false;
+    bool hp = false, matched = false;
     double gTan = 0.01;
     double G = 0.01;
     double s1 = 0.0;
+    double c0 = 0.0, c1 = 1.0, pM = 0.0, b0M = 1.0, b1M = 0.0;
 };
 
 /**
@@ -99,6 +123,11 @@ public:
         constexpr double pi = 3.14159265358979323846;
         const double f0 = std::clamp(freqHz, 10.0, sr * 0.485);
         const double qBase = std::clamp(qVal, 0.2, 18.0);
+        // Cramping-free path: High Cut (low-pass), Bell and High Shelf follow the analog magnitude (Vicanek-style matched biquad)
+        if (analogMatchedHF && (type == FilterType::HighCut
+                                || ((type == FilterType::Bell || type == FilterType::HighShelf) && std::abs(gainDb) > 1.0e-4))) {
+            if (updateMatched(type, f0, qBase, gainDb, sr)) return;   // false = fit not trustworthy for these extreme settings: legacy SVF below
+        }
         // Gentle analog-matched HF bandwidth compensation near Nyquist while keeping SVF strictly passive
         const double hfComp = analogMatchedHF
             ? 1.0 + 0.34 * std::pow(f0 / (sr * 0.5), 2.0)
@@ -153,6 +182,66 @@ public:
         a1 = 1.0 / (1.0 + g * (g + k));
         a2 = g * a1;
         a3 = g * a2;
+    }
+
+    // |Ha(j x)|^2 of the analog prototype, x = f / f0. Same prototypes the TPT SVF realises (A = 10^(gain/40)).
+    static double analogMag2(FilterType type, double A, double Q, double x) noexcept {
+        const double x2 = x * x, d = (1.0 - x2) * (1.0 - x2);
+        switch (type) {
+            case FilterType::HighCut:   return 1.0 / (d + x2 / (Q * Q));
+            case FilterType::Bell:      { const double kn = A / Q, kd = 1.0 / (A * Q); return (d + x2 * kn * kn) / (d + x2 * kd * kd); }
+            default: { const double k = 1.0 / Q; const double n = (1.0 - A * x2), dn = (A - x2); return A * A * (n * n + k * k * A * x2) / (dn * dn + k * k * A * x2); }   // HighShelf
+        }
+    }
+
+    // Matched-magnitude biquad: poles by matched-z of the analog poles, numerator chosen so that |H(e^jw)| equals the analog
+    // magnitude at DC, f0 and Nyquist. The result (b0..b2, a1, a2) is then expressed through the existing TPT SVF coefficients
+    // (g, k, m0, m1, m2), so the structure, its stability under modulation and getMagnitudeDb() stay exactly the same.
+    bool updateMatched(FilterType type, double f0, double Q, double gainDb, double sr) noexcept {
+        constexpr double pi = 3.14159265358979323846;
+        const double A = std::pow(10.0, std::clamp(gainDb, -48.0, 48.0) / 40.0);
+        double fp = f0, Qp = Q;                         // pole frequency / Q of the analog prototype
+        if (type == FilterType::Bell) Qp = Q * A;
+        else if (type == FilterType::HighShelf) fp = f0 * std::sqrt(A);
+        fp = std::min(fp, sr * 0.49);
+        const double zeta = 1.0 / (2.0 * Qp), wp = 2.0 * pi * fp / sr, e = std::exp(-zeta * wp);
+        const double a1d = zeta < 1.0 ? -2.0 * e * std::cos(wp * std::sqrt(1.0 - zeta * zeta)) : -2.0 * e * std::cosh(wp * std::sqrt(zeta * zeta - 1.0));
+        const double a2d = e * e;
+        const double A0 = (1.0 + a1d + a2d) * (1.0 + a1d + a2d), A1 = (1.0 - a1d + a2d) * (1.0 - a1d + a2d), A2 = -4.0 * a2d;
+        const double w0 = 2.0 * pi * f0 / sr, s2 = std::sin(0.5 * w0) * std::sin(0.5 * w0), ph0 = 1.0 - s2, ph1 = s2, ph2 = 4.0 * ph0 * ph1;
+        const double xN = (sr * 0.5) / f0;
+        const double B0 = A0;                                                       // DC: analog gain 1
+        const double B1 = A1 * analogMag2(type, A, Q, xN);                          // Nyquist
+        const double B2 = (analogMag2(type, A, Q, 1.0) * (A0 * ph0 + A1 * ph1 + A2 * ph2) - B0 * ph0 - B1 * ph1) / std::max(1e-12, ph2);   // f0
+        const double s0 = std::sqrt(std::max(0.0, B0)), s1 = std::sqrt(std::max(0.0, B1));
+        const double sum = 0.5 * (s0 + s1), disc = std::sqrt(std::max(0.0, sum * sum + B2));
+        const double b0d = 0.5 * (sum + disc), b2d = 0.5 * (sum - disc), b1d = 0.5 * (s0 - s1);
+        // Self-check against the analog target on a log grid; extreme settings (shelf pole above Nyquist, very high Q, cuts right under
+        // Nyquist) where the 3-point fit is poor fall back to the legacy response instead of being worse than before.
+        {
+            const double nb0 = b0d * b0d + b1d * b1d + b2d * b2d, nb1 = 2.0 * (b0d * b1d + b1d * b2d), nb2 = 2.0 * b0d * b2d;
+            const double da0 = 1.0 + a1d * a1d + a2d * a2d, da1 = 2.0 * a1d * (1.0 + a2d), da2 = 2.0 * a2d;
+            double worst = 0.0;
+            for (int i = 0; i < 24; ++i) {
+                const double f = 20.0 * std::pow(0.49 * sr / 20.0, i / 23.0), w = 2.0 * pi * f / sr, c1w = std::cos(w), c2w = std::cos(2.0 * w);
+                const double ref = analogMag2(type, A, Q, f / f0);
+                if (type == FilterType::HighCut && ref < 1.0e-5) continue;                           // below -50 dB: irrelevant
+                const double num = nb0 + nb1 * c1w + nb2 * c2w, dn = std::max(1e-18, da0 + da1 * c1w + da2 * c2w);
+                worst = std::max(worst, std::abs(10.0 * std::log10(std::max(1e-12, num / dn) / std::max(1e-12, ref))));
+            }
+            if (!(worst < 1.25) || !std::isfinite(worst)) return false;
+        }
+        // digital biquad -> TPT SVF parameters
+        const double den = 1.0 - a1d + a2d;
+        const double g = std::sqrt(std::max(1e-12, (1.0 + a1d + a2d) / den));
+        const double kg = 2.0 * (1.0 - a2d) / den, k = kg / g, D = 1.0 + kg + g * g;
+        const double E0 = D * b0d, E1 = D * b1d, E2 = D * b2d;
+        const double mm0 = 0.25 * (E0 + E2 - E1);
+        const double mm2 = (E1 - mm0 * (2.0 * g * g - 2.0)) / (2.0 * g * g);
+        const double mm1 = (E0 - E2 - 2.0 * mm0 * kg) / (2.0 * g);
+        gEff = g; kEff = k; m0 = mm0; m1 = mm1; m2 = mm2;
+        a1 = 1.0 / D; a2 = g * a1; a3 = g * a2;
+        return true;
     }
 
     void updateBandPass(double freqHz, double qVal, double sr) noexcept {
@@ -221,7 +310,7 @@ public:
                 case 0: // 6 dB/oct
                     useOnePole = true;
                     numBiquads = 0;
-                    onePole.update(isHP, freqHz, sr);
+                    onePole.update(isHP, freqHz, sr, analogMatchedHF);
                     break;
                 case 1: // 12 dB/oct
                     numBiquads = 1;
@@ -230,7 +319,7 @@ public:
                 case 2: // 18 dB/oct
                     useOnePole = true;
                     numBiquads = 1;
-                    onePole.update(isHP, freqHz, sr);
+                    onePole.update(isHP, freqHz, sr, analogMatchedHF);
                     biquads[0].update(type, freqHz, qVal, 0.0, sr, analogMatchedHF);
                     break;
                 case 3: // 24 dB/oct

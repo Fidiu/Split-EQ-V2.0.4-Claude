@@ -244,7 +244,7 @@ class MaskPop : public PopCard {
 public:
     MaskPop(Ctx c, std::function<void()> changed) : cx(c), onChanged(std::move(changed)) { refresh(); }
     static constexpr int kW = 360;
-    int wantedHeight() const { return 12 + 22 + 34 + 10 + (int) juce::jmax<size_t>(1, peers.size()) * 32 + 40; }
+    int wantedHeight() const { return 12 + 22 + 34 + 10 + std::max(1, (int) peers.size()) * 32 + 40; }
     void refresh() { peers = fidiu::InstanceRegistry::getInstance().getPeerInstances(cx.proc.getInstanceId()); repaint(); }
     void paint(juce::Graphics& g) override {
         PopCard::paint(g); const auto& pl = pal(); drawSection(g, tr("Inter-instance masking", "Mascare \303\256ntre instan\310\233e"), juce::Rectangle<int>(14, 12, getWidth() - 28, 18));
