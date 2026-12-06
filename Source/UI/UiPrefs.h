@@ -7,7 +7,7 @@ namespace fidiu::ui {
 
 struct UiPrefs {
     bool ro = false;            // Romanian UI
-    bool gpu = true;            // OpenGL hardware rendering
+    bool gpu = false;           // OpenGL hardware rendering (opt-in: CPU rendering is the safe default next to other plugins' GL contexts)
     bool anPre = true, anPost = true, anSC = false;
     bool grabOn = true;         // Spectrum Grab enabled
     bool showT = true, showN = true;

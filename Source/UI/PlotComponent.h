@@ -139,11 +139,11 @@ public:
         const bool dimN = aud == 1, dimT = aud == 2;
         const auto& pr = prefs();
         if (!gl && pr.anPre && specAlive) {
-            if (pr.showN) fillSpectrum(g, dN, pl.sky, dimN ? 0.02f : 0.06f, dimN ? 0.12f : 0.38f);
-            if (pr.showT) fillSpectrum(g, dT, pl.amber, dimT ? 0.02f : 0.06f, dimT ? 0.12f : 0.38f);
+            if (pr.showN) fillSpectrum(g, dN, pl.sky, dimN ? 0.02f : 0.045f, dimN ? 0.10f : 0.30f, 1.1f, 0.0f);
+            if (pr.showT) fillSpectrum(g, dT, pl.amber, dimT ? 0.02f : 0.045f, dimT ? 0.10f : 0.30f, 1.1f, 0.0f);
         }
         if (ps.g.maskingOn.getBool() && pr.anSC) drawMasking(g);
-        if (!gl && pr.anPost && specAlive) fillSpectrum(g, dO, pl.coral.interpolatedWith(juce::Colours::white, 0.35f), grab.on ? 0.55f : 0.42f, grab.on ? 1.0f : 0.92f, grab.on ? 1.8f : 1.1f, 0.06f);
+        if (!gl && pr.anPost && specAlive) fillSpectrum(g, dO, pl.coral.interpolatedWith(juce::Colours::white, 0.35f), grab.on ? 0.55f : 0.42f, grab.on ? 1.0f : 0.92f, grab.on ? 1.8f : 1.1f, 0.02f);
         const float dimAll = grab.on ? 0.28f : 1.0f;
         g.setOpacity(dimAll);
         for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && bv[(size_t) i].on) fillBand(g, i);
@@ -440,10 +440,10 @@ private:
             scene.layers.push_back(std::move(L));
         };
         if (pr.anPre && specAlive) {
-            if (pr.showN) add(dN, pl.sky, dimN ? 0.02f : 0.06f, dimN ? 0.12f : 0.38f, 1.2f);
-            if (pr.showT) add(dT, pl.amber, dimT ? 0.02f : 0.06f, dimT ? 0.12f : 0.38f, 1.2f);
+            if (pr.showN) add(dN, pl.sky, dimN ? 0.02f : 0.045f, dimN ? 0.10f : 0.30f, 1.1f, 0.0f);
+            if (pr.showT) add(dT, pl.amber, dimT ? 0.02f : 0.045f, dimT ? 0.10f : 0.30f, 1.1f, 0.0f);
         }
-        if (pr.anPost && specAlive) add(dO, pl.coral.interpolatedWith(juce::Colours::white, 0.35f), grab.on ? 0.55f : 0.42f, grab.on ? 1.0f : 0.92f, grab.on ? 1.8f : 1.1f, 0.06f);
+        if (pr.anPost && specAlive) add(dO, pl.coral.interpolatedWith(juce::Colours::white, 0.35f), grab.on ? 0.55f : 0.42f, grab.on ? 1.0f : 0.92f, grab.on ? 1.8f : 1.1f, 0.02f);
     }
 public:
     int lastTheme = 0;              // set by the editor when the theme changes

@@ -106,8 +106,8 @@ private:
         for (int pass = 0; pass < 2; ++pass) {
             const Arr& src = pass == 0 ? raw : a; Arr& dst = pass == 0 ? a : out;
             for (int i = 0; i < (int) kBins; ++i) {
-                const int r = i < 75 ? 6 : (i < 135 ? 4 : 2);
-                const float* w = r == 6 ? lut.g6.data() : (r == 4 ? lut.g4.data() : lut.g2.data());
+                const int r = i < 75 ? 4 : 2;   // crisper peaks (Pro-Q 4 medium resolution)
+                const float* w = r == 4 ? lut.g4.data() : lut.g2.data();
                 float ws = 0, vs = 0;
                 for (int k = -r; k <= r; ++k) { const int idx = juce::jlimit(0, (int) kBins - 1, i + k); vs += src[(size_t) idx] * w[k + r]; ws += w[k + r]; }
                 dst[(size_t) i] = vs / juce::jmax(1e-5f, ws);
@@ -147,7 +147,7 @@ private:
 
     void run() override {
         std::array<float, kFft> tB{}, nB{}, pT{}, pN{}, pMix{};
-        Arr primaryComb{}, rawHeat{};
+        Arr primaryComb{}, rawHeat{}; double lastRunMs = 0.0;
         auto& reg = fidiu::InstanceRegistry::getInstance();
         while (!threadShouldExit()) {
             if (!active.load(std::memory_order_relaxed)) { wait(220); continue; }
@@ -166,8 +166,13 @@ private:
                 reg.publishCachedSpectrum(selfId, self);
             }
             const bool fr = frozen.load(std::memory_order_relaxed);
-            const float rise = speed == 0 ? 0.16f : (speed == 2 ? 0.82f : 0.44f), fall = speed == 0 ? 0.07f : (speed == 2 ? 0.54f : 0.21f);
-            const float pull = speed == 0 ? 0.07f : (speed == 2 ? 0.42f : 0.18f);
+            // Time-based ballistics (independent of the ~33 ms loop / throttled 90 ms): one-pole smoothing with time constants in ms,
+            // slow & rounded like Pro-Q 4. coef = 1 - exp(-dt / tau).
+            const double dtMs = lastRunMs > 0.0 ? juce::jlimit(5.0, 250.0, now - lastRunMs) : 33.0; lastRunMs = now;
+            auto coef = [dtMs](double tau) { return (float) (1.0 - std::exp(-dtMs / tau)); };
+            static constexpr double kRiseTau[3] = { 230.0, 130.0, 65.0 }, kFallTau[3] = { 1100.0, 640.0, 300.0 }, kPullTau[3] = { 1800.0, 1100.0, 520.0 };
+            const float rise = coef(kRiseTau[speed]), fall = coef(kFallTau[speed]);
+            const float pull = coef(kPullTau[speed]);   // long, smooth fade towards the floor when the signal stops
             if (!fr) {
                 for (size_t i = 0; i < kBins; ++i) {
                     if (self.hasAudio) {
@@ -209,7 +214,7 @@ private:
                     if (self.hasAudio) {
                         combine(workT, workN, primaryComb);
                         fidiu::PsychoacousticMaskingEngine::computePsychoacousticMasking256(primaryComb, workC, rawHeat, 0.68f);
-                        const float hr = speed == 0 ? 0.20f : (speed == 2 ? 0.65f : 0.40f), hf = speed == 0 ? 0.09f : (speed == 2 ? 0.35f : 0.18f);
+                        const float hr = coef(kRiseTau[speed] * 1.4), hf = coef(kFallTau[speed] * 0.6);
                         for (size_t i = 0; i < kBins; ++i) workH[i] += (rawHeat[i] - workH[i]) * (rawHeat[i] > workH[i] ? hr : hf);
                     } else for (size_t i = 0; i < kBins; ++i) { workH[i] *= 0.8f; if (workH[i] < 0.002f) workH[i] = 0; }
                 }
