@@ -78,13 +78,13 @@ private:
             const float t = (float) i * inv;
             lut.f[i] = std::pow(10.0f, lo + t * (hi - lo));
             lut.nf[i] = std::pow(10.0f, lo + std::min(1.0f, t + inv) * (hi - lo));
-            lut.tilt[i] = 4.5f * std::log2(std::max(10.0f, lut.f[i]) / 1000.0f);
+            lut.tilt[i] = 4.5f * std::log2(std::max(20.0f, lut.f[i]) / 1000.0f);   // tilt stops at 20 Hz (no extra -4.5 dB towards 10 Hz)
         }
         auto gauss = [](float* d, int r) { const float s = (float) r * 0.55f, k = 1.0f / (2 * s * s); for (int j = -r; j <= r; ++j) d[j + r] = std::exp(-(float) (j * j) * k); };
         for (size_t i = 0; i < kFine; ++i) {
             const float t = (float) i / (float) (kFine - 1), inv2 = 1.0f / (float) (kFine - 1);
             fineF[i] = std::pow(10.0f, lo + t * (hi - lo)); fineNF[i] = std::pow(10.0f, lo + std::min(1.0f, t + inv2) * (hi - lo));
-            fineTilt[i] = 4.5f * std::log2(std::max(10.0f, fineF[i]) / 1000.0f);
+            fineTilt[i] = 4.5f * std::log2(std::max(20.0f, fineF[i]) / 1000.0f);   // tilt stops at 20 Hz
         }
         gauss(lut.g6.data(), 6); gauss(lut.g4.data(), 4); gauss(lut.g2.data(), 2); gauss(lut.gv.data(), 8);
     }
@@ -142,8 +142,14 @@ private:
         const float fs = (float) (sr > 8000.0 ? sr : 48000.0), fo = (float) N / fs; const int half = N / 2; const float invHalf = 2.0f / (float) nWin;   // amplitude scale follows the WINDOW length, bins follow the padded FFT length
         auto db = [&](int b) { const int c = juce::jlimit(1, half - 1, b); return juce::jlimit(-124.0f, 12.0f, std::log(std::max(0.0f, fin(data[(size_t) c] * invHalf)) + 1e-7f) * 8.685889638f + 18.0f); };
         for (size_t i = 0; i < kFine; ++i) {
-            const float exact = fineF[i] * fo, span = (fineNF[i] - fineF[i]) * fo; float v;
-            if (span <= 1.0f) { const int b = juce::jlimit(1, half - 3, (int) std::floor(exact)); v = catmull(db(b - 1), db(b), db(b + 1), db(b + 2), juce::jlimit(0.0f, 1.0f, exact - (float) b)); }
+            // Below the first resolvable frequency of the window (2 bins of the window length, ~11.7 Hz at 48 kHz / 8192) the level of that point is held: a flat plateau at the left end.
+            const float fHold = 2.0f * fs / (float) nWin, fCol = fineF[i] < fHold ? fHold : fineF[i];
+            const float exact = fCol * fo, span = (fineNF[i] - fineF[i]) * fo; float v;
+            if (span <= 1.0f) {
+                const int b = juce::jlimit(1, half - 3, (int) std::floor(exact)); const float tt = juce::jlimit(0.0f, 1.0f, exact - (float) b);
+                // linear interpolation between bins below 60 Hz (no Catmull-Rom overshoot / bump), Catmull-Rom from 60 Hz up
+                v = fineF[i] < 60.0f ? db(b) + (db(b + 1) - db(b)) * tt : catmull(db(b - 1), db(b), db(b + 1), db(b + 2), tt);
+            }
             else {
                 const int b0 = juce::jlimit(1, half - 1, (int) std::floor(exact)), b1 = juce::jlimit(b0, half - 1, (int) std::ceil(exact + span));
                 float sq = 0, pk = 0; int n = 0; for (int b = b0; b <= b1; ++b) { const float m = fin(data[(size_t) b] * invHalf); sq += m * m; pk = std::max(pk, m); ++n; }

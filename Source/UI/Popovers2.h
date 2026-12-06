@@ -174,7 +174,8 @@ public:
         search.setTextToShowWhenEmpty(tr("Search presets...", "Caut\304\203 preseturi..."), pal().text3); search.addListener(this);
         search.setColour(juce::TextEditor::backgroundColourId, juce::Colours::black.withAlpha(0.3f)); search.setColour(juce::TextEditor::textColourId, pal().text); search.setColour(juce::TextEditor::outlineColourId, pal().line2);
         search.setFont(ui(12.5f)); addAndMakeVisible(search);
-        catModel.owner = this; cats.setModel(&catModel); cats.setRowHeight(26);   // owner FIRST: setModel() calls getNumRows() immediately (null owner = host crash, read of 0xB74) addAndMakeVisible(cats);
+        catModel.owner = this; cats.setModel(&catModel); cats.setRowHeight(26);   // owner FIRST: setModel() calls getNumRows() immediately (null owner = host crash, read of 0xB74)
+        addAndMakeVisible(cats);   // (this call used to sit inside the comment above, so the category list was never shown)
         list.setModel(this); list.setRowHeight(26); addAndMakeVisible(list);
         for (auto* l : { &cats, &list }) { l->setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack); l->setColour(juce::ListBox::outlineColourId, juce::Colours::transparentBlack); }
         save.setButtonText(tr("Save user preset", "Salveaz\304\203 preset")); save.accent(pal().amber); addAndMakeVisible(save);
@@ -187,19 +188,33 @@ public:
     static constexpr int kW = 520, kH = 460;
     std::function<void()> onPicked;
     void rebuild() {
+        // Every factory preset is parsed from its name "Category - Item"; a name without the separator ("Default", "Fidiu Reference Split") goes to "Default". Nothing is dropped.
+        const auto& fp = fidiu::getFactoryPresets(); fCat.assign(fp.size(), {}); fItem.assign(fp.size(), {});
         cn.clear(); cn.add("Default"); cn.add(tr("User Presets", "Preseturi utilizator"));
-        for (auto& e : fidiu::getFactoryPresets()) { const juce::String c(e.category); if (!cn.contains(c)) cn.add(c); }
-        if (!catInit) { catInit = true; const int cur = proc.getCurrentFactoryPreset(), n = proc.getNumFactoryPresets(); if (cur >= 0 && cur < n) { const int k = cn.indexOf(juce::String(fidiu::getFactoryPresets()[(size_t) cur].category)); if (k >= 0) catIdx = k; } }
+        for (size_t i = 0; i < fp.size(); ++i) {
+            const juce::String n(fp[i].name); const int k = n.indexOf(" - ");
+            if (k > 0 && n.substring(0, k).trim().isNotEmpty()) { fCat[i] = n.substring(0, k).trim(); fItem[i] = n.substring(k + 3).trim(); } else { fCat[i] = "Default"; fItem[i] = n; }
+            if (fItem[i].isEmpty()) fItem[i] = n;
+            if (!cn.contains(fCat[i])) cn.add(fCat[i]);
+        }
+        if (!catInit) {   // first category = that of the active preset, otherwise the first one that has presets
+            catInit = true; const int cur = proc.getCurrentFactoryPreset(); catIdx = 0;
+            if (cur >= 0 && (size_t) cur < fCat.size()) { const int k = cn.indexOf(fCat[(size_t) cur]); if (k >= 0) catIdx = k; }
+        }
         catIdx = juce::jlimit(0, cn.size() - 1, catIdx);
-        filter(); cats.updateContent(); cats.selectRow(catIdx); list.updateContent(); repaint();
+        filter();
+        if (rows.empty() && catIdx != 1) { for (int c = 0; c < cn.size() && rows.empty(); ++c) { if (c == 1) continue; catIdx = c; filter(); } }   // never show an empty list
+        cats.updateContent(); list.updateContent(); cats.selectRow(catIdx); cats.scrollToEnsureRowIsOnscreen(catIdx); list.scrollToEnsureRowIsOnscreen(0); repaint();
     }
     void resized() override {
-        search.setBounds(14, 14, getWidth() - 28, 28); cats.setBounds(10, 50, 150, getHeight() - 100); list.setBounds(166, 50, getWidth() - 176, getHeight() - 100);
+        search.setBounds(14, 14, juce::jmax(40, getWidth() - 28), 28);
+        const int colH = juce::jmax(40, getHeight() - 100), inner = juce::jmax(120, getWidth() - 20), leftW = juce::jmax(60, juce::roundToInt((float) inner * 0.38f)), gap = 6;   // categories ~38 %, presets ~62 %
+        cats.setBounds(10, 50, leftW, colH); list.setBounds(10 + leftW + gap, 50, juce::jmax(60, inner - leftW - gap), colH);
         save.setBounds(14, getHeight() - 42, getWidth() - 28, 30);
     }
 private:
     FidiuSplitEQAudioProcessor& proc; juce::TextEditor search; juce::ListBox cats, list; FButton save{ "", FButton::Flat };
-    juce::StringArray cn; int catIdx = 0; bool catInit = false; struct Row { juce::String name; int factory = -1; juce::File file; juce::String display; }; std::vector<Row> rows;
+    juce::StringArray cn; int catIdx = 0; bool catInit = false; std::vector<juce::String> fCat, fItem; /* parsed category / item of each factory preset */ struct Row { juce::String name; int factory = -1; juce::File file; juce::String display; }; std::vector<Row> rows;
     struct CatModel : juce::ListBoxModel {
         PresetBrowser* owner = nullptr; int getNumRows() override { return owner != nullptr ? owner->cn.size() : 0; }
         void paintListBoxItem(int r, juce::Graphics& g, int w, int h, bool sel) override { if (sel) { g.setColour(pal().amber.withAlpha(0.14f)); g.fillRoundedRectangle(2, 1, (float) w - 4, (float) h - 2, 6.0f); } const bool srch = owner->search.getText().trim().isNotEmpty(); g.setColour(srch ? pal().text3 : (sel ? pal().amber : pal().text2)); g.setFont(uiSemi(12.0f)); g.drawText(owner->cn[r], 10, 0, w - 34, h, juce::Justification::centredLeft, true); g.drawText(">", w - 24, 0, 16, h, juce::Justification::centredRight); }
@@ -213,12 +228,12 @@ private:
     void filter() {
         rows.clear(); const auto q = search.getText().trim().toLowerCase(); const auto& fp = fidiu::getFactoryPresets();
         auto addUser = [&](bool searching) { for (auto& f : proc.getUserPresetFiles()) { const auto n = f.getFileNameWithoutExtension(); if (!searching || n.toLowerCase().contains(q)) rows.push_back({ n, -1, f, searching ? tr("User Presets", "Preseturi utilizator") + " - " + n : n }); } };
-        if (q.isNotEmpty()) {
-            for (size_t i = 0; i < fp.size(); ++i) { const juce::String n(fp[i].name), c(fp[i].category); if (n.toLowerCase().contains(q) || c.toLowerCase().contains(q)) rows.push_back({ n, (int) i, {}, n }); }
+        if (q.isNotEmpty()) {   // search: all categories at once
+            for (size_t i = 0; i < fp.size(); ++i) { const juce::String n(fp[i].name); if (n.toLowerCase().contains(q)) rows.push_back({ n, (int) i, {}, n }); }
             addUser(true); return;
         }
         if (catIdx == 1) { addUser(false); return; }
-        for (size_t i = 0; i < fp.size(); ++i) { const juce::String c(fp[i].category); if (c == cn[catIdx]) { const juce::String n(fp[i].name); rows.push_back({ n, (int) i, {}, itemOf(n, c) }); } }
+        for (size_t i = 0; i < fp.size() && i < fCat.size(); ++i) if (fCat[i] == cn[catIdx]) rows.push_back({ juce::String(fp[i].name), (int) i, {}, fItem[i] });
     }
     void textEditorTextChanged(juce::TextEditor&) override { filter(); list.updateContent(); list.repaint(); cats.repaint(); }
     int getNumRows() override { return (int) rows.size(); }
