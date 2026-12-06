@@ -70,7 +70,27 @@ public:
         sourceSeg.onChange = [this](int i) { ps.b[(size_t) plot.sel].scSource.commit((float) i); if (hooks.commit) hooks.commit(); repaint(); };
         addChildComponent(dynMode); dynMode.setSmall(true); dynMode.setItems({ "Compress", "Expand" }); dynMode.setAccents({ pal().coral, pal().coral });
         dynMode.onChange = [this](int i) { dynParams().mode.commit((float) i); if (hooks.commit) hooks.commit(); };
+        applyTips();
         rebind();
+    }
+
+    void applyTips() {
+        power.setTooltip(tr("Turns this band on or off.", "Porne\310\231te sau opre\310\231te aceast\304\203 band\304\203."));
+        shape.setTooltip(tr("Filter type of the band (Bell, Shelf, Cut, Notch, Band-pass...).", "Tipul de filtru al benzii (Bell, Shelf, Cut, Notch, Band-pass...)."));
+        slopeBtn.setTooltip(tr("Slope of the cut filter in dB/octave, independent of Q.", "Panta filtrului cut \303\256n dB/octav\304\203, independent\304\203 de Q."));
+        prev.setTooltip(tr("Previous band.", "Banda anterioar\304\203.")); next.setTooltip(tr("Next band.", "Banda urm\304\203toare."));
+        dynTog.setTooltip(tr("Opens band dynamics: independent compression or expansion on Transient and Tonal.", "Deschide dinamica benzii: compresie sau expansiune independent\304\203 pe Transient \310\231i Tonal."));
+        stereoBtn.setTooltip(tr("Stereo placement of this band: Stereo, L, R, Mid, Side, Pan / Width, separate or linked for T and N.", "Plasarea stereo a benzii: Stereo, L, R, Mid, Side, Pan / Width, separat sau legat pentru T \310\231i N."));
+        soloT.setTooltip(tr("Solo the Transient part of this band (exclusive across all bands).", "Solo doar pentru partea Transient a benzii (exclusiv pe toate benzile)."));
+        soloN.setTooltip(tr("Solo the Tonal part of this band (exclusive across all bands).", "Solo doar pentru partea Tonal\304\203 a benzii (exclusiv pe toate benzile)."));
+        del.setTooltip(tr("Delete this band.", "\310\230terge aceast\304\203 band\304\203."));
+        dynPower.setTooltip(tr("Turns dynamics on or off for the selected stream.", "Porne\310\231te sau opre\310\231te dinamica pe fluxul selectat."));
+        kFreq->setTooltip(tr("Centre frequency of the band (10 Hz - 20 kHz). Double-click to type a value.", "Frecven\310\233a central\304\203 a benzii (10 Hz - 20 kHz). Dublu-click pentru a scrie o valoare.")); kT->setTooltip(tr("Gain of the Transient part only (-32 .. +32 dB).", "Gain doar pentru partea Transient (-32 .. +32 dB).")); kN->setTooltip(tr("Gain of the Tonal part only (-32 .. +32 dB).", "Gain doar pentru partea Tonal\304\203 (-32 .. +32 dB)."));
+        kQ->setTooltip(tr("Q: bandwidth / resonance of the filter (also mouse wheel over the graph).", "Q: l\304\203\310\233imea de band\304\203 / rezonan\310\233a filtrului (\310\231i din roti\310\233a mouse-ului pe grafic).")); kS->setTooltip(tr("Slope of the cut filter in dB/octave (6 - 48).", "Panta filtrului cut \303\256n dB/octav\304\203 (6 - 48)."));
+        dKnobs[0]->setTooltip(tr("Maximum dynamic gain change (dB) for the selected stream.", "Varia\310\233ia dinamic\304\203 maxim\304\203 de gain (dB) pentru fluxul selectat.")); dKnobs[1]->setTooltip(tr("Ceiling that caps the maximum attenuation / gain reduction (0 - 18 dB).", "Plafonul care limiteaz\304\203 atenuarea / reducerea maxim\304\203 de gain (0 - 18 dB).")); dKnobs[2]->setTooltip(tr("Level above which the dynamics start working.", "Nivelul peste care \303\256ncepe s\304\203 lucreze dinamica."));
+        dKnobs[3]->setTooltip(tr("Compression / expansion ratio.", "Raportul de compresie / expansiune.")); dKnobs[4]->setTooltip(tr("Attack time of the dynamics envelope.", "Timpul de atac al anvelopei dinamice.")); dKnobs[5]->setTooltip(tr("Release time of the dynamics envelope.", "Timpul de revenire al anvelopei dinamice."));
+        dynSeg.setTooltip(tr("Selects which stream the dynamics controls edit: Transient or Tonal.", "Alege fluxul editat de controalele dinamice: Transient sau Tonal.")); dynMode.setTooltip(tr("Compress (reduce above threshold) or Expand (reduce below threshold).", "Compresie (reduce peste prag) sau Expansiune (reduce sub prag)."));
+        scopeSeg.setTooltip(tr("Sidechain detector scope: Broadband listens to the whole spectrum, In-Band only to this band.", "Domeniul detectorului sidechain: Broadband ascult\304\203 tot spectrul, In-Band doar aceast\304\203 band\304\203.")); sourceSeg.setTooltip(tr("Sidechain detector source: All (full signal), Split (the isolated stream) or External (DAW sidechain input).", "Sursa detectorului sidechain: All (semnal complet), Split (fluxul izolat) sau External (intrarea sidechain din DAW)."));
     }
 
     int dynCh = 1;            // 0 transient, 1 tonal (preview default: Tonal)

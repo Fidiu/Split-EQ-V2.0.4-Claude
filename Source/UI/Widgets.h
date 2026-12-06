@@ -38,6 +38,23 @@ public:
         setColour(juce::TextButton::textColourOffId, p.text);
     }
     juce::Font getPopupMenuFont() override { return uiSemi(12.5f); }
+    // frosted-glass tooltips (same family as the popovers); wrapped at 320 px
+    static juce::TextLayout tipLayout(const juce::String& text, float maxW) {
+        juce::AttributedString a; a.setJustification(juce::Justification::topLeft); a.append(text, uiSemi(11.5f), pal().text);
+        juce::TextLayout l; l.createLayout(a, maxW); return l;
+    }
+    juce::Rectangle<int> getTooltipBounds(const juce::String& text, juce::Point<int> screenPos, juce::Rectangle<int> parentArea) override {
+        const auto l = tipLayout(text, 320.0f);
+        const int w = (int) std::ceil(l.getWidth()) + 20, h = (int) std::ceil(l.getHeight()) + 14;
+        return juce::Rectangle<int>(screenPos.x > parentArea.getCentreX() ? screenPos.x - w - 12 : screenPos.x + 14,
+                                    screenPos.y + 24 > parentArea.getBottom() - h ? screenPos.y - h - 6 : screenPos.y + 24, w, h).constrainedWithin(parentArea);
+    }
+    void drawTooltip(juce::Graphics& g, const juce::String& text, int w, int h) override {
+        const auto r = juce::Rectangle<float>(0.0f, 0.0f, (float) w, (float) h).reduced(0.5f);
+        g.setColour(frostedBase(pal().light, pal().panel2).withAlpha(0xF0 / 255.0f)); g.fillRoundedRectangle(r, 6.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.12f)); g.drawRoundedRectangle(r, 6.0f, 1.0f);
+        tipLayout(text, 320.0f).draw(g, juce::Rectangle<float>(10.0f, 7.0f, (float) w - 20.0f, (float) h - 14.0f));
+    }
     juce::Typeface::Ptr getTypefaceForFont(const juce::Font& f) override {
         return f.isBold() ? fonts().bold : fonts().regular;
     }
@@ -226,7 +243,7 @@ private:
 // ----------------------------------------------------------------------------------------------
 // FSeg - segmented control
 // ----------------------------------------------------------------------------------------------
-class FSeg : public juce::Component {
+class FSeg : public juce::Component, public juce::SettableTooltipClient {
 public:
     FSeg() { setMouseCursor(juce::MouseCursor::PointingHandCursor); }
     void setItems(juce::StringArray s) { items = std::move(s); repaint(); }
@@ -305,7 +322,7 @@ private:
 // ----------------------------------------------------------------------------------------------
 // FKnob - arc knob bound to a parameter (or to custom get/set), value readout under the ring.
 // ----------------------------------------------------------------------------------------------
-class FKnob : public juce::Component, private juce::TextEditor::Listener {
+class FKnob : public juce::Component, public juce::SettableTooltipClient, private juce::TextEditor::Listener {
 public:
     struct Cfg {
         juce::String label; PH param; juce::Colour colour; bool bipolar = false;

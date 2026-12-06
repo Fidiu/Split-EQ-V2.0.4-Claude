@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 #include "DynamicSplitBand.h"
 #include "StructuralSplitter.h"
@@ -79,6 +80,21 @@ inline const char* getAnalyzeProfileName(AnalyzeProfile profile, bool romanian) 
     return romanian ? kNamesRo[idx] : kNamesEn[idx];
 }
 
+// Time-domain features measured on the audio thread while capturing (ported from V1): Transient/Tonal energy ratios in 3 bands,
+// crest factor, 0-5 ms attack steepness, 6-zone ERB energy shares, spectral centroid / roll-off and stereo Side/Mid ratios.
+struct AnalyzeFeatures {
+    double activeSeconds = 0.0;
+    double ttRatioLowDb = 0.0, ttRatioMidDb = 0.0, ttRatioHighDb = 0.0, ttRatioOverallDb = 0.0;   // 20-200 Hz / 200 Hz-2.5 kHz / 2.5-20 kHz
+    double crestFactorDb = 10.0;
+    double attackSlope = 0.2;                 // 0..1
+    double spectralCentroidHz = 1200.0;
+    double spectralRolloff85Hz = 6500.0;
+    std::array<double, 6> erbShare{};         // Sub, Low, LowMid, Mid, Presence, Air (sums to 1)
+    std::array<double, 6> erbDb{};
+    double subSideToMidDb = -24.0;            // < 110 Hz
+    double broadSideToMidDb = -12.0;
+};
+
 struct AnalyzedBandPlan {
     int bandIndex = 0;
     bool enabled = false;
@@ -142,6 +158,7 @@ public:
     void prepare(double sampleRate) noexcept {
         sr = std::max(8000.0, sampleRate);
         envCoeff = 1.0 - std::exp(-1.0 / std::max(1.0, 0.015 * sr));
+        updateFeatureCoeffs();
         resetStats();
     }
 
@@ -219,6 +236,7 @@ public:
         transEnergyAccum += tSq;
         tonalEnergyAccum += nSq;
         activeSampleCount += 1;
+        accumulateFeatures(dryTL, dryTR, dryNL, dryNR);
 
         const double sec = static_cast<double>(activeSampleCount) / sr;
         activeSec.store(sec, std::memory_order_relaxed);
@@ -246,7 +264,7 @@ public:
 
         if (activeSec.load(std::memory_order_relaxed) >= 1.0 && !prelimReady.load(std::memory_order_relaxed)) {
             int conf = 78;
-            const auto detected = classifySpectrum(conf);
+            const auto detected = classifyBest(conf);
             prelimProfile.store(static_cast<int>(detected), std::memory_order_relaxed);
             prelimConfidence.store(conf, std::memory_order_relaxed);
             prelimReady.store(true, std::memory_order_release);
@@ -259,7 +277,7 @@ public:
 
         int conf = 88;
         const AnalyzeProfile req = getRequestedProfile();
-        sol.appliedProfile = (req == AnalyzeProfile::AutoDetect) ? classifySpectrum(conf) : req;
+        sol.appliedProfile = (req == AnalyzeProfile::AutoDetect) ? classifyBest(conf) : req;
         sol.confidencePct = (req == AnalyzeProfile::AutoDetect) ? conf : 96;
 
         configureSourceFromProfile(sol.appliedProfile, sol);
@@ -418,7 +436,138 @@ public:
         return out;
     }
 
+    // Latest published feature set (seqlock, safe from the UI thread).
+    bool readFeaturesSnapshot(AnalyzeFeatures& out) const noexcept {
+        for (int tries = 0; tries < 4; ++tries) {
+            const uint64_t s1 = featureSeq.load(std::memory_order_acquire);
+            if (s1 == 0 || (s1 & 1ULL) != 0ULL) continue;
+            AnalyzeFeatures candidate = publishedFeatures;
+            std::atomic_thread_fence(std::memory_order_acquire);
+            if (s1 == featureSeq.load(std::memory_order_acquire)) { out = candidate; return true; }
+        }
+        return false;
+    }
+
+    // Prototype classifier over ERB shares + T/N ratio + crest + attack + Side/Mid (V1). Returns {profile, confidence %}.
+    static std::pair<AnalyzeProfile, int> classifyFeatures(const AnalyzeFeatures& f) noexcept {
+        struct Proto { AnalyzeProfile profile; double sub, low, lowMid, mid, pres, air, ttDb, crestDb, attack, sideDb; };
+        static constexpr std::array<Proto, 16> kProtos = {{
+            { AnalyzeProfile::FullMixMaster,   0.14, 0.22, 0.18, 0.22, 0.14, 0.10, -2.5, 10.0, 0.35,  -9.0 },
+            { AnalyzeProfile::DrumsBus,        0.16, 0.22, 0.14, 0.18, 0.16, 0.14, +2.8, 15.5, 0.72, -11.0 },
+            { AnalyzeProfile::Kick,            0.40, 0.40, 0.09, 0.06, 0.04, 0.01, +3.6, 16.5, 0.80, -24.0 },
+            { AnalyzeProfile::Snare,           0.03, 0.18, 0.22, 0.25, 0.20, 0.12, +4.2, 17.5, 0.86, -16.0 },
+            { AnalyzeProfile::Clap,            0.01, 0.04, 0.12, 0.38, 0.30, 0.15, +5.0, 18.0, 0.90, -10.0 },
+            { AnalyzeProfile::HatsCymbals,     0.01, 0.02, 0.04, 0.11, 0.34, 0.48, +3.2, 15.0, 0.75, -10.0 },
+            { AnalyzeProfile::Percussion,      0.04, 0.12, 0.18, 0.32, 0.22, 0.12, +4.5, 16.8, 0.84, -12.0 },
+            { AnalyzeProfile::Bass,            0.34, 0.42, 0.15, 0.07, 0.015, 0.005, -6.5, 8.0, 0.22, -24.0 },
+            { AnalyzeProfile::Vocals,          0.01, 0.08, 0.22, 0.38, 0.22, 0.09, -2.0, 11.0, 0.38, -20.0 },
+            { AnalyzeProfile::AcousticGuitar,  0.02, 0.14, 0.24, 0.30, 0.19, 0.11, +1.0, 13.0, 0.56, -12.0 },
+            { AnalyzeProfile::DistortedGuitar, 0.03, 0.16, 0.26, 0.34, 0.17, 0.04, -5.5, 6.2,  0.22,  -7.5 },
+            { AnalyzeProfile::Piano,           0.04, 0.18, 0.26, 0.30, 0.15, 0.07, +0.2, 12.8, 0.50, -11.0 },
+            { AnalyzeProfile::SynthLead,       0.03, 0.10, 0.18, 0.36, 0.23, 0.10, -2.2, 8.8,  0.34, -10.0 },
+            { AnalyzeProfile::SynthPad,        0.08, 0.20, 0.26, 0.26, 0.13, 0.07, -10.5, 6.0, 0.10,  -5.5 },
+            { AnalyzeProfile::Strings,         0.03, 0.14, 0.24, 0.32, 0.18, 0.09, -8.5, 7.5,  0.14,  -6.5 },
+            { AnalyzeProfile::BrassWoodwinds,  0.02, 0.11, 0.22, 0.37, 0.21, 0.07, -3.0, 10.5, 0.34, -13.0 }
+        }};
+        std::array<double, 16> scores{}; double maxScore = -1.0e9; size_t bestIdx = 0;
+        auto sq = [](double d) noexcept { return d * d; };
+        for (size_t i = 0; i < kProtos.size(); ++i) {
+            const auto& p = kProtos[i]; double dist = 0.0;
+            dist += sq((f.erbShare[0] - p.sub) / 0.11);   dist += sq((f.erbShare[1] - p.low) / 0.12);  dist += sq((f.erbShare[2] - p.lowMid) / 0.11);
+            dist += sq((f.erbShare[3] - p.mid) / 0.13);   dist += sq((f.erbShare[4] - p.pres) / 0.11); dist += sq((f.erbShare[5] - p.air) / 0.11);
+            dist += sq((f.ttRatioOverallDb - p.ttDb) / 4.8) * 1.35;
+            dist += sq((f.crestFactorDb - p.crestDb) / 4.2) * 1.15;
+            dist += sq((f.attackSlope - p.attack) / 0.28) * 1.05;
+            dist += sq((f.broadSideToMidDb - p.sideDb) / 8.5) * 0.45;
+            scores[i] = -0.5 * dist; if (scores[i] > maxScore) { maxScore = scores[i]; bestIdx = i; }
+        }
+        double sumExp = 0.0; for (double sc : scores) sumExp += std::exp((sc - maxScore) * 0.55);
+        const double prob = 1.0 / std::max(1.0, sumExp);
+        return { kProtos[bestIdx].profile, std::clamp(static_cast<int>(std::round(58.0 + prob * 40.0)), 60, 98) };
+    }
+
 private:
+    // Uses the time-domain features once >= 0.8 s of active audio is measured, otherwise the 256-bin spectrum rules.
+    AnalyzeProfile classifyBest(int& conf) const noexcept {
+        AnalyzeFeatures f;
+        if (readFeaturesSnapshot(f) && f.activeSeconds >= 0.8) { const auto r = classifyFeatures(f); conf = r.second; return r.first; }
+        return classifySpectrum(conf);
+    }
+
+    void updateFeatureCoeffs() noexcept {
+        auto a = [&](double fc) noexcept { return 1.0 - std::exp(-2.0 * 3.14159265358979323846 * fc / sr); };
+        c60 = a(60.0); c110 = a(110.0); c200 = a(200.0); c500 = a(500.0); c2500 = a(2500.0); c6000 = a(6000.0);
+        fastEnvCoeff = 1.0 - std::exp(-1.0 / std::max(1.0, 0.0025 * sr));
+        slowEnvCoeff = 1.0 - std::exp(-1.0 / std::max(1.0, 0.060 * sr));
+        peakFrameLen = std::max(64, static_cast<int>(sr * 0.020));
+    }
+
+    void resetFeatures() noexcept {
+        tLp200 = tLp2500 = nLp200 = nLp2500 = 0.0; eLp60 = eLp200 = eLp500 = eLp2500 = eLp6000 = 0.0; subMidLp = subSideLp = 0.0;
+        featSamples = 0; totalSumInSq = totalPeakSum = framePeak = 0.0; peakFrameCount = 0; frameSampleCounter = 0;
+        attackSlopeSum = 0.0; attackSlopeCount = 0; prevFastEnv = fastEnv = slowEnv = 0.0;
+        transBandEnergy.fill(0.0); tonalBandEnergy.fill(0.0); erbBandEnergy.fill(0.0);
+        subMidEnergy = subSideEnergy = broadMidEnergy = broadSideEnergy = 0.0;
+        featureSeq.store(0, std::memory_order_release);
+    }
+
+    // Audio thread, no allocation / locks: called for every non-silent sample while capturing.
+    inline void accumulateFeatures(double tL, double tR, double nL, double nR) noexcept {
+        ++featSamples;
+        const double inL = tL + nL, inR = tR + nR;
+        const double tMono = 0.5 * (tL + tR), nMono = 0.5 * (nL + nR), inMono = tMono + nMono, inAbs = std::abs(inMono);
+        totalSumInSq += 0.5 * (inL * inL + inR * inR);
+        fastEnv += (inAbs - fastEnv) * fastEnvCoeff; slowEnv += (inAbs - slowEnv) * slowEnvCoeff;
+        const double rising = fastEnv - prevFastEnv; prevFastEnv = fastEnv;
+        if (rising > 0.0 && slowEnv > 1.0e-5) { attackSlopeSum += std::clamp((rising * sr * 0.005) / (slowEnv + 1.0e-4), 0.0, 8.0); ++attackSlopeCount; }
+        framePeak = std::max(framePeak, std::max(std::abs(inL), std::abs(inR)));
+        if (++frameSampleCounter >= peakFrameLen) { totalPeakSum += framePeak; ++peakFrameCount; framePeak = 0.0; frameSampleCounter = 0; }
+        tLp200 += (tMono - tLp200) * c200; tLp2500 += (tMono - tLp2500) * c2500;
+        transBandEnergy[0] += tLp200 * tLp200; transBandEnergy[1] += (tLp2500 - tLp200) * (tLp2500 - tLp200); transBandEnergy[2] += (tMono - tLp2500) * (tMono - tLp2500);
+        nLp200 += (nMono - nLp200) * c200; nLp2500 += (nMono - nLp2500) * c2500;
+        tonalBandEnergy[0] += nLp200 * nLp200; tonalBandEnergy[1] += (nLp2500 - nLp200) * (nLp2500 - nLp200); tonalBandEnergy[2] += (nMono - nLp2500) * (nMono - nLp2500);
+        eLp60 += (inMono - eLp60) * c60; eLp200 += (inMono - eLp200) * c200; eLp500 += (inMono - eLp500) * c500; eLp2500 += (inMono - eLp2500) * c2500; eLp6000 += (inMono - eLp6000) * c6000;
+        const double z[6] = { eLp60, eLp200 - eLp60, eLp500 - eLp200, eLp2500 - eLp500, eLp6000 - eLp2500, inMono - eLp6000 };
+        for (int i = 0; i < 6; ++i) erbBandEnergy[(size_t) i] += z[i] * z[i];
+        const double midS = 0.5 * (inL + inR), sideS = 0.5 * (inL - inR);
+        subMidLp += (midS - subMidLp) * c110; subSideLp += (sideS - subSideLp) * c110;
+        subMidEnergy += subMidLp * subMidLp; subSideEnergy += subSideLp * subSideLp; broadMidEnergy += midS * midS; broadSideEnergy += sideS * sideS;
+        if ((featSamples & 511ULL) == 0ULL) publishFeatures();
+    }
+
+    void publishFeatures() noexcept {
+        AnalyzeFeatures f; f.activeSeconds = static_cast<double>(featSamples) / std::max(8000.0, sr);
+        auto ratioDb = [](double a, double b) noexcept { return std::clamp(10.0 * std::log10((a + 1.0e-12) / (b + 1.0e-12)), -36.0, 36.0); };
+        f.ttRatioLowDb = ratioDb(transBandEnergy[0], tonalBandEnergy[0]); f.ttRatioMidDb = ratioDb(transBandEnergy[1], tonalBandEnergy[1]); f.ttRatioHighDb = ratioDb(transBandEnergy[2], tonalBandEnergy[2]);
+        f.ttRatioOverallDb = ratioDb(transBandEnergy[0] + transBandEnergy[1] + transBandEnergy[2], tonalBandEnergy[0] + tonalBandEnergy[1] + tonalBandEnergy[2]);
+        const double rms = std::sqrt(totalSumInSq / std::max(1.0, static_cast<double>(featSamples)));
+        const double avgPeak = peakFrameCount > 0 ? totalPeakSum / static_cast<double>(peakFrameCount) : rms;
+        f.crestFactorDb = std::clamp(20.0 * std::log10((avgPeak + 1.0e-9) / (rms + 1.0e-9)), 1.5, 28.0);
+        f.attackSlope = attackSlopeCount > 0 ? std::clamp((attackSlopeSum / static_cast<double>(attackSlopeCount)) * 0.25, 0.0, 1.0) : 0.2;
+        static constexpr std::array<double, 6> kCentres = { 40.0, 120.0, 320.0, 1250.0, 4000.0, 10500.0 };
+        double total = 1.0e-12; for (double e : erbBandEnergy) total += e;
+        double logC = 0.0, cum = 0.0; bool found = false; f.spectralRolloff85Hz = 10500.0;
+        for (size_t i = 0; i < 6; ++i) {
+            const double sh = erbBandEnergy[i] / total; f.erbShare[i] = sh; f.erbDb[i] = 10.0 * std::log10(std::max(1.0e-6, sh));
+            logC += sh * std::log2(kCentres[i]); cum += sh; if (!found && cum >= 0.85) { f.spectralRolloff85Hz = kCentres[i]; found = true; }
+        }
+        f.spectralCentroidHz = std::clamp(std::pow(2.0, logC), 35.0, 16000.0);
+        f.subSideToMidDb = ratioDb(subSideEnergy, subMidEnergy); f.broadSideToMidDb = ratioDb(broadSideEnergy, broadMidEnergy);
+        const uint64_t seq = featureSeq.load(std::memory_order_relaxed);
+        featureSeq.store(seq + 1ULL, std::memory_order_release); std::atomic_thread_fence(std::memory_order_release);
+        publishedFeatures = f;
+        std::atomic_thread_fence(std::memory_order_release); featureSeq.store(seq + 2ULL, std::memory_order_release);
+    }
+
+    // feature accumulators (audio thread only; published through the seqlock)
+    double c60 = 0, c110 = 0, c200 = 0, c500 = 0, c2500 = 0, c6000 = 0, fastEnvCoeff = 0, slowEnvCoeff = 0; int peakFrameLen = 960;
+    double tLp200 = 0, tLp2500 = 0, nLp200 = 0, nLp2500 = 0, eLp60 = 0, eLp200 = 0, eLp500 = 0, eLp2500 = 0, eLp6000 = 0, subMidLp = 0, subSideLp = 0;
+    uint64_t featSamples = 0, peakFrameCount = 0, attackSlopeCount = 0; int frameSampleCounter = 0;
+    double totalSumInSq = 0, totalPeakSum = 0, framePeak = 0, attackSlopeSum = 0, prevFastEnv = 0, fastEnv = 0, slowEnv = 0;
+    std::array<double, 3> transBandEnergy{}, tonalBandEnergy{}; std::array<double, 6> erbBandEnergy{};
+    double subMidEnergy = 0, subSideEnergy = 0, broadMidEnergy = 0, broadSideEnergy = 0;
+    mutable std::atomic<uint64_t> featureSeq{ 0 }; AnalyzeFeatures publishedFeatures;
+
     double sr = 48000.0;
     double envCoeff = 0.0014;
     double blockEnergyEnv = 0.0;
@@ -444,6 +593,7 @@ private:
     std::atomic<int> prelimConfidence{ 82 };
 
     void resetStats() noexcept {
+        resetFeatures();
         blockEnergyEnv = 0.0;
         transEnergyAccum = 0.0;
         tonalEnergyAccum = 0.0;

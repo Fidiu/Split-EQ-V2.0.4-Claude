@@ -1043,6 +1043,13 @@ public:
             m.addItem(tr("Invert Gain", "Inverseaz\304\203 c\303\242\310\231tigul"), gain, false, [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && hasGain(ps.b[(size_t) i].type.getInt())) { ps.b[(size_t) i].tGain.commit(-ps.b[(size_t) i].tGain.get()); ps.b[(size_t) i].nGain.commit(-ps.b[(size_t) i].nGain.get()); } if (host.commit) host.commit(); });
             m.addItem(tr("Make Dynamic", "F\304\203 dinamic\304\203"), [this, bi] { auto& D = host.dynCh && host.dynCh() == 1 ? ps.b[(size_t) bi].dynN : ps.b[(size_t) bi].dynT; D.on.commitBool(true); if (D.range.get() < 1.0f) D.range.commit(6.0f); if (host.openDynamics) host.openDynamics(); if (host.commit) host.commit(); });
             m.addItem(tr("Swap Transient / Tonal", "Schimb\304\203 Transient / Tonal"), gain, false, [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && hasGain(ps.b[(size_t) i].type.getInt())) { const float t = ps.b[(size_t) i].tGain.get(), n = ps.b[(size_t) i].nGain.get(); ps.b[(size_t) i].tGain.commit(n); ps.b[(size_t) i].nGain.commit(t); } if (host.commit) host.commit(); });
+            {   // Solo Transient / Tonal / Both (same exclusive behaviour as the node bubble)
+                const bool sT = b.soloT.getBool(), sN = b.soloN.getBool();
+                auto soloSet = [this, bi](bool t, bool n) { for (auto& x : ps.b) { x.soloT.commitBool(false); x.soloN.commitBool(false); } ps.b[(size_t) bi].soloT.commitBool(t); ps.b[(size_t) bi].soloN.commitBool(n); if (host.commit) host.commit(); };
+                m.addItem(tr("Solo Transient", "Solo Transient"), true, sT && !sN, [soloSet, sT, sN] { soloSet(!(sT && !sN), false); });
+                m.addItem(tr("Solo Tonal", "Solo Tonal"), true, sN && !sT, [soloSet, sT, sN] { soloSet(false, !(sN && !sT)); });
+                m.addItem(tr("Solo Both (T + N)", "Solo ambele (T + N)"), true, sT && sN, [soloSet, sT, sN] { soloSet(!(sT && sN), !(sT && sN)); });
+            }
             m.addSeparator();
             { juce::PopupMenu sh; for (int t = 0; t < 6; ++t) sh.addItem(typeName(t), true, type == t, [this, t] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { setBandType(ps.b[(size_t) i], t); ps.b[(size_t) i].on.commitBool(true); } if (host.commit) host.commit(); });
               m.addSubMenu(tr("Shape", "Form\304\203"), sh); }
@@ -1050,6 +1057,14 @@ public:
               m.addSubMenu(tr("Slope", "Pant\304\203"), sl, cut); }
             { juce::PopupMenu st; static const char* en[6] = { "Stereo", "Left", "Right", "Mid", "Side", "Pan / Width" }; static const char* ro[6] = { "Stereo", "St\303\242nga", "Dreapta", "Mid", "Side", "Pan / L\304\203time" }; const int cur = b.stereo.getInt();
               for (int t = 0; t < 6; ++t) st.addItem(juce::String::fromUTF8(prefs().ro ? ro[t] : en[t]), true, cur == t, [this, t] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { ps.b[(size_t) i].stereo.commit((float) t); if (ps.b[(size_t) i].link.getBool()) ps.b[(size_t) i].nStereo.commit((float) t); } if (host.commit) host.commit(); });
+              st.addSeparator();
+              st.addItem(tr("Link Stereo (T + N)", "Link Stereo (T + N)"), true, b.link.getBool(), [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { auto& x = ps.b[(size_t) i]; x.link.commitBool(true); x.nStereo.commit((float) x.stereo.getInt()); x.nPan.commit(x.pan.get()); x.nWidth.commit(x.width.get()); } if (host.commit) host.commit(); });
+              st.addItem(tr("Unlink Stereo (independent T / N)", "Unlink Stereo (T / N independente)"), true, !b.link.getBool(), [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { auto& x = ps.b[(size_t) i]; if (x.link.getBool()) { x.nStereo.commit((float) x.stereo.getInt()); x.nPan.commit(x.pan.get()); x.nWidth.commit(x.width.get()); } x.link.commitBool(false); } if (host.commit) host.commit(); });
+              st.addSeparator();
+              auto splitSt = [this](int t, int n) { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { auto& x = ps.b[(size_t) i]; x.link.commitBool(false); x.stereo.commit((float) t); x.nStereo.commit((float) n); } if (host.commit) host.commit(); };
+              st.addItem("Split: T Mid / N Side", true, !b.link.getBool() && b.stereo.getInt() == 3 && b.nStereo.getInt() == 4, [splitSt] { splitSt(3, 4); });
+              st.addItem("Split: T Side / N Mid", true, !b.link.getBool() && b.stereo.getInt() == 4 && b.nStereo.getInt() == 3, [splitSt] { splitSt(4, 3); });
+              st.addItem("Split: T Stereo / N Pan-Width", true, !b.link.getBool() && b.stereo.getInt() == 0 && b.nStereo.getInt() == 5, [splitSt] { splitSt(0, 5); });
               m.addSubMenu(tr("Stereo Placement", "Plasare stereo"), st); }
             m.addSeparator();
             m.addItem(tr("Cut", "Taie"), [this] { copyBands(false); removeSelected(); });
@@ -1064,6 +1079,7 @@ public:
                 ps.b[(size_t) fs].soloT.commitBool(false); ps.b[(size_t) fs].soloN.commitBool(false);
                 ps.b[(size_t) bi].nGain.commit(0.0f); ps.b[(size_t) fs].tGain.commit(0.0f); ps.b[(size_t) fs].on.commitBool(true);
                 selectOnly(fs); if (host.commit) host.commit(); });
+            m.addItem(tr("Reset Band", "Resetare band\304\203"), [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { resetBandParams(i); ps.b[(size_t) i].type.commit(0.0f); ps.b[(size_t) i].q.commit(1.0f); } if (host.commit) host.commit(); });
             m.addItem(tr("Delete", "\310\230terge"), [this] { removeSelected(); });
         m.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(target));
     }

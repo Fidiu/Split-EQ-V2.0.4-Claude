@@ -8,8 +8,9 @@ namespace fidiu::ui {
 // ------------------------------------------------------------------------------------------------
 class OverviewPop : public PopCard {
 public:
-    // 24 rows no longer fit the 900 px window, so the rows live in a scrollable Viewport with a capped popover height.
-    static constexpr int kRow = 32, kHead = 36, kW = 400, kH = 340;
+    // V1 "matrix" columns: BAND (solo tag) | ON | TYPE | FREQ | Q | SLOPE | TRANSIENT | TONAL | STEREO | DYNAMICS | GR METER.
+    // 24 rows live in a scrollable Viewport. Left click selects (Shift / Ctrl multi-select), click on ON toggles, right click opens the band menu.
+    static constexpr int kRow = 32, kHead = 58, kW = 860, kH = 380;
     OverviewPop(Ctx c, PlotComponent& p) : cx(c), plot(p) {
         rows.owner = this;
         vp.setViewedComponent(&rows, false);
@@ -27,35 +28,76 @@ public:
         int n = 0; for (int i = 0; i < kNumBands; ++i) n += cx.ps.b[(size_t) i].on.getBool() ? 1 : 0;
         g.setColour(pal().text3); g.setFont(mono(10.5f));
         g.drawText(juce::String(n) + " / " + juce::String(kNumBands), juce::Rectangle<int>(getWidth() - 14 - 80, 12, 80, 18), juce::Justification::centredRight);
+        g.setColour(pal().text3.withAlpha(0.7f)); g.setFont(uiSemi(9.5f));
+        g.drawText(tr("Right-click a row for the band menu", "Click dreapta pe un r\303\242nd pentru meniul benzii"), juce::Rectangle<int>(130, 12, getWidth() - 260, 18), juce::Justification::centred);
+        static const char* en[11] = { "BAND", "ON", "TYPE", "FREQ", "Q", "SLOPE", "TRANSIENT", "TONAL", "STEREO", "DYNAMICS", "GR METER" };
+        static const char* ro[11] = { "BANDA", "ACTIV", "TIP", "FRECVEN\310\232\304\202", "Q", "PANT\304\202", "TRANSIENT", "TONAL", "STEREO", "DINAMIC\304\202", "METRU GR" };
+        g.setFont(uiBold(9.5f)); g.setColour(pal().text3);
+        for (int c = 0; c < 11; ++c) g.drawText(prefs().ro ? ro[c] : en[c], juce::Rectangle<int>(10 + kCol[c] + 4, 36, kCol[c + 1] - kCol[c], 16), juce::Justification::centredLeft);
+        g.setColour(pal().line2.withAlpha(0.6f)); g.drawLine(10.0f, (float) kHead - 2.0f, (float) getWidth() - 10.0f, (float) kHead - 2.0f, 1.0f);
     }
     void resized() override {
         vp.setBounds(0, kHead, getWidth(), getHeight() - kHead - 8);
         rows.setSize(vp.getMaximumVisibleWidth(), kNumBands * kRow + 4);
     }
 private:
+    static constexpr int kCol[12] = { 0, 70, 116, 200, 272, 322, 388, 456, 524, 616, 696, 820 };
     struct Rows : public juce::Component {
         OverviewPop* owner = nullptr;
         void paint(juce::Graphics& g) override {
             if (owner == nullptr) return;
             auto& cx = owner->cx; auto& plot = owner->plot; const auto& pl = pal();
+            static const char* stSh[6] = { "Stereo", "Left", "Right", "Mid", "Side", "Pan/W" };
+            static const char* stCode[6] = { "St", "L", "R", "M", "S", "PW" };
             for (int i = 0; i < kNumBands; ++i) {
                 auto row = juce::Rectangle<int>(10, i * kRow, getWidth() - 20, 30);
                 if (!g.getClipBounds().intersects(row)) continue;
                 auto& h = cx.ps.b[(size_t) i]; const bool on = h.on.getBool();
+                auto cell = [&](int c, int pad = 4) { return juce::Rectangle<int>(row.getX() + kCol[c] + pad, row.getY(), kCol[c + 1] - kCol[c] - pad, row.getHeight()); };
                 if (plot.isMulti(i)) { g.setColour(bandColour(i).withAlpha(0.14f)); g.fillRoundedRectangle(row.toFloat(), 7.0f); }
+                const bool sT = h.soloT.getBool(), sN = h.soloN.getBool();
+                // BAND: dot with number + solo tag
                 g.setColour(on ? bandColour(i) : pl.text3.withAlpha(0.5f)); g.fillEllipse((float) row.getX() + 8, (float) row.getCentreY() - 6, 12, 12);
                 g.setColour(juce::Colours::black.withAlpha(0.75f)); g.setFont(uiBold(9.0f)); g.drawText(juce::String(i + 1), row.withX(row.getX() + 8).withWidth(12), juce::Justification::centred);
-                g.setColour(on ? pl.text : pl.text3); g.setFont(uiSemi(12.0f)); g.drawText(PlotComponent::typeName(h.type.getInt()), row.withTrimmedLeft(30).withWidth(110), juce::Justification::centredLeft);
-                g.setFont(mono(11.0f)); g.drawText(fmtHz(h.freq.get()), row.withTrimmedLeft(140).withWidth(70), juce::Justification::centredLeft);
-                if (hasGain(h.type.getInt())) { g.setColour(on ? pl.amber : pl.text3); g.drawText(fmtDb(h.tGain.get()), row.withTrimmedLeft(212).withWidth(66), juce::Justification::centredLeft); g.setColour(on ? pl.sky : pl.text3); g.drawText(fmtDb(h.nGain.get()), row.withTrimmedLeft(280).withWidth(66), juce::Justification::centredLeft); }
-                g.setColour(on ? pl.green : pl.text3); g.setFont(uiBold(10.0f)); g.drawText(on ? "ON" : "OFF", row.removeFromRight(40), juce::Justification::centred);
+                if (sT || sN) { g.setColour(sT && sN ? pl.coral : (sT ? pl.amber : pl.sky)); g.setFont(uiBold(10.0f)); g.drawText(sT && sN ? "S" : (sT ? "ST" : "SN"), juce::Rectangle<int>(row.getX() + 26, row.getY(), 36, row.getHeight()), juce::Justification::centredLeft); }
+                // ON / OFF
+                g.setColour(on ? pl.green : pl.text3); g.setFont(uiBold(10.0f)); g.drawText(on ? "ON" : "OFF", cell(1), juce::Justification::centredLeft);
+                const int ty = h.type.getInt();
+                g.setColour(on ? pl.text : pl.text3); g.setFont(uiSemi(11.5f)); g.drawText(PlotComponent::typeName(ty), cell(2), juce::Justification::centredLeft);
+                g.setFont(mono(11.0f)); g.drawText(fmtHz(h.freq.get()), cell(3), juce::Justification::centredLeft);
+                const bool cut = ty == 3 || ty == 4;
+                g.setColour(on ? pl.text2 : pl.text3);
+                g.drawText(cut ? juce::String("-") : juce::String(h.q.get(), 2), cell(4), juce::Justification::centredLeft);
+                g.setColour(on && cut ? pl.green : pl.text3); g.drawText(cut ? juce::String(eq::kSlopeDb[juce::jlimit(0, 5, h.slope.getInt())]) + " dB/oct" : juce::String("-"), cell(5), juce::Justification::centredLeft);
+                if (hasGain(ty)) { g.setColour(on ? pl.amber : pl.text3); g.drawText(fmtDb(h.tGain.get()), cell(6), juce::Justification::centredLeft); g.setColour(on ? pl.sky : pl.text3); g.drawText(fmtDb(h.nGain.get()), cell(7), juce::Justification::centredLeft); }
+                // STEREO: one name when linked, T:x N:y when split
+                { const int st = juce::jlimit(0, 5, h.stereo.getInt()), sn = juce::jlimit(0, 5, h.nStereo.getInt()); const bool lk = h.link.getBool();
+                  g.setFont(uiSemi(10.5f));
+                  if (!lk && st != sn) { g.setColour(on ? pl.amber : pl.text3); g.drawText(juce::String("T:") + stCode[st], cell(8).withWidth(40), juce::Justification::centredLeft); g.setColour(on ? pl.sky : pl.text3); g.drawText(juce::String("N:") + stCode[sn], cell(8).withTrimmedLeft(40), juce::Justification::centredLeft); }
+                  else { g.setColour(on ? (st != 0 ? pl.violet : pl.text2) : pl.text3); g.drawText(stSh[st], cell(8), juce::Justification::centredLeft); } }
+                // DYNAMICS
+                { const bool dT = h.dynT.on.getBool(), dN = h.dynN.on.getBool(); const int mT = h.dynT.mode.getInt(), mN = h.dynN.mode.getInt();
+                  juce::String d = "OFF";
+                  if (dT && dN) d = juce::String("T:") + (mT == 0 ? "C" : "E") + " N:" + (mN == 0 ? "C" : "E");
+                  else if (dT) d = juce::String("T:") + (mT == 0 ? "Cmp" : "Exp"); else if (dN) d = juce::String("N:") + (mN == 0 ? "Cmp" : "Exp");
+                  g.setFont(uiSemi(10.5f)); g.setColour((dT || dN) ? (dT && !dN ? pl.amber : (dN && !dT ? pl.sky : pl.coral)) : pl.text3); g.drawText(d, cell(9), juce::Justification::centredLeft);
+                  // GR METER: two stacked bars (top Transient, bottom Tonal) + ceiling ticks
+                  const float grT = (float) cx.proc.bandTransGrDb[(size_t) i].load(), grN = (float) cx.proc.bandTonalGrDb[(size_t) i].load();
+                  auto m = cell(10, 6).toFloat().withTrimmedRight(8.0f); const float topY = m.getCentreY() - 5.0f, botY = m.getCentreY() + 1.0f;
+                  g.setColour(pl.bg.withAlpha(0.8f)); g.fillRoundedRectangle(m.getX(), topY, m.getWidth(), 4.0f, 1.5f); g.fillRoundedRectangle(m.getX(), botY, m.getWidth(), 4.0f, 1.5f);
+                  const float wT = m.getWidth() * juce::jlimit(0.0f, 1.0f, std::abs(grT) / 18.0f), wN = m.getWidth() * juce::jlimit(0.0f, 1.0f, std::abs(grN) / 18.0f);
+                  if (wT > 1.0f) { g.setColour(grT <= 0.0f ? pl.coral : pl.amber); g.fillRoundedRectangle(m.getX(), topY, wT, 4.0f, 1.5f); }
+                  if (wN > 1.0f) { g.setColour(grN <= 0.0f ? pl.coral : pl.sky); g.fillRoundedRectangle(m.getX(), botY, wN, 4.0f, 1.5f); }
+                  auto tick = [&](float ceil, float y, bool active) { if (!active || ceil >= 17.95f) return; const float x = m.getX() + m.getWidth() * juce::jlimit(0.01f, 0.99f, ceil / 18.0f); g.setColour(pl.amber.brighter(0.15f)); g.drawLine(x, y - 0.8f, x, y + 4.8f, 1.6f); };
+                  tick(h.dynT.ceiling.get(), topY, dT); tick(h.dynN.ceiling.get(), botY, dN); }
             }
         }
         void mouseDown(const juce::MouseEvent& e) override {
             if (owner == nullptr) return;
             const int i = e.y / kRow; if (i < 0 || i >= kNumBands) return;
             auto& cx = owner->cx; auto& plot = owner->plot;
-            if (e.x > getWidth() - 56) { cx.ps.b[(size_t) i].on.toggle(); cx.commit(); }
+            if (e.mods.isPopupMenu()) { if (!plot.isMulti(i)) plot.selectOnly(i); repaint(); owner->repaint(); plot.openBandMenu(i, juce::Rectangle<int>(e.getScreenX(), e.getScreenY(), 1, 1)); return; }
+            if (e.x >= 10 + kCol[1] && e.x < 10 + kCol[2]) { cx.ps.b[(size_t) i].on.toggle(); cx.commit(); }
             else if (e.mods.isShiftDown() || e.mods.isCommandDown()) plot.selectToggle(i); else plot.selectOnly(i);
             repaint(); owner->repaint();
         }

@@ -46,6 +46,7 @@ FidiuSplitEQAudioProcessorEditor::FidiuSplitEQAudioProcessorEditor(FidiuSplitEQA
 
     root = std::make_unique<Root>(*this); addAndMakeVisible(*root); root->addMouseListener(this, true);
     build();
+    tipWin = std::make_unique<juce::TooltipWindow>(this, 650); tipWin->setLookAndFeel(&laf);
     pushHistory();
 
     constrainer.setFixedAspectRatio((double) kW / (double) kH);
@@ -61,6 +62,7 @@ FidiuSplitEQAudioProcessorEditor::FidiuSplitEQAudioProcessorEditor(FidiuSplitEQA
 
 FidiuSplitEQAudioProcessorEditor::~FidiuSplitEQAudioProcessorEditor() {
     stopTimer(); building = true;                   // 1st: no more timer ticks; every deferred callback checks `building` / a SafePointer
+    if (tipWin) { tipWin->setLookAndFeel(nullptr); tipWin.reset(); }
     analyzer.requestStop();                         // non-blocking: the analyzer thread starts leaving while the rest is torn down (no 1.5 s wait later)
     panelFx.detach(); popFx.detach(); popOutFx.detach();   // stop the fade timers (they only hold SafePointers anyway)
     juce::PopupMenu::dismissAllActiveMenus();      // menu item callbacks must not fire into a half-destroyed editor
@@ -249,6 +251,37 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     bbOut.textFn([this] { return outLabel(); }); bbOut.trailing([this] { return fmtDb(ps.g.outGain.get()); }); bbOut.onClick = [this] { showPop(3, bbOut); };
     bbSize.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::expand(g, r, c); }); bbSize.onClick = [this] { showSizeMenu(); };
     for (auto* b : { &bbSrc, &bbHF, &bbBands, &bbInst, &bbAn, &bbGd, &bbTrack, &bbOut, &bbSize }) root->addAndMakeVisible(*b);
+
+    // tooltips (RO / EN)
+    bUndo.setTooltip(tr("Undo the last change (Ctrl+Z).", "Anuleaz\304\203 ultima modificare (Ctrl+Z)."));
+    bRedo.setTooltip(tr("Redo the undone change (Ctrl+Y).", "Reface modificarea anulat\304\203 (Ctrl+Y)."));
+    bA.setTooltip(tr("Slot A for instant A/B comparison.", "Slot A pentru compara\310\233ie instantanee A/B."));
+    bB.setTooltip(tr("Slot B for instant A/B comparison.", "Slot B pentru compara\310\233ie instantanee A/B."));
+    bCopy.setTooltip(tr("Copies the active settings to the other A/B slot.", "Copiaz\304\203 set\304\203rile active \303\256n cel\304\203lalt slot A/B."));
+    pPrev.setTooltip(tr("Previous preset.", "Presetul anterior."));
+    pNext.setTooltip(tr("Next preset.", "Presetul urm\304\203tor."));
+    pName.setTooltip(tr("Browse the 301 presets by category, or save your own.", "R\304\203sfoie\310\231te cele 301 preseturi pe categorii sau salveaz\304\203 unul propriu."));
+    bReset.setTooltip(tr("Loads Fidiu Default: every parameter reset for unity pass-through (Input = Output).", "\303\216ncarc\304\203 Fidiu Default: to\310\233i parametrii reseta\310\233i, semnalul de ie\310\231ire este identic cu cel de intrare."));
+    bDelta.setTooltip(tr("Plays only the difference between the processed and the input signal, so you hear exactly what the plug-in changes.", "Red\304\203 doar diferen\310\233a dintre semnalul procesat \310\231i cel de intrare, ca s\304\203 auzi exact ce schimb\304\203 plug-in-ul."));
+    bTheme.setTooltip(tr("Choose the colour theme (Alt + mouse wheel cycles themes anywhere on the plug-in).", "Alege tema de culori (Alt + roti\310\233a mouse-ului schimb\304\203 temele oriunde \303\256n plug-in)."));
+    bRO.setTooltip(tr("Switch the interface to Romanian.", "Comut\304\203 interfa\310\233a \303\256n limba rom\303\242n\304\203."));
+    bEN.setTooltip(tr("Switch the interface to English.", "Comut\304\203 interfa\310\233a \303\256n limba englez\304\203."));
+    bHelp.setTooltip(tr("Guide to every control, shortcut and function.", "Ghid pentru toate controalele, scurt\304\203turile \310\231i func\310\233iile."));
+    chT.setTooltip(tr("Show or hide the Transient curve and spectrum (attack / percussive part).", "Afi\310\231eaz\304\203 sau ascunde curba \310\231i spectrul Transient (atac / partea percutant\304\203)."));
+    chN.setTooltip(tr("Show or hide the Tonal curve and spectrum (sustain / harmonic part).", "Afi\310\231eaz\304\203 sau ascunde curba \310\231i spectrul Tonal (sustain / partea armonic\304\203)."));
+    chMask.setTooltip(tr("Psychoacoustic (ERB) masking detection against other Fidiu Split EQ instances in the project.", "Detec\310\233ie psihoacustic\304\203 (ERB) a masc\304\203rii fa\310\233\304\203 de alte instan\310\233e Fidiu Split EQ din proiect."));
+    bRange.setTooltip(tr("Vertical range of the EQ display.", "Intervalul vertical al afi\310\231ajului EQ."));
+    bSketch.setTooltip(tr("Sketch mode: draw a curve with the mouse and the bands are fitted to it.", "Mod schi\310\233\304\203: desenezi o curb\304\203 cu mouse-ul, iar benzile se potrivesc pe ea."));
+    bPiano.setTooltip(tr("Shows a piano keyboard under the graph to read notes from frequencies.", "Afi\310\231eaz\304\203 o claviatur\304\203 de pian sub grafic pentru a citi notele din frecven\310\233e."));
+    bbSrc.setTooltip(tr("Source profile used by the transient / tonal separation (vocals, drums, guitar, synth...).", "Profilul sursei folosit la separarea transient / tonal (voce, tobe, chitar\304\203, synth...)."));
+    bbHF.setTooltip(tr("Processing mode: Zero Latency (IIR), Natural Phase (analog-matched IIR) or Linear Phase (FIR, reports latency).", "Mod de procesare: Zero Latency (IIR), Natural Phase (IIR potrivit analogic) sau Linear Phase (FIR, raporteaz\304\203 laten\310\233\304\203)."));
+    bbBands.setTooltip(tr("Overview of all 24 bands: type, frequency, gains and on/off.", "Privire de ansamblu asupra celor 24 de benzi: tip, frecven\310\233\304\203, gain-uri \310\231i on/off."));
+    bbInst.setTooltip(tr("Other Fidiu Split EQ instances in the project (names, masking peers).", "Alte instan\310\233e Fidiu Split EQ din proiect (nume, parteneri de mascare)."));
+    bbAn.setTooltip(tr("Spectrum analyzer: speed, range, tilt, peak hold, Smart Analyze.", "Analizor de spectru: vitez\304\203, interval, tilt, peak hold, Smart Analyze."));
+    bbGd.setTooltip(tr("Global dynamics on the Transient and Tonal streams, before or after the bands.", "Dinamic\304\203 global\304\203 pe fluxurile Transient \310\231i Tonal, \303\256nainte sau dup\304\203 benzi."));
+    bbTrack.setTooltip(tr("Bypasses every instance at once for 0 ms latency while recording.", "Ocole\310\231te toate instan\310\233ele simultan pentru laten\310\233\304\203 0 ms la \303\256nregistrare."));
+    bbOut.setTooltip(tr("Output gain and master trims for the Transient and Tonal streams.", "Gain de ie\310\231ire \310\231i reglaje master pentru fluxurile Transient \310\231i Tonal."));
+    bbSize.setTooltip(tr("Interface size (also drag the bottom-right corner).", "Dimensiunea interfe\310\233ei (po\310\233i trage \310\231i de col\310\233ul din dreapta-jos)."));
 
     layoutRoot(); panelPtr->rebind(); panelPtr->refresh();
 }
