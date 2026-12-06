@@ -186,6 +186,9 @@ private:
             auto coef = [dtMs](double tau) { return (float) (1.0 - std::exp(-dtMs / tau)); };
             static constexpr double kRiseTau[3] = { 300.0, 170.0, 85.0 }, kFallTau[3] = { 1500.0, 900.0, 420.0 }, kPullTau[3] = { 2600.0, 1600.0, 750.0 };
             const float rise = coef(kRiseTau[speed]), fall = coef(kFallTau[speed]);
+            // fine (displayed) curve only: fast attack, quicker fall so valleys between harmonics drop promptly (Pro-Q 4-like)
+            static constexpr double kFineRiseTau[3] = { 45.0, 20.0, 8.0 }, kFineFallTau[3] = { 700.0, 380.0, 180.0 };
+            const float riseF = coef(kFineRiseTau[speed]), fallF = coef(kFineFallTau[speed]);
             const float pull = coef(kPullTau[speed]);   // long, smooth fade towards the floor when the signal stops
             if (!fr) {
                 for (size_t i = 0; i < kBins; ++i) {
@@ -227,7 +230,7 @@ private:
                         }
                     }
                     auto upd = [&](FineArr& w, const FineArr& tg) {
-                        for (size_t i = 0; i < kFine; ++i) w[i] += (tg[i] - w[i]) * (tg[i] > w[i] ? rise : fall);
+                        for (size_t i = 0; i < kFine; ++i) w[i] += (tg[i] - w[i]) * (tg[i] > w[i] ? riseF : fallF);
                     };
                     upd(workFT, ft); upd(workFN, fn);
                 } else for (size_t i = 0; i < kFine; ++i) { workFT[i] = workFT[i] * (1 - pull) - 70.0f * pull; workFN[i] = workFN[i] * (1 - pull) - 70.0f * pull; }
