@@ -112,7 +112,7 @@ public:
         search.setTextToShowWhenEmpty(tr("Search presets...", "Caut\304\203 preseturi..."), pal().text3); search.addListener(this);
         search.setColour(juce::TextEditor::backgroundColourId, juce::Colours::black.withAlpha(0.3f)); search.setColour(juce::TextEditor::textColourId, pal().text); search.setColour(juce::TextEditor::outlineColourId, pal().line2);
         search.setFont(ui(12.5f)); addAndMakeVisible(search);
-        cats.setModel(&catModel); catModel.owner = this; cats.setRowHeight(26); addAndMakeVisible(cats);
+        catModel.owner = this; cats.setModel(&catModel); cats.setRowHeight(26);   // owner FIRST: setModel() calls getNumRows() immediately (null owner = host crash, read of 0xB74) addAndMakeVisible(cats);
         list.setModel(this); list.setRowHeight(26); addAndMakeVisible(list);
         for (auto* l : { &cats, &list }) { l->setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack); l->setColour(juce::ListBox::outlineColourId, juce::Colours::transparentBlack); }
         save.setButtonText(tr("Save user preset", "Salveaz\304\203 preset")); save.accent(pal().amber); addAndMakeVisible(save);
@@ -137,9 +137,9 @@ private:
     FidiuSplitEQAudioProcessor& proc; juce::TextEditor search; juce::ListBox cats, list; FButton save{ "", FButton::Flat };
     juce::StringArray cn; int catIdx = 0; struct Row { juce::String name; int factory = -1; juce::File file; }; std::vector<Row> rows;
     struct CatModel : juce::ListBoxModel {
-        PresetBrowser* owner = nullptr; int getNumRows() override { return owner->cn.size(); }
+        PresetBrowser* owner = nullptr; int getNumRows() override { return owner != nullptr ? owner->cn.size() : 0; }
         void paintListBoxItem(int r, juce::Graphics& g, int w, int h, bool sel) override { if (sel) { g.setColour(pal().amber.withAlpha(0.14f)); g.fillRoundedRectangle(2, 1, (float) w - 4, (float) h - 2, 6.0f); } g.setColour(sel ? pal().amber : pal().text2); g.setFont(uiSemi(12.0f)); g.drawText(owner->cn[r], 10, 0, w - 14, h, juce::Justification::centredLeft); }
-        void selectedRowsChanged(int r) override { if (r >= 0 && r != owner->catIdx) { owner->catIdx = r; owner->filter(); owner->list.updateContent(); owner->list.repaint(); } }
+        void selectedRowsChanged(int r) override { if (owner != nullptr && r >= 0 && r != owner->catIdx) { owner->catIdx = r; owner->filter(); owner->list.updateContent(); owner->list.repaint(); } }
     } catModel;
     void filter() {
         rows.clear(); const auto q = search.getText().trim().toLowerCase();
