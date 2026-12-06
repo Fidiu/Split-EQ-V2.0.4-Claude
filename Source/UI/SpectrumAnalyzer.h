@@ -170,7 +170,7 @@ private:
             // slow & rounded like Pro-Q 4. coef = 1 - exp(-dt / tau).
             const double dtMs = lastRunMs > 0.0 ? juce::jlimit(5.0, 250.0, now - lastRunMs) : 33.0; lastRunMs = now;
             auto coef = [dtMs](double tau) { return (float) (1.0 - std::exp(-dtMs / tau)); };
-            static constexpr double kRiseTau[3] = { 230.0, 130.0, 65.0 }, kFallTau[3] = { 1100.0, 640.0, 300.0 }, kPullTau[3] = { 1800.0, 1100.0, 520.0 };
+            static constexpr double kRiseTau[3] = { 300.0, 170.0, 85.0 }, kFallTau[3] = { 1500.0, 900.0, 420.0 }, kPullTau[3] = { 2600.0, 1600.0, 750.0 };
             const float rise = coef(kRiseTau[speed]), fall = coef(kFallTau[speed]);
             const float pull = coef(kPullTau[speed]);   // long, smooth fade towards the floor when the signal stops
             if (!fr) {

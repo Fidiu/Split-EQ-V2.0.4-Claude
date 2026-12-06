@@ -55,6 +55,8 @@ public:
     bool sketchOn() const noexcept { return sketch.on; }
     const std::array<BV, kNumBands>& bands() const noexcept { return bv; }
     bool isMulti(int i) const noexcept { return (multi >> i) & 1u; }
+    // y (plot-local) of the analyzer 0 dB line, used to align the range selector with the "0" label
+    float specZeroY() const { const auto p = P(); return p.getY() + kSpecTop * p.getHeight(); }
     int multiCount() const noexcept { int n = 0; for (int i = 0; i < kNumBands; ++i) n += (int) isMulti(i); return n; }
     juce::Point<float> handlePosition(int band) const { return { xOf(bv[(size_t) band].freq), yOf(bv[(size_t) band].type <= 2 ? bv[(size_t) band].tG : 0.0) }; }
     float xCentre(int band) const { return xOf(bv[(size_t) band].freq); }

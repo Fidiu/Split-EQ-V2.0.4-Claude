@@ -7,9 +7,9 @@ void FidiuSplitEQAudioProcessorEditor::Meters::tick() {
     const float in[4] = { p.meterInL.load(std::memory_order_relaxed), p.meterInR.load(std::memory_order_relaxed), p.meterOutL.load(std::memory_order_relaxed), p.meterOutR.load(std::memory_order_relaxed) };
     const double now = juce::Time::getMillisecondCounterHiRes();
     for (int i = 0; i < 4; ++i) {
-        const float db = juce::Decibels::gainToDecibels(in[i], -120.0f);
+        const float db = juce::Decibels::gainToDecibels(in[i], -130.0f);
         const float dt = (float) juce::jlimit(0.0, 100.0, now - lastTick) * 0.001f;   // time-based ballistics, independent of the timer rate
-        v[i] = db > v[i] ? v[i] + (db - v[i]) * (1.0f - std::exp(-dt / 0.018f)) : juce::jmax(-120.0f, v[i] - 20.0f * dt);   // near-instant attack, 24 dB/s release
+        v[i] = db > v[i] ? v[i] + (db - v[i]) * (1.0f - std::exp(-dt / 0.018f)) : juce::jmax(-130.0f, v[i] - 20.0f * dt);   // near-instant attack, 24 dB/s release
         if (db >= hold[i]) { hold[i] = db; t[i] = now; }
         else if (now - t[i] > 2000.0) hold[i] = juce::jmax(v[i], hold[i] - 40.0f * dt);          // peak-hold 2 s, then falls to the bar
     }
@@ -18,8 +18,11 @@ void FidiuSplitEQAudioProcessorEditor::Meters::tick() {
 }
 void FidiuSplitEQAudioProcessorEditor::Meters::paint(juce::Graphics& g) {
     // same dB axis as the analyzer (0 dB at 2% .. -120 dB at 93.6% of the plot area, like Pro-Q)
-    const auto& pl = pal(); const float w = (float) getWidth(); const float top = mapY + 0.02f * mapH, bot = mapY + (0.02f + 0.916f) * mapH;
-    auto yOf = [&](float db) { return juce::jmap(juce::jlimit(-120.0f, 0.0f, db), 0.0f, -120.0f, top, bot); };
+    // Same mapping as PlotComponent::yS (0 dB at 2%, 0.916 of the height per 120 dB) but the bars run on to the very bottom of the plot area
+    // (~ -128 dB, a hair below -120 and the -130 floor), i.e. just above the bottom bar with the resize button.
+    const auto& pl = pal(); const float w = (float) getWidth(); const float top = mapY + 0.02f * mapH, bot = (float) getHeight() - 4.0f, y120 = mapY + (0.02f + 0.916f) * mapH;
+    // 0 .. -120 dB: exactly the analyzer axis; -120 .. -130 dB: the last stretch down to the bottom of the column
+    auto yOf = [&](float db) { db = juce::jlimit(-130.0f, 0.0f, db); return db >= -120.0f ? mapY + (0.02f + (-db / 120.0f) * 0.916f) * mapH : y120 + (-120.0f - db) / 10.0f * (bot - y120); };
     for (int i = 0; i < 4; ++i) {
         const bool outM = i >= 2; const float bw = 7.0f; const float x = 4.0f + (float) i * 8.0f + (outM ? 6.0f : 0.0f); /* 2+2 equal bars, full analyzer height */ auto tr = juce::Rectangle<float>(x, top, bw, bot - top);
         g.setColour(juce::Colours::black.withAlpha(pl.light ? 0.08f : 0.35f)); g.fillRoundedRectangle(tr, 2.0f);
@@ -260,7 +263,8 @@ void FidiuSplitEQAudioProcessorEditor::layoutRoot() {
     int x = pb.getX() + 14; const int y = pb.getY() + 6;
     for (auto* b : { &chT, &chN, &chGpu, &chMask }) { const int w = juce::jmax(60, b->idealWidth() + 8); b->setBounds(x, y, w, 24); x += w + 6; }
     const juce::String gt = glAttached && !gl->failed.load() ? "GPU" : "CPU"; chGpu.setButtonText(gt);
-    bRange.setBounds(pb.getRight() - 64 - 6, y, 62, 24);
+    // the range selector sits LEFT of the dB scale column and is centred on the analyzer "0 dB" line, so the "0" label reads right next to "12 dB"
+    { const int zeroY = pb.getY() + (int) std::round(plot->specZeroY()); bRange.setBounds(pb.getRight() - 44 - 8 - 62, zeroY - 12, 62, 24); }
     const int iconBase = pb.getBottom() - 26 - (prefs().piano ? (int) PlotComponent::kPianoH : 0);
     bSketch.setBounds(pb.getX() + 6, iconBase - 58, 28, 26); bPiano.setBounds(pb.getX() + 6, iconBase - 28, 28, 26);
     if (instOverlay) instOverlay->setBounds(pb.getX() + 14, pb.getBottom() - InstanceOverlay::kH - 12, pb.getWidth() - 28, InstanceOverlay::kH);
