@@ -216,8 +216,8 @@ private:
     std::array<fidiu::DynamicSplitBand64, fidiu::kNumBands> bands;
     fidiu::GlobalDynamics64 globalDynamics;
     double currentSampleRate = 48000.0;
-    int currentProgramIndex = 0; // Always starts on Fidiu Default (In == Out)
-    juce::String activePresetDisplayName{ "Fidiu Default" };
+    int currentProgramIndex = 0; // Always starts on Default (In == Out)
+    juce::String activePresetDisplayName{ "Default" };
     std::vector<std::atomic<float>*> trackedPresetParams;
     uint64_t presetBaselineHash = 0;
     std::atomic<int> cachedUserPresetCount{ 0 };
@@ -264,8 +264,8 @@ private:
     int activeSlot = 0;
     juce::ValueTree slotStateA;
     juce::ValueTree slotStateB;
-    juce::String slotPresetNameA{ "Fidiu Default" };
-    juce::String slotPresetNameB{ "Fidiu Default" };
+    juce::String slotPresetNameA{ "Default" };
+    juce::String slotPresetNameB{ "Default" };
     int slotProgramIndexA = 0;
     int slotProgramIndexB = 0;
     uint64_t slotBaselineHashA = 0;

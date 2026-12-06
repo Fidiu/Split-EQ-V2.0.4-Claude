@@ -8,9 +8,12 @@ void FidiuSplitEQAudioProcessorEditor::Meters::tick() {
     const double now = juce::Time::getMillisecondCounterHiRes();
     for (int i = 0; i < 4; ++i) {
         const float db = juce::Decibels::gainToDecibels(in[i], -120.0f);
-        v[i] = db > v[i] ? db : juce::jmax(-120.0f, v[i] - 1.4f);                 // fast attack, ~66 dB/s release
-        if (db >= hold[i] || now - t[i] > 1200.0) { hold[i] = db; t[i] = now; }
+        const float dt = (float) juce::jlimit(0.0, 100.0, now - lastTick) * 0.001f;   // time-based ballistics, independent of the timer rate
+        v[i] = db > v[i] ? v[i] + (db - v[i]) * 0.85f : juce::jmax(-120.0f, v[i] - 24.0f * dt);   // near-instant attack, 24 dB/s release
+        if (db >= hold[i]) { hold[i] = db; t[i] = now; }
+        else if (now - t[i] > 2000.0) hold[i] = juce::jmax(v[i], hold[i] - 40.0f * dt);          // peak-hold 2 s, then falls to the bar
     }
+    lastTick = now;
     repaint();
 }
 void FidiuSplitEQAudioProcessorEditor::Meters::paint(juce::Graphics& g) {
@@ -18,7 +21,7 @@ void FidiuSplitEQAudioProcessorEditor::Meters::paint(juce::Graphics& g) {
     const auto& pl = pal(); const float w = (float) getWidth(); const float top = mapY + 0.02f * mapH, bot = mapY + (0.02f + 0.916f) * mapH;
     auto yOf = [&](float db) { return juce::jmap(juce::jlimit(-120.0f, 0.0f, db), 0.0f, -120.0f, top, bot); };
     for (int i = 0; i < 4; ++i) {
-        const bool outM = i >= 2; const float bw = outM ? 9.0f : 4.0f; const float x = outM ? 20.0f + (float) (i - 2) * 11.0f : 6.0f + (float) i * 6.0f; auto tr = juce::Rectangle<float>(x, top, bw, bot - top);
+        const bool outM = i >= 2; const float bw = 7.0f; const float x = 4.0f + (float) i * 8.0f + (outM ? 6.0f : 0.0f); /* 2+2 equal bars, full analyzer height */ auto tr = juce::Rectangle<float>(x, top, bw, bot - top);
         g.setColour(juce::Colours::black.withAlpha(pl.light ? 0.08f : 0.35f)); g.fillRoundedRectangle(tr, 2.0f);
         const float y = yOf(v[i]); juce::ColourGradient gr(pl.coral, 0, yOf(0.0f), pl.green, 0, yOf(-30.0f), false); gr.addColour(0.35, pl.amber);
         g.setGradientFill(gr); g.fillRoundedRectangle(juce::Rectangle<float>(x, y, bw, bot - y), 2.0f);
@@ -109,7 +112,7 @@ void FidiuSplitEQAudioProcessorEditor::serviceGl(double now) {
     const bool ready = isShowing() && getPeer() != nullptr && getWidth() > 0 && getHeight() > 0;
     if (!ready) { showSince = 0.0; if (glContext.isAttached()) detachGl(); return; }
     if (showSince <= 0.0) showSince = now;
-    if (glWanted && !glGaveUp && !glContext.isAttached() && now - showSince > 450.0) attachGl();
+    if (glWanted && !glGaveUp && !glSuspended && !glContext.isAttached() && now - showSince > 450.0) attachGl();
     if (glContext.isAttached()) {
         const double last = gl->lastFrameMs.load();
         if (gl->failed.load() || (last <= 0.0 && now - glAttachedAt > 2500.0)) { glGaveUp = true; detachGl(); gl->failed.store(true); }
@@ -393,7 +396,7 @@ void FidiuSplitEQAudioProcessorEditor::watchFocus(double now) {
     bool ours = false;
     for (int i = 0; i < juce::ComponentPeer::getNumPeers(); ++i)
         if (auto* p = juce::ComponentPeer::getPeer(i)) if (p->isFocused()) { ours = true; break; }
-    if (ours) { hadFocus = true; focusLostSince = 0.0; return; }
+    if (ours) { hadFocus = true; focusLostSince = 0.0; if (glSuspended) { glSuspended = false; showSince = now - 300.0; } return; }
     if (!hadFocus) return;
     if (focusLostSince <= 0.0) { focusLostSince = now; return; }
     if (now - focusLostSince > 300.0) { hadFocus = false; focusLostSince = 0.0; cancelTransientUi(); }
@@ -404,6 +407,7 @@ void FidiuSplitEQAudioProcessorEditor::cancelTransientUi() {
     const juce::ScopedValueSetter<bool> guard(building, true);     // nothing below may re-enter timers / commits
     juce::PopupMenu::dismissAllActiveMenus();
     closePop();
+    if (glContext.isAttached()) { glSuspended = true; detachGl(); }   // leave the GPU to the window that has the focus (e.g. Pro-Q 4)
     if (plot) plot->cancelInteraction();
     if (bubble) bubble->cancelInteraction();
     if (panel) panel->cancelInteraction();

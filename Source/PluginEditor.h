@@ -38,7 +38,7 @@ private:
         void paint(juce::Graphics& g) override { ed.paintRoot(g); }
     };
     struct Meters : juce::Component {
-        FidiuSplitEQAudioProcessor& p; float v[4] = {}, hold[4] = {}; double t[4] = {}; float mapY = 34.0f, mapH = 800.0f;
+        FidiuSplitEQAudioProcessor& p; float v[4] = {}, hold[4] = {}; double t[4] = {}; double lastTick = 0.0; float mapY = 34.0f, mapH = 800.0f;
         explicit Meters(FidiuSplitEQAudioProcessor& pr) : p(pr) { setOpaque(false); }
         void tick();
         void paint(juce::Graphics& g) override;
@@ -80,6 +80,7 @@ private:
     bool building = false;              // build() or the destructor is tearing components down: timers / commits / callbacks must not touch them
     bool inCommit = false;              // commit() re-entrancy guard (a refresh must never trigger another commit)
     // OpenGL lifecycle (deferred attach, health check, crash sentinel)
+    bool glSuspended = false;           // GL detached because another window took the focus; re-attached when we get it back
     bool glToken = false;               // this editor owns the (single) GL context allowed per plugin DLL
     bool glWanted = false, glGaveUp = false; double showSince = 0.0, glHealthySince = 0.0;
     void attachGl();

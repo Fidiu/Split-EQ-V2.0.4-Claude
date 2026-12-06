@@ -17,7 +17,7 @@ static constexpr std::array<fidiu::BandSpec, (size_t) fidiu::kLegacyBands> kDefa
 }};
 
 // Bands 9..24 (Pro-Q 4 style extension): OFF by default, flat, spread logarithmically so that a freshly
-// enabled band lands in a useful place. "Fidiu Default" therefore stays flat (In == Out).
+// enabled band lands in a useful place. "Default" therefore stays flat (In == Out).
 static const double kExtraBandFreqs[fidiu::kNumBands - fidiu::kLegacyBands] = {
     40.0, 90.0, 150.0, 200.0, 340.0, 500.0, 700.0, 1000.0, 1800.0, 2200.0, 3200.0, 4500.0, 7000.0, 8500.0, 12000.0, 16000.0 };
 
@@ -102,7 +102,7 @@ FidiuSplitEQAudioProcessor::FidiuSplitEQAudioProcessor()
     initCachedParams();
     apvts.addParameterListener("phaseMode", this);
     initTrackedPresetParams();
-    applyFactoryPreset(0);   // V2.0.4: start flat, no bands (Fidiu Default)
+    applyFactoryPreset(0);   // V2.0.4: start flat, no bands (Default)
     slotStateA = apvts.copyState();
     slotStateB = apvts.copyState();
     capturePresetBaseline();
@@ -398,7 +398,7 @@ juce::String FidiuSplitEQAudioProcessor::factoryPresetName(int index) const {
     if (index >= 0 && index < static_cast<int>(presets.size())) {
         return juce::String::fromUTF8(presets[static_cast<size_t>(index)].name.c_str());
     }
-    return "Fidiu Default";
+    return "Default";
 }
 
 void FidiuSplitEQAudioProcessor::applyFactoryPreset(int index) {
@@ -464,7 +464,7 @@ void FidiuSplitEQAudioProcessor::applyFactoryPreset(int index) {
 }
 
 void FidiuSplitEQAudioProcessor::resetToDefault() {
-    // Loads "Fidiu Default" (index 0) where Input == Output bit-transparently
+    // Loads "Default" (index 0) where Input == Output bit-transparently
     applyFactoryPreset(0);
 }
 
@@ -1214,7 +1214,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
     const double blockInMs = sumInSq / static_cast<double>(std::max(1, numSamples));
     const double blockOutMs = sumOutSq / static_cast<double>(std::max(1, numSamples));
     if (isProcessingFlat) {
-        // Smoothly return Level Match offset to 0.0 dB whenever all bands & master gains are flat (e.g. Fidiu Default)
+        // Smoothly return Level Match offset to 0.0 dB whenever all bands & master gains are flat (e.g. Default)
         levelMatchGainLin = levelMatchGainLin * 0.82 + 1.0 * 0.18;
         if (std::abs(levelMatchGainLin - 1.0) < 1.0e-4) levelMatchGainLin = 1.0;
         dryRmsSq = dryRmsSq * 0.85 + std::max(1e-6, blockInMs) * 0.15;
@@ -1349,7 +1349,8 @@ void FidiuSplitEQAudioProcessor::setStateInformation(const void* data, int sizeI
         }
 
         const bool hasSavedPresetName = xmlState->hasAttribute("activePresetName");
-        const juce::String restoredPresetName = xmlState->getStringAttribute("activePresetName", "Fidiu Default").trim();
+        juce::String restoredPresetName = xmlState->getStringAttribute("activePresetName", "Default").trim();
+        if (restoredPresetName == "Fidiu Default") restoredPresetName = "Default";   // renamed in this version; old sessions keep working
         const int maxProg = std::max(0, getNumFactoryPresets() - 1);
         const int restoredProg = juce::jlimit(0, maxProg, xmlState->getIntAttribute("currentProgramIndex", 0));
         const bool hasSavedBaseline = xmlState->hasAttribute("presetBaselineHash");

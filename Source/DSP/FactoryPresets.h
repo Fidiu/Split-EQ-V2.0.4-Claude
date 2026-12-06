@@ -34,10 +34,10 @@ inline const std::vector<FactoryPresetEntry>& getFactoryPresets() {
         std::vector<FactoryPresetEntry> list;
         list.reserve(302);
 
-        // Index 0: Fidiu Default — 100% transparent unity pass-through (Input == Output)
+        // Index 0: Default — 100% transparent unity pass-through (Input == Output)
         {
             FactoryPresetEntry def;
-            def.name = "Fidiu Default";
+            def.name = "Default";
             def.category = "Default";
             def.sourceType = SourceType::Master;
             def.separation = 50.0f;
