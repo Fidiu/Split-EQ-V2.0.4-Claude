@@ -91,8 +91,13 @@ void FidiuSplitEQAudioProcessorEditor::updateGl() {
     }
     glWanted = prefs().gpu;
     if (glWanted) { glGaveUp = false; gl->failed.store(false); }
-    else if (glContext.isAttached()) detachGl();
-    if (plot) plot->glActive.store(glContext.isAttached() && !gl->failed.load());
+    else if (glContext.isAttached()) {
+        // GPU -> CPU from the button: never detach inside the click handler (the GL context is still processing this UI event). Stop frames now, detach right after the event.
+        gl->visible.store(false, std::memory_order_release);
+        juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor> sp(this);
+        juce::MessageManager::callAsync([sp] { if (sp != nullptr && !sp->glWanted && sp->glContext.isAttached()) sp->detachGl(); });
+    }
+    if (plot) plot->glActive.store(glWanted && glContext.isAttached() && !gl->failed.load());
     repaint();
 }
 
@@ -114,7 +119,12 @@ void FidiuSplitEQAudioProcessorEditor::attachGl() {
 
 void FidiuSplitEQAudioProcessorEditor::detachGl() {
     gl->visible.store(false, std::memory_order_release);
-    if (glContext.isAttached()) glContext.detach();
+    if (glContext.isAttached()) {
+        juce::PopupMenu::dismissAllActiveMenus();             // no menu is left painting into the GL frame
+        glContext.setContinuousRepainting(false);
+        glContext.setComponentPaintingEnabled(false);         // components go back to the normal (CPU) peer painting before the context disappears
+        glContext.detach();
+    }
     glContext.setRenderer(nullptr);                  // only legal (and safe) once the render thread has stopped, i.e. AFTER detach()
     glAttached = false; glHealthySince = 0.0;
     if (glToken) { glToken = false; sGlOwners.fetch_sub(1); }
@@ -500,7 +510,7 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
     if (proc.smartAnalyze.consumeAutoReadyTrigger()) { proc.applySmartAnalyzeNow(true); commit(); panelPtr->rebind(); }
     plot->tick(); meters->tick(); updateBubble();
     // the scene was just published by plot->tick(): ask for exactly one GL frame per timer tick (60 Hz), and only while the editor is really on screen
-    if (!fidiu::ui::isMenuOpen() && juce::Time::getMillisecondCounterHiRes() > resizeUntilMs.load(std::memory_order_relaxed) && glContext.isAttached() && isShowing() && getPeer() != nullptr && getWidth() > 0 && getHeight() > 0) glContext.triggerRepaint();   // no timer-driven GL frame while a menu is open
+    if (glWanted && !fidiu::ui::isMenuOpen() && juce::Time::getMillisecondCounterHiRes() > resizeUntilMs.load(std::memory_order_relaxed) && glContext.isAttached() && isShowing() && getPeer() != nullptr && getWidth() > 0 && getHeight() > 0) glContext.triggerRepaint();   // no timer-driven GL frame while a menu is open
     if ((++uiTick & 3) == 0) {
         panelPtr->refresh(); chT.setOn(prefs().showT); chN.setOn(prefs().showN); chMask.setOn(ps.g.maskingOn.getBool()); chGpu.setOn(plot->glActive.load()); chCpu.setOn(!plot->glActive.load()); chGpu.setButtonText("GPU"); chCpu.setButtonText("CPU");
         bSketch.setOn(plot->sketchOn()); bPiano.setOn(prefs().piano); bA.setOn(proc.getActiveABSlot() == 0); bB.setOn(proc.getActiveABSlot() == 1);
