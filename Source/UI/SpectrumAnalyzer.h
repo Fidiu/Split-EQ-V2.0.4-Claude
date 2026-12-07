@@ -68,15 +68,12 @@ private:
     static constexpr float kLevelOffsetDb = 16.0f;   // +5.5 dB after the side-by-side test with Pro-Q 4 (peaks sat ~5.5 dB lower)
     // soft-knee noise gate on the raw (pre-tilt) level. The thresholds moved down by the same 3 dB as the calibration, so the gate still acts at the same physical level.
     static constexpr float kAggRmsWeight = 1.0f;   // pure RMS (mean power) when a fine column covers several FFT bins: no max-bias on broadband noise (0.85 = old blend, 0.0 = pure peak)
-    static constexpr float kGateTopDb = -124.0f, kGateBottomDb = -130.0f;   // moved up by the same +5.5 dB: the gate still acts at the same physical level
+    static constexpr float kGateTopDb = -100.0f, kGateBottomDb = -106.0f;   // raised by 24 dB (was -124 / -130): the Blackman-Nuttall side lobes (-98 dB under a tone = about -100 raw) fall under the gate and the needle ends cleanly on the floor
     // Natural decay: the fall speed is proportional to the distance from the floor (one-pole in the dB domain): full speed (kDecayDbPerSec) at the top,
     // slowing smoothly towards -120 dB (never below 25 % of the nominal speed so the curve still reaches the floor).
     static float decayFactor(float cur) noexcept { return cur >= -80.0f ? 1.0f : std::max(0.7f, 0.7f + 0.3f * (cur + 130.0f) / 50.0f); }   // full speed down to -80 dB, then eases to 70 %
     // light 3-tap smoothing (0.2 / 0.6 / 0.2) of the low-level part (< -95 dB) only: no rectangular steps in the last 25 dB
-    static void smoothLow(FineArr& w) noexcept {
-        float prev = w[0];
-        for (size_t i = 1; i + 1 < kFine; ++i) { const float cur = w[i]; if (cur < -108.0f) w[i] = 0.2f * prev + 0.6f * cur + 0.2f * w[i + 1]; prev = cur; }
-    }
+    static void smoothLow(FineArr& w) noexcept { juce::ignoreUnused(w); }   // DISABLED: applied frame after frame it diffused the base of a tone into a "skirt"; the floor is now cut by the (raised) gate instead
     FineArr workFT{}, workFN{}, fineF{}, fineNF{}, fineTilt{};
     // Valley bridging (Pro-Q 4 look): the displayed curve is the "tent envelope" E[i] = max_j ( v[j] - kBridgeDbPerBin * |i - j| ).
     // Every peak keeps its exact level (E[i] == v[i] at a peak) but its skirts fall only 4.5 dB per bin (bins are 1/93 octave apart, so ~1/24 octave = 19 dB):
@@ -93,7 +90,7 @@ private:
     void buildBridgeSlope() noexcept { for (size_t i = 0; i < kFine; ++i) bridgeSlope[i] = fineF[i] < kBridgeOnHz ? 1000.0f : kBridgeDbPerBinHi; }
     // Empirical broadband-noise compensation (calibrated against Pro-Q 4 / SPAN with pink noise): columns that are NOT prominent against their neighbourhood (noise-like) are
     // lowered by up to kNoiseCompDb; prominent peaks (tones, harmonics: >= ~10 dB above the local mean power) are untouched. Set to 0 to disable.
-    static constexpr float kNoiseCompDb = 5.0f; static constexpr int kNoiseCompHalf = 8;
+    static constexpr float kNoiseCompDb = 8.0f; static constexpr int kNoiseCompHalf = 8;
     static void noiseComp(FineArr& a) noexcept {
         std::array<double, kFine + 1> cs{}; for (size_t i = 0; i < kFine; ++i) cs[i + 1] = cs[i] + std::pow(10.0, (double) juce::jlimit(-160.0f, 30.0f, fin(a[i], -160.0f)) * 0.1);
         for (size_t i = 0; i < kFine; ++i) {
