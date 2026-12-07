@@ -64,13 +64,13 @@ private:
     std::atomic<bool> active{ true }, throttled{ false }, frozen{ false };
     mutable juce::SpinLock lock; Snapshot snap[2]; int frontIdx = 0; uint64_t seqCounter = 0;
     Arr workT{}, workN{}, workC{}, workH{};
-    // Level calibration of the fine (displayed) spectrum: 3 dB lower than before so peaks sit at the same height as Pro-Q 4 (was +18).
-    static constexpr float kLevelOffsetDb = 15.0f;
+    // Level calibration of the fine (displayed) spectrum: 3 dB lower than before so peaks sit at the same height as Pro-Q 4 (was +18; a further -2.5 dB after the second comparison with Pro-Q 4).
+    static constexpr float kLevelOffsetDb = 12.5f;
     // soft-knee noise gate on the raw (pre-tilt) level. The thresholds moved down by the same 3 dB as the calibration, so the gate still acts at the same physical level.
-    static constexpr float kGateTopDb = -125.0f, kGateBottomDb = -131.0f;
+    static constexpr float kGateTopDb = -127.5f, kGateBottomDb = -133.5f;
     // Natural decay: the fall speed is proportional to the distance from the floor (one-pole in the dB domain): full speed (kDecayDbPerSec) at the top,
     // slowing smoothly towards -120 dB (never below 25 % of the nominal speed so the curve still reaches the floor).
-    static float decayFactor(float cur) noexcept { return std::max(0.25f, (cur + 130.0f) / 110.0f); }
+    static float decayFactor(float cur) noexcept { return cur >= -80.0f ? 1.0f : std::max(0.7f, 0.7f + 0.3f * (cur + 130.0f) / 50.0f); }   // full speed down to -80 dB, then eases to 70 %
     // light 3-tap smoothing (0.2 / 0.6 / 0.2) of the low-level part (< -95 dB) only: no rectangular steps in the last 25 dB
     static void smoothLow(FineArr& w) noexcept {
         float prev = w[0];
@@ -220,7 +220,7 @@ private:
             const float rise = coef(kRiseTau[speed]), fall = coef(kFallTau[speed]);
             // fine (displayed) curve only: fast attack, quicker fall so valleys between harmonics drop promptly (Pro-Q 4-like)
             // Pro-Q 4 style ballistics: near-instant attack, then a LINEAR fall in dB per second (Slow / Medium / Fast = 10 / 20 / 40 dB/s)
-            static constexpr float kDecayDbPerSec[3] = { 10.0f, 20.0f, 40.0f };
+            static constexpr float kDecayDbPerSec[3] = { 20.0f, 38.0f, 70.0f };   // Medium = 38 dB/s: the spectrum is gone ~2 s after the signal stops (Pro-Q 4)
             const float dtSec = (float) (dtMs * 0.001), decDb = kDecayDbPerSec[speed] * dtSec, riseI = coef(12.0);
             constexpr float kPeakHoldSec = 1.8f, kPeakFallDbPerSec = 20.0f;
             const float pull = coef(kPullTau[speed]);   // long, smooth fade towards the floor when the signal stops

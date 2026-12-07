@@ -98,7 +98,7 @@ public:
     void setDynOpen(bool o) { dynOpen = o; if (onLayoutChange) onLayoutChange(); layoutNow(); repaint(); }
     std::function<void()> onLayoutChange;
 
-    static constexpr int kW = 654, kArrow = 8, kMainH = 90, kDynExtra = 141;   // +34 px: the DYNAMIC SIDECHAIN bar under the dynamics controls
+    static constexpr int kW = 654, kArrow = 8, kMainH = 90, kDynExtra = 117;   // +34 px: the DYNAMIC SIDECHAIN bar under the dynamics controls
     int wantedHeight() const { return kArrow + kMainH + (dynOpen ? kDynExtra : 0); }
     void setArrowX(int x) { arrowX = x; repaint(); }
 
@@ -198,11 +198,11 @@ public:
         // dynamics row
         const int dy = kArrow + 8;
         dynSeg.setVisible(dynOpen); dynPower.setVisible(dynOpen); dynMode.setVisible(dynOpen);
-        dynSeg.setBounds(12, dy, 150, 24); dynPower.setBounds(12, dy + 31, 28, 28); dynMode.setBounds(46, dy + 33, 116, 24);
+        dynSeg.setBounds(12, dy, 150, 24); dynPower.setBounds(12, dy + 28, 28, 28); dynMode.setBounds(46, dy + 30, 116, 24);
         int kx = 12 + 150 + 6 + 92 + 6;
-        for (auto& k : dKnobs) { k->setVisible(dynOpen); k->setBounds(kx, dy, 58, 88); kx += 58; }
+        for (auto& k : dKnobs) { k->setVisible(dynOpen); k->setBounds(kx, dy, 58, 78); kx += 58; }
         scopeSeg.setVisible(dynOpen); sourceSeg.setVisible(dynOpen);
-        { const int sy = dy + 100, srcW = 196, scW = 160; const int srcX = kW - 12 - srcW; sourceSeg.setBounds(srcX, sy, srcW, 26); scopeSeg.setBounds(srcX - 8 - scW, sy, scW, 26); }
+        { const int sy = dy + 88, srcW = 196, scW = 160; const int srcX = kW - 12 - srcW; sourceSeg.setBounds(srcX, sy, srcW, 24); scopeSeg.setBounds(srcX - 8 - scW, sy, scW, 24); }
         repaint();
     }
     // hit-testing: the transparent arrow margin must not eat clicks on the plot
@@ -255,22 +255,22 @@ private:
     void paintDynRow(juce::Graphics& g) {
         const auto& p = pal(); const int dy = kArrow + 8; auto& D = dynParams(); const bool en = dynEnabled();
         {   // DYNAMIC SIDECHAIN bar: separator, label + current state (e.g. "In-Band - Split"); the two segmented groups are child components on the right
-            g.setColour(p.line.withAlpha(0.8f)); g.fillRect(12.0f, (float) dy + 96.0f, (float) kW - 24.0f, 1.0f);
+            g.setColour(p.line.withAlpha(0.8f)); g.fillRect(12.0f, (float) dy + 83.0f, (float) kW - 24.0f, 1.0f);
             const auto& b = ps.b[(size_t) plot.sel]; const int sc = juce::jlimit(0, 1, b.scScope.getInt()), so = juce::jlimit(0, 2, b.scSource.getInt());
-            g.setColour(p.text); g.setFont(uiBold(10.5f)); g.drawText(tr("DYNAMIC SIDECHAIN", "SIDECHAIN DINAMIC"), 12, dy + 100, 150, 26, juce::Justification::centredLeft);
+            g.setColour(p.text); g.setFont(uiBold(10.5f)); g.drawText(tr("DYNAMIC SIDECHAIN", "SIDECHAIN DINAMIC"), 12, dy + 88, 150, 24, juce::Justification::centredLeft);
             static const char* scN[2] = { "Broadband", "In-Band" }; static const char* soN[3] = { "All", "Split", "External" };
             const bool noExt = so == 2 && !proc.externalSidechainBusEnabled.load();
             g.setFont(mono(10.5f)); g.setColour(noExt ? p.coral : p.amber);
-            g.drawText(juce::String(scN[sc]) + juce::String::fromUTF8(" \342\200\242 ") + soN[so] + (noExt ? juce::String(" (no input)") : juce::String()), 150 + (prefs().ro ? 20 : 0), dy + 100, 124, 26, juce::Justification::centredLeft, true);
+            g.drawText(juce::String(scN[sc]) + juce::String::fromUTF8(" \342\200\242 ") + soN[so] + (noExt ? juce::String(" (no input)") : juce::String()), 150 + (prefs().ro ? 20 : 0), dy + 88, 124, 24, juce::Justification::centredLeft, true);
         }
         // GR bar + readout
         const float gr = lastGr; const float mx = std::max(1.0f, std::min(D.range.get(), D.ceiling.get()));
-        auto bar = juce::Rectangle<float>(12.0f, (float) dy + 64.0f, 150.0f, 6.0f);
+        auto bar = juce::Rectangle<float>(12.0f, (float) dy + 60.0f, 150.0f, 6.0f);
         g.setColour(juce::Colours::black.withAlpha(0.3f)); g.fillRoundedRectangle(bar, 3.0f);
         g.setColour(p.coral); g.fillRoundedRectangle(bar.withWidth(bar.getWidth() * std::clamp(std::abs(gr) / mx, 0.0f, 1.0f)), 3.0f);
-        g.setColour(p.text2); g.setFont(mono(10.5f)); g.drawText(fmtDb(gr), juce::Rectangle<float>(12.0f, (float) dy + 72.0f, 150.0f, 14.0f), juce::Justification::centredLeft);
+        g.setColour(p.text2); g.setFont(mono(10.5f)); g.drawText(fmtDb(gr), juce::Rectangle<float>(12.0f, (float) dy + 67.0f, 150.0f, 14.0f), juce::Justification::centredLeft);
         // transfer curve 92x92
-        const auto xr = juce::Rectangle<float>(168.0f, (float) dy, 92.0f, 92.0f); const float lo = -60, hi = 0; const float W = 92, H = 92;
+        const auto xr = juce::Rectangle<float>(168.0f, (float) dy, 92.0f, 80.0f); const float lo = -60, hi = 0; const float W = 92, H = 80;
         auto X = [&](float v) { return xr.getX() + (6 + (v - lo) / (hi - lo) * (W - 12)); }; auto Y = [&](float v) { return xr.getY() + (H - 6 - (v - lo) / (hi - lo) * (H - 12)); };
         g.setColour(juce::Colours::black.withAlpha(0.28f)); g.fillRoundedRectangle(xr, 8.0f);
         g.setColour(p.line2.withAlpha(0.7f)); for (float v = -60; v <= 0; v += 20) { g.drawLine(X(v), Y(lo), X(v), Y(hi), 1.0f); g.drawLine(X(lo), Y(v), X(hi), Y(v), 1.0f); }

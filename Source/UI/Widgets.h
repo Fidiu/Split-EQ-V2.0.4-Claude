@@ -377,14 +377,14 @@ public:
         g.drawLine(cx + std::sin(ang) * (pr * 0.35f), cy - std::cos(ang) * (pr * 0.35f), cx + std::sin(ang) * pr, cy - std::cos(ang) * pr, 2.0f);
         // value + label
         auto tb = b.withTrimmedTop(ring + 1);
-        auto vr = tb.removeFromTop(14);
+        auto vr = tb.removeFromTop(15);
         if (!editor.isVisible()) {
-            g.setColour(p.text); g.setFont(mono(10.5f));
+            g.setColour(p.light ? p.text : juce::Colour(0xffF8FAFC)); g.setFont(mono(12.5f));   // crisp white values
             const float v = cfg.param.get();
             const auto txt = aut ? tr("Auto", "Auto") : (cfg.fmt ? cfg.fmt(v) : juce::String(v, 2));
             g.drawText(txt, vr, juce::Justification::centred, false);
         }
-        g.setColour(p.text2); g.setFont(uiBold(9.5f));
+        g.setColour(p.light ? p.text2 : juce::Colour(0xff9AA5B4)); g.setFont(uiBold(10.0f));
         g.drawText(cfg.label.toUpperCase(), tb.removeFromTop(12), juce::Justification::centred, false);
         if (cfg.autoParam.valid()) {
             auto ar = juce::Rectangle<float>(b.getCentreX() - 12, b.getBottom() - 13, 24, 12);

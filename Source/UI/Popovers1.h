@@ -161,20 +161,20 @@ public:
         openBtn.setButtonText(tr("Open instance", "Deschide instan\310\233\304\203")); addAndMakeVisible(openBtn);
         openBtn.onClick = [this] { const auto id = cx.proc.getSelectedMaskingPeerId(); if (id) fidiu::InstanceRegistry::getInstance().openInstanceEditor(id); };
     }
-    static constexpr int kW = 320, kH = 266;
+    static constexpr int kW = 252, kH = 234;
     juce::String peerName() const { const auto id = cx.proc.getSelectedMaskingPeerId(); if (!id) return tr("Choose track...", "Alege pista..."); auto n = fidiu::InstanceRegistry::getInstance().getDisplayNameForId(id); return n.isEmpty() ? tr("Choose track...", "Alege pista...") : n; }
     void refresh() { pre.setOn(prefs().anPre); post.setOn(prefs().anPost); sc.setOn(prefs().anSC); freezeBtn.setOn(prefs().freeze); peakBtn.setOn(prefs().anPeak); grabBtn.setOn(prefs().grabOn); speed.setSelected(cx.ps.g.analyzerSpeed.getInt()); tilt.setValue(prefs().tilt); repaint(); }
     void paint(juce::Graphics& g) override {
         PopCard::paint(g); drawSection(g, tr("Analyzer", "Analizor"), { 14, 12, 200, 16 });
-        drawLabel(g, "vs", { 14, 82, 20, 26 }); drawLabel(g, tr("Speed", "Vitez\304\203"), { 14, 148, 60, 24 }); drawLabel(g, "Tilt", { 14, 178, 60, 24 });
-        g.setColour(pal().text); g.setFont(mono(10.5f)); g.drawText(juce::String(tilt.getValue(), 1) + " dB/oct", juce::Rectangle<int>(getWidth() - 100, 178, 86, 24), juce::Justification::centredRight);
-        g.setColour(pal().text3); g.setFont(ui(10.5f)); g.drawText(tr("Hold the mouse still over the spectrum, or press and hold, to start Grab.", "\310\232ine mouse-ul nemi\310\231cat peste spectru sau ap\304\203sa\310\233i lung pentru Grab."), juce::Rectangle<int>(14, 240, getWidth() - 28, 22), juce::Justification::centredLeft, true);
+        drawLabel(g, "vs", { 12, 66, 20, 24 }); drawLabel(g, tr("Speed", "Vitez\304\203"), { 12, 122, 50, 22 }); drawLabel(g, "Tilt", { 12, 148, 50, 22 });
+        g.setColour(pal().text); g.setFont(mono(10.5f)); g.drawText(juce::String(tilt.getValue(), 1) + " dB/oct", juce::Rectangle<int>(getWidth() - 80, 148, 68, 22), juce::Justification::centredRight);
+        g.setColour(pal().text3); g.setFont(ui(10.5f)); g.drawText(tr("Hold the mouse still over the spectrum, or press and hold, to start Grab.", "\310\232ine mouse-ul nemi\310\231cat peste spectru sau ap\304\203sa\310\233i lung pentru Grab."), juce::Rectangle<int>(12, 198, getWidth() - 24, 30), juce::Justification::centredLeft, true);
     }
     void resized() override {
-        const int w3 = (getWidth() - 28 - 12) / 3; pre.setBounds(14, 36, w3, 28); post.setBounds(14 + w3 + 6, 36, w3, 28); sc.setBounds(14 + 2 * (w3 + 6), 36, w3, 28);
-        peerBtn.setBounds(40, 80, getWidth() - 54, 28); openBtn.setBounds(14, 112, getWidth() - 28, 26);
-        speed.setBounds(70, 148, getWidth() - 84, 24); tilt.setBounds(60, 178, getWidth() - 60 - 100, 24);
-        { const int wb = (getWidth() - 28 - 12) / 3; freezeBtn.setBounds(14, 208, wb, 26); peakBtn.setBounds(14 + wb + 6, 208, wb, 26); grabBtn.setBounds(14 + 2 * (wb + 6), 208, wb, 26); }
+        const int w3 = (getWidth() - 24 - 8) / 3; pre.setBounds(12, 32, w3, 24); post.setBounds(12 + w3 + 4, 32, w3, 24); sc.setBounds(12 + 2 * (w3 + 4), 32, w3, 24);
+        peerBtn.setBounds(36, 66, getWidth() - 48, 24); openBtn.setBounds(12, 94, getWidth() - 24, 24);
+        speed.setBounds(62, 122, getWidth() - 74, 22); tilt.setBounds(48, 148, getWidth() - 48 - 84, 22);
+        { const int wb = (getWidth() - 24 - 8) / 3; freezeBtn.setBounds(12, 172, wb, 24); peakBtn.setBounds(12 + wb + 4, 172, wb, 24); grabBtn.setBounds(12 + 2 * (wb + 4), 172, wb, 24); }
     }
 private:
     Ctx cx; std::function<void()> changed; std::function<void(bool)> onFreeze;

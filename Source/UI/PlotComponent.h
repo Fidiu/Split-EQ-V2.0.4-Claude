@@ -406,14 +406,14 @@ private:
         for (int i = 0; i < cols; ++i) {
             const size_t k = (size_t) i;
             if (snapData.hasAudio) { const double f = colF[k]; specT[k] = sampleFine(snapData.fTrans, f); specN[k] = sampleFine(snapData.fTonal, f); specP[k] = sampleBins(snapData.comp, f); specPre[k] = sampleFine(snapData.fPre, f); specPost[k] = sampleFine(snapData.fPost, f); specPeak[k] = sampleFine(snapData.fPeak, f); }
-            else { auto fl = [&](float& v) { v -= 22.0f * dt * std::max(0.25f, (v + 130.0f) / 110.0f); };   // exponential-like: slows down towards the floor
+            else { auto fl = [&](float& v) { v -= 38.0f * dt * (v >= -80.0f ? 1.0f : std::max(0.7f, 0.7f + 0.3f * (v + 130.0f) / 50.0f)); };   // exponential-like: slows down towards the floor
                    fl(specT[k]); fl(specN[k]); fl(specP[k]); fl(specPre[k]); fl(specPost[k]); fl(specPeak[k]); }
             for (auto* v : { &specT, &specN, &specP, &specPre, &specPost, &specPeak }) if (!std::isfinite((*v)[k])) (*v)[k] = -100.0f;
             mx = std::max({ mx, specT[k], specN[k], specP[k] }); mainMax = std::max({ mainMax, specPre[k], specPost[k], specT[k], specN[k] });
         }
         specAlive = snapData.hasAudio || (mx > -121.0f);
-        // Alpha fade over the last 18 dB above the floor (Pro-Q 4): the spectrum melts away instead of touching the bottom edge. Peak hold follows the same factor.
-        { const float u = juce::jlimit(0.0f, 1.0f, (mainMax + 120.0f) / 18.0f); specFade = u * u * (3.0f - 2.0f * u); }
+        // Alpha fade over the last 28 dB (-88 .. -116 dB; Pro-Q 4): the spectrum melts away instead of touching the bottom edge. Peak hold follows the same factor.
+        { const float u = juce::jlimit(0.0f, 1.0f, (mainMax + 116.0f) / 28.0f); specFade = u * u * (3.0f - 2.0f * u); }
     }
     bool hfAnalog() const { return ps.g.hf.getBool(); }   // Cramping-Free HF parameter (default on), same flag the DSP uses in every latency mode
     double bandDbAt(const BV& b, double f, int s) const {
@@ -585,21 +585,22 @@ private:
     }
     void drawGrid(juce::Graphics& g) {
         const auto& pl = pal(); const auto p = P(); const float R = curRange; const int step = R <= 3 ? 1 : (R <= 6 ? 2 : (R <= 12 ? 3 : 6));
-        g.setFont(mono(10.5f));
+        g.setFont(mono(11.5f));
+        const auto axisCol = pl.light ? pl.text2 : juce::Colour(0xffAEB7C6);   // #AEB7C6 on dark themes
         for (int v = -((int) std::floor(R / step)) * step; v <= R + 1e-6; v += step) {
             const float y = std::round(yOf(v)) + 0.5f; g.setColour(pl.grid); g.drawLine(p.getX(), y, p.getRight(), y, 1.0f);
             if (std::abs(y - specZeroY()) < 15.0f && v != 0) continue;   // Pro-Q 4: the range selector sits where the top gain label would be, so that label is not drawn
             g.setColour(v == 0 ? pl.amber : pl.amber.withAlpha(0.78f));
             g.drawText(v > 0 ? "+" + juce::String(v) : (v < 0 ? juce::String::fromUTF8("\342\210\222") + juce::String(-v) : "0"), juce::Rectangle<float>(p.getRight() + 8, y - 7, 34, 14), juce::Justification::centredLeft);
         }
-        g.setColour(pl.text3);
+        g.setColour(axisCol);
         for (int d = 0; d >= -120; d -= 10) g.drawText(juce::String(d), juce::Rectangle<float>((float) getWidth() - 40, yS(d) - 7, 34, 14), juce::Justification::centredRight);
         const double span = std::log2(VF1 / VF0); const float axisY = p.getBottom() + (prefs().piano ? kPianoH : 0.0f) + 13.0f;
         for (int dec = (int) std::floor(std::log10(VF0)); dec <= (int) std::ceil(std::log10(VF1)); ++dec)
             for (int m = 1; m < 10; ++m) {
                 const double f = m * std::pow(10.0, dec); if (f < VF0 || f > VF1) continue;
                 const float x = std::round(xOf(f)) + 0.5f; g.setColour(m == 1 ? pl.grid2 : pl.grid); g.drawLine(x, p.getY(), x, p.getBottom(), 1.0f);
-                if (m == 1 || m == 2 || m == 5 || span < 4) { g.setColour(pl.text3); g.drawText(f >= 1000 ? juce::String(f / 1000.0, 0) + "k" : juce::String((int) f), juce::Rectangle<float>(x - 20, axisY - 7, 40, 14), juce::Justification::centred); }
+                if (m == 1 || m == 2 || m == 5 || span < 4) { g.setColour(axisCol); g.drawText(f >= 1000 ? juce::String(f / 1000.0, 0) + "k" : juce::String((int) f), juce::Rectangle<float>(x - 20, axisY - 7, 40, 14), juce::Justification::centred); }
             }
         const float zy = std::round(yOf(0.0)) + 0.5f; g.setColour(juce::Colour(0x598ca0ff)); g.drawLine(p.getX(), zy, p.getRight(), zy, 1.0f);
         if (hover.inside && !drag.active()) {
@@ -753,10 +754,10 @@ private:
         const float zy = yOf(0.0);
         if (pkAbs > 1.0f && finXY(xFirst, zy) && gradOk(0.0f, yPk, 0.0f, zy)) {
             juce::Path fill(path.path); fill.lineTo(xLast, zy); fill.lineTo(xFirst, zy); fill.closeSubPath();
-            g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.14f * a), 0.0f, yPk, juce::Colours::white.withAlpha(0.0f), 0.0f, zy, false));
+            g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.05f * a), 0.0f, yPk, juce::Colours::white.withAlpha(0.0f), 0.0f, zy, false));
             g.fillPath(fill);
         }
-        g.setColour(juce::Colours::white.withAlpha(0.45f * a)); g.strokePath(path, juce::PathStrokeType(1.25f));
+        g.setColour(juce::Colours::white.withAlpha(0.35f * a)); g.strokePath(path, juce::PathStrokeType(1.2f));   // fine, translucent: must not look like an existing band
         // translucent ring with a small "+" in the centre
         const float ny = cutK ? zy : yOf(gdb);
         if (finXY(x, ny)) {
