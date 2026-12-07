@@ -404,9 +404,17 @@ void FidiuSplitEQAudioProcessorEditor::layoutPanel() {
             const int left  = (int) nx - 44 - w;                                                           //    or to its left
             if (!hit(right, y)) x = right;
             else if (left >= pb.getX() + 8 && !hit(left, y)) x = left;
-            else { y = juce::jmax(pb.getY() + 8, (int) ny - h - 34); above = true; }                        // 2) lift it above the node
+            else {                                                                                         // 2) above the node if the taller (Dynamics) panel still fits there...
+                const int yAbove = (int) ny - h - 34, yBelow = (int) ny + 34, yMax = pb.getBottom() - h - 34 - (prefs().piano ? (int) PlotComponent::kPianoH : 0);
+                if (yAbove >= pb.getY() + 8) { y = yAbove; above = true; }
+                else if (yBelow <= yMax && !hit(x, yBelow)) { y = yBelow; above = true; }                  // 3) ...else below it (node near the middle / top and Dynamics open)
+                else {                                                                                     // 4) neither fits: keep the panel at the top and slide it clear of the node sideways
+                    y = pb.getY() + 8; above = true;
+                    const int cand[2] = { juce::jlimit(pb.getX() + 8, pb.getRight() - 64 - w, (int) nx + 44), juce::jlimit(pb.getX() + 8, pb.getRight() - 64 - w, (int) nx - 44 - w) };
+                    x = hit(cand[0], y) ? (hit(cand[1], y) ? (std::abs(cand[0] - (int) nx) > std::abs(cand[1] - (int) nx) ? cand[0] : cand[1]) : cand[1]) : cand[0];
+                }
+            }
         }
-        if (!above && ny > (float) pb.getY() + pb.getHeight() * 0.67f && hit(x, y - 0)) { y = juce::jmax(pb.getY() + 8, (int) ny - h - 34); above = true; }
     }
     panelCx = cx; const juce::Rectangle<int> target(x, y, w, h);
     if (!panel->isVisible() || panelFx.isClosing()) { panelFx.setTarget(target); panelFx.show(0); }   // opening (a hover trigger would pass ~70 ms here)

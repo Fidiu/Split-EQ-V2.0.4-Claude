@@ -81,12 +81,17 @@ private:
     // Every peak keeps its exact level (E[i] == v[i] at a peak) but its skirts fall only 4.5 dB per bin (bins are 1/93 octave apart, so ~1/24 octave = 19 dB):
     // the valleys between close harmonics are tied together at roughly -25...-35 dB below the neighbouring peaks instead of plunging to the floor.
     // Two O(n) passes (forward / backward). Skipped below -105 dB so the noise gate / floor behaviour is untouched.
-    static constexpr float kBridgeDbPerBin = 4.5f, kBridgeMinDb = -105.0f;
-    static void bridgeValleys(FineArr& a) noexcept {
+    // The bins are log-spaced, so one bin is a constant 1/93 octave: a slope in dB per bin IS a slope in dB per octave (4.5 dB/bin ~ 418 dB/oct). Harmonics of a low note
+    // are far apart in bins (~22 at 150 Hz) and the valleys would sink 45 dB+, so the slope eases with frequency: full 4.5 dB/bin (~418 dB/oct) from 800 Hz up,
+    // ~1.8 dB/bin (~167 dB/oct) at 100 Hz and below (sqrt law in between), computed per bin in bridgeSlope[].
+    static constexpr float kBridgeDbPerBinHi = 4.5f, kBridgeMinDb = -105.0f, kBridgeKneeHz = 800.0f, kBridgeMinFrac = 0.4f;
+    std::array<float, kFine> bridgeSlope{};
+    void buildBridgeSlope() noexcept { for (size_t i = 0; i < kFine; ++i) bridgeSlope[i] = kBridgeDbPerBinHi * juce::jlimit(kBridgeMinFrac, 1.0f, std::sqrt(fineF[i] / kBridgeKneeHz)); }
+    void bridgeValleys(FineArr& a) const noexcept {
         std::array<float, kFine> e{};
         for (size_t i = 0; i < kFine; ++i) e[i] = fin(a[i], -150.0f);
-        for (size_t i = 1; i < kFine; ++i) e[i] = std::max(e[i], e[i - 1] - kBridgeDbPerBin);
-        for (size_t i = kFine - 1; i-- > 0;) e[i] = std::max(e[i], e[i + 1] - kBridgeDbPerBin);
+        for (size_t i = 1; i < kFine; ++i) e[i] = std::max(e[i], e[i - 1] - bridgeSlope[i]);
+        for (size_t i = kFine - 1; i-- > 0;) e[i] = std::max(e[i], e[i + 1] - bridgeSlope[i]);
         for (size_t i = 0; i < kFine; ++i) if (e[i] > kBridgeMinDb) a[i] = e[i];
     }
     std::array<float, kFftWin> histPre{}, histPost{}; FineArr workFPre{}, workFPost{}, peakF{}; std::array<float, kFine> peakHold{};   // peakHold: seconds left before a peak starts to fall
@@ -112,6 +117,7 @@ private:
             fineF[i] = std::pow(10.0f, lo + t * (hi - lo)); fineNF[i] = std::pow(10.0f, lo + std::min(1.0f, t + inv2) * (hi - lo));
             fineTilt[i] = 4.5f * std::log2(std::max(20.0f, fineF[i]) / 1000.0f);   // tilt stops at 20 Hz
         }
+        buildBridgeSlope();
         gauss(lut.g6.data(), 6); gauss(lut.g4.data(), 4); gauss(lut.g2.data(), 2); gauss(lut.gv.data(), 8);
     }
 
