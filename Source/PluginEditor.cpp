@@ -342,7 +342,7 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
     if (tgt < 0 && plot->createdBand >= 0 && now - plot->createdAt < 2000.0) tgt = plot->createdBand;
     if (tgt >= 0 && !ps.b[(size_t) tgt].on.getBool()) tgt = -1;
     if (tgt >= 0) { bubble->band = tgt; bubbleSeen = now; }
-    else if (bubble->isMouseOver(true) || bubble->busy() || juce::Component::getCurrentlyModalComponent() != nullptr) bubbleSeen = now;
+    else if (bubble->isMouseOver(true) || plot->inBubbleZone() || bubble->busy() || juce::Component::getCurrentlyModalComponent() != nullptr) bubbleSeen = now;
     // never next to the band panel for the same band (Pro-Q style: the panel replaces the bubble for the selected band)
     const bool panelCovers = panel->isVisible() && !panelFx.isClosing() && plot->hasSelection() && bubble->band >= 0 && plot->isMulti(bubble->band);
     const bool plotDrag = plot->dragBand() >= 0;   // hidden at once while any node is being dragged
@@ -374,8 +374,14 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
         }
         bubbleSide = bestSide;
         const int x = (int) std::round(best.getX()), y = (int) std::round(best.getY());
-        if (! bubble->isEditing() && bubble->getBounds() != juce::Rectangle<int>(x, y, W, H)) bubble->setBounds(x, y, W, H);
+        // while the cursor is on the bubble it stays perfectly still (no re-evaluation of the side, no flicker)
+        const bool hold = bubble->isMouseOver(true) && bubble->getWidth() == W && bubble->getHeight() == H && bubbleBandShown == bubble->band;
+        if (! hold && ! bubble->isEditing() && bubble->getBounds() != juce::Rectangle<int>(x, y, W, H)) bubble->setBounds(x, y, W, H);
+        bubbleBandShown = bubble->band;
+        // zone = bubble + node + the corridor between them (plot-local)
+        plot->bubbleZone = bubble->getBounds().toFloat().expanded(6.0f).getUnion(juce::Rectangle<float>(hx - 16.0f, hy - 16.0f, 32.0f, 32.0f)).translated(-(float) pb.getX(), -(float) pb.getY());
     }
+    else plot->bubbleZone = {};
     plot->bubbleShown = bubble->wantShown && bubble->band >= 0;
     bubble->tick(); bubble->toFront(false);
 }

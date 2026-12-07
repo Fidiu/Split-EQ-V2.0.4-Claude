@@ -41,6 +41,8 @@ public:
     juce::Rectangle<float> plotRect() const { return P(); }
     // ---- quick-edit bubble support ----
     bool bubbleShown = false;
+    juce::Rectangle<float> bubbleZone;      // plot-local: bubble + the link between node and bubble (set by the editor); no band preview while the cursor is in it
+    bool inBubbleZone() const noexcept { return bubbleShown && hover.inside && bubbleZone.contains(hover.x, hover.y); }
     int createdBand = -1; double createdAt = 0;                       // set when a band is created (double-click / drag / grab / sketch)
     int dragBand() const noexcept { return drag.kind == Drag::Band ? drag.i : -1; }
     bool grabOrSketch() const noexcept { return grab.on || sketch.on; }
@@ -202,6 +204,7 @@ public:
         if (!drag.active()) { tip = {}; piano.hover = -1; hover.h = Handle{}; hover.curve = false; if (grab.on && !grab.perm && grab.leaveAt == 0) grab.leaveAt = juce::Time::getMillisecondCounterHiRes() + 1600.0; }
     }
     void mouseDown(const juce::MouseEvent& e) override {
+        juce::PopupMenu::dismissAllActiveMenus();   // any click on the graph closes an open menu at once
         grabKeyboardFocus();
         const auto pt = e.position; const auto p = P();
         if (e.mods.isPopupMenu()) { showContext(e); return; }
@@ -701,6 +704,21 @@ private:
             }
     }
     // Band preview kind under the cursor: Low Cut / High Cut at the side edges, Low / High Shelf at the extreme top / bottom of the side edges, Bell elsewhere
+    // The 6 automatic shapes (identical to Pro-Q 4), used by BOTH the hover preview and band creation:
+    //   f < 35 Hz: gain >= -3 dB -> Low Shelf, else Low Cut 12 dB/oct;   f > 13 kHz: gain >= -3 dB -> High Shelf, else High Cut 12 dB/oct;
+    //   35 Hz .. 13 kHz: gain <= -10 dB -> Notch (Q 16), otherwise Bell (Q 1).
+    struct AutoShape { int type = 0, slope = 1; float q = 1.0f; double freq = 1000.0; float gain = 0.0f; };
+    AutoShape autoShape(float x, float y) const {
+        AutoShape a; const double f = fOf(x); const float g = std::clamp(dbOf(y), -30.0f, 30.0f); a.freq = f; a.gain = g;
+        if (f < 35.0 || f > 13000.0) {
+            const bool low = f < 35.0;
+            if (g >= -3.0f) { a.type = low ? 1 : 2; a.q = 1.0f; }
+            else { a.type = low ? 3 : 4; a.slope = 1; a.q = 1.0f; a.gain = 0.0f; a.freq = fOf(low ? x + 10 : x - 10); }   // cut: same inset as before, so the knee sits at the cursor
+        }
+        else if (g <= -10.0f) { a.type = 5; a.q = 16.0f; a.gain = 0.0f; }
+        else { a.type = 0; a.q = 1.0f; }
+        return a;
+    }
     bool previewShelfZone(float x, float y) const { return edgeZone(x) != 0 && std::abs(dbOf(y)) > 0.75f * curRange; }
     // Band Preview: ~120 ms delay only after entering the plot / leaving a node, ~100 ms fade-in, then it follows the cursor continuously (~25 ms smoothing);
     // ~120 ms fade-out when the cursor leaves, hovers a node or Spectrum Grab starts. Spectrum Grab: grabA 0 -> 1 in ~180 ms.
@@ -708,7 +726,7 @@ private:
         const float dt = (float) std::clamp(now - prev.last, 0.0, 50.0); prev.last = now;
         const auto p = P();
         const bool want = hover.inside && std::isfinite(hover.x) && std::isfinite(hover.y) && hover.y <= p.getBottom() && !drag.active() && !bgPress.active
-                          && !grab.on && !sketch.on && !hover.h.valid() && !hover.curve && piano.hover < 0;
+                          && !grab.on && !sketch.on && !hover.h.valid() && piano.hover < 0 && !inBubbleZone();
         if (!want) prev.ready = false; else if (!prev.prevWant) { prev.enterAt = now; prev.ready = false; }
         prev.prevWant = want;
         if (want && !prev.ready && now - prev.enterAt >= 120.0) prev.ready = true;
@@ -735,34 +753,36 @@ private:
     void drawPreview(juce::Graphics& g) {
         if (drag.active() || bgPress.active || grab.on || sketch.on) return;
         const auto p = P();
-        if (hover.inside && !hover.h.valid() && hover.curve && hover.y <= p.getBottom() && hover.x <= p.getRight() && hover.x >= p.getX()) {
-            const float x = hover.x;
-            const int i = std::clamp((int) std::round((x - p.getX()) / kStep), 0, cols - 1); const float yy = yOf(std::clamp((double) curT[(size_t) i], -(double) curRange, (double) curRange));
-            g.setColour(juce::Colours::white.withAlpha(0.85f)); g.fillEllipse(x - 3.0f, yy - 3.0f, 6.0f, 6.0f); return;   // just a small dot on the curve (no big ring)
-        }
         const float a = prev.alpha; if (a <= 0.003f || !finXY(prev.sx, prev.sy)) return;
         const float x = std::clamp(prev.sx, p.getX(), p.getRight()), y = std::clamp(prev.sy, p.getY(), p.getBottom());
-        const int ez = edgeZone(x); const bool shelf = previewShelfZone(x, y); const bool cutK = ez != 0 && !shelf;
-        const float gdb = cutK ? 0.0f : std::clamp(dbOf(y), -30.0f, 30.0f); const double f0 = fOf(x);
-        SPath path; float xFirst = 0.0f, xLast = 0.0f, yPk = yOf(0.0); float pkAbs = 0.0f;
+        const auto as = autoShape(x, y);
+        SPath path;
         for (int k = 0; k < cols; ++k) {
             const double f = colF[(size_t) k];
-            const double m = cutK ? eq::magDb(ez < 0 ? 3 : 4, fOf(ez < 0 ? x + 10 : x - 10), 1.0, 0, 1, f, hfAnalog(), sr())
-                                  : (shelf ? eq::magDb(ez < 0 ? 1 : 2, f0, 1.0, gdb, 1, f, hfAnalog(), sr()) : eq::magDb(0, f0, 1.2, gdb, 1, f, hfAnalog(), sr()));
+            const double m = eq::magDb(as.type, as.freq, as.q, as.gain, as.slope, f, hfAnalog(), sr());
             if (!std::isfinite(m)) continue;
             const float xx = p.getX() + (float) k * kStep, yy = yOf(std::clamp(m, -curRange * 1.5, curRange * 1.5));
-            if (!finXY(xx, yy)) continue;
-            if (!path.started) xFirst = xx; xLast = xx; pLine(path, xx, yy);
-            const float dv = std::abs(yy - yOf(0.0)); if (dv > pkAbs) { pkAbs = dv; yPk = yy; }
+            if (finXY(xx, yy)) pLine(path, xx, yy);
         }
         if (!path.started) return;
-        juce::Graphics::ScopedSaveState ss(g);
-        // Pro-Q 4: only a dotted white outline of the filter that a click would create + a small dot on the EQ curve; no fill, no ring
-        juce::Path dashed; const float dl[2] = { 5.0f, 4.0f }; juce::PathStrokeType(1.2f).createDashedStroke(dashed, path.path, dl, 2);
-        g.setColour(juce::Colours::white.withAlpha(0.45f * a)); g.fillPath(dashed);
         const int ci = std::clamp((int) std::round((x - p.getX()) / kStep), 0, cols - 1);
-        const float cy = yOf(std::clamp((double) curT[(size_t) ci], -(double) curRange, (double) curRange));
-        if (finXY(x, cy)) { g.setColour(juce::Colours::white.withAlpha(0.8f * a)); g.fillEllipse(x - 3.0f, cy - 3.0f, 6.0f, 6.0f); }
+        const double eqDb = std::clamp((double) curT[(size_t) ci], -(double) curRange, (double) curRange);
+        const float cy = yOf(eqDb);
+        // opacity follows how far the cursor is from the EQ curve: 0.08 on the curve, rising linearly to 0.52 at >= 10 dB away
+        const float dev = std::min(1.0f, (float) std::abs((double) dbOf(y) - eqDb) / 10.0f);
+        const float lineA = (0.08f + 0.44f * dev) * a;
+        juce::Graphics::ScopedSaveState ss(g);
+        const float reach = 220.0f;   // the outline melts away horizontally, +-220 px around the cursor
+        juce::ColourGradient fade(juce::Colours::white.withAlpha(0.0f), x - reach, 0.0f, juce::Colours::white.withAlpha(0.0f), x + reach, 0.0f, false);
+        fade.addColour(0.5, juce::Colours::white.withAlpha(lineA));
+        g.setGradientFill(fade);
+        g.strokePath(path, juce::PathStrokeType(1.3f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        // bright dot with a soft halo on the EQ curve when the cursor is within 18 px of it
+        if (finXY(x, cy) && std::abs(y - cy) < 18.0f) {
+            const float k = 1.0f - std::abs(y - cy) / 18.0f;
+            g.setColour(juce::Colours::white.withAlpha(0.14f * a * k)); g.fillEllipse(x - 8.0f, cy - 8.0f, 16.0f, 16.0f);
+            g.setColour(juce::Colours::white.withAlpha(0.95f * a)); g.fillEllipse(x - 2.5f, cy - 2.5f, 5.0f, 5.0f);
+        }
     }
     // ---- Spectrum Grab layer: frozen copy of the peak curve (1024 points), drawn over the live spectrum ----
     static juce::Colour grabColour() noexcept { return pal().light ? juce::Colour(0xff0284c7) : juce::Colour(0xff38bdf8); }   // contrasts with the theme
@@ -895,11 +915,11 @@ private:
             for (PH* q : { &d->on, &d->mode, &d->range, &d->ceiling, &d->thresh, &d->ratio, &d->attack, &d->release, &d->aRange, &d->aThresh, &d->aRatio, &d->aAtt, &d->aRel }) q->reset();
     }
     int spawn(juce::Point<float> pt, bool cut, bool dynamic) {
+        juce::ignoreUnused(cut);
         const int i = freeSlot(); if (i < 0) { if (host.toast) host.toast("24 / 24"); return -1; }
-        const int ez = edgeZone(pt.x); auto& h = ps.b[(size_t) i]; resetBandParams(i);
-        int type = 0; float q = 1.0f; double freq = std::round(fOf(pt.x) * 10.0) / 10.0; int slope = 1;
-        if (cut && ez) { type = ez < 0 ? 3 : 4; slope = 1; freq = std::round(fOf(ez < 0 ? pt.x + 10 : pt.x - 10) * 10.0) / 10.0; q = 1.0f; }   // Q 1.00 = flat Butterworth cut, 12 dB/oct
-        else if (!cut && ez) { type = ez < 0 ? 1 : 2; q = 1.0f; }
+        auto& h = ps.b[(size_t) i]; resetBandParams(i);
+        const auto as = autoShape(pt.x, pt.y);   // same shape as the hover preview showed
+        const int type = as.type; float q = as.q; const int slope = as.slope; const double freq = std::round(as.freq * 10.0) / 10.0;
         h.type.commit((float) type); h.freq.commit((float) freq); h.q.commit(q); h.slope.commit((float) slope);
         if (dynamic) { auto& D = host.dynCh && host.dynCh() == 1 ? h.dynN : h.dynT; D.on.commitBool(true); D.range.commit(6.0f); }
         createdBand = i; createdAt = juce::Time::getMillisecondCounterHiRes(); h.on.commitBool(true); bv[(size_t) i].on = true; bv[(size_t) i].type = type; bv[(size_t) i].freq = freq; bv[(size_t) i].q = q; bv[(size_t) i].tG = bv[(size_t) i].nG = 0;
@@ -1060,7 +1080,9 @@ public:
         auto o = juce::PopupMenu::Options().withTargetScreenArea(target);
         bool up = false;
         if (auto* top = getTopLevelComponent()) up = target.getCentreY() > top->getScreenBounds().getCentreY();
-        if (host.panelScreenArea) { const auto pa = host.panelScreenArea(); if (!pa.isEmpty() && target.getY() < pa.getBottom() && target.getBottom() + 420 > pa.getY()) up = true; }
+        // would a downward menu (about 190 x 420 px, hanging from the target) intersect the band panel? then it opens upwards, never over the panel
+        if (host.panelScreenArea) { const auto pa = host.panelScreenArea(); if (!pa.isEmpty() && juce::Rectangle<int>(target.getX() - 10, target.getBottom(), 210, 420).intersects(pa)) up = true; }
+        o = o.withParentComponent(getTopLevelComponent());   // child of the editor: it dies with it and a click on the plot reaches us at once
         return up ? o.withPreferredPopupDirection(juce::PopupMenu::Options::PopupDirection::upwards) : o;
     }
 

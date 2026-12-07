@@ -180,11 +180,6 @@ private:
             else if (v <= kGateBottomDb) out[i] = -150.0f;
             else { const float t = (kGateTopDb - v) / (kGateTopDb - kGateBottomDb); const float k = t * t; out[i] = tilted + (-150.0f - tilted) * k; }
         }
-        // Above 3 kHz a light 3-point weighted average (0.25 / 0.5 / 0.25) calms the needle-like peaks of the 5-15 kHz region (Pro-Q 4 looks smoother there)
-        {
-            float prev = out[0];
-            for (size_t i = 1; i + 1 < kFine; ++i) { const float cur = out[i]; if (fineF[i] > 3000.0f) out[i] = 0.25f * prev + 0.5f * cur + 0.25f * out[i + 1]; prev = cur; }
-        }
     }
 
     static void combine(const Arr& t, const Arr& n, Arr& out) {
@@ -226,7 +221,7 @@ private:
             // fine (displayed) curve only: fast attack, quicker fall so valleys between harmonics drop promptly (Pro-Q 4-like)
             // Pro-Q 4 style ballistics: near-instant attack, then a LINEAR fall in dB per second (Slow / Medium / Fast = 10 / 20 / 40 dB/s)
             static constexpr float kDecayDbPerSec[3] = { 20.0f, 38.0f, 70.0f };   // Medium = 38 dB/s: the spectrum is gone ~2 s after the signal stops (Pro-Q 4)
-            const float dtSec = (float) (dtMs * 0.001), decDb = kDecayDbPerSec[speed] * dtSec, riseI = coef(12.0);
+            const float dtSec = (float) (dtMs * 0.001), decDb = kDecayDbPerSec[speed] * dtSec, riseI = coef(40.0);   // attack: one-pole, tau ~40 ms (alpha = 1 - exp(-dt / 0.040)): peaks rise quickly but smoothly, no nervous per-frame jumps
             constexpr float kPeakHoldSec = 1.8f, kPeakFallDbPerSec = 20.0f;
             const float pull = coef(kPullTau[speed]);   // long, smooth fade towards the floor when the signal stops
             if (!fr) {
@@ -327,7 +322,10 @@ private:
                 d.fTrans = workFT; d.fTonal = workFN; d.fPre = workFPre; d.fPost = workFPost; d.fPeak = peakF; d.trans = workT; d.tonal = workN; d.comp = workC; d.heat = workH; d.hasAudio = self.hasAudio; d.hasPeer = peerOk; d.seq = ++seqCounter;
                 frontIdx = back;
             }
-            wait(throttled.load(std::memory_order_relaxed) ? 90 : 33);
+            // hop of 1024 samples on the 8192-point Blackman-Harris window (87.5 % overlap): one analysis every ~21 ms at 48 kHz, so harmonics gliding between bins
+            // never jump and the scalloping ripple is averaged out by the next frames
+            const double srNow = proc.getSampleRateSafe(); const int hopMs = juce::jlimit(10, 40, (int) std::round(1024.0 * 1000.0 / (srNow > 8000.0 ? srNow : 48000.0)));
+            wait(throttled.load(std::memory_order_relaxed) ? 90 : hopMs);
         }
     }
 };
