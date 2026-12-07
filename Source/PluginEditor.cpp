@@ -218,7 +218,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     bRange.chevron(); bRange.textFn([] { static const char* n[5] = { "Auto", "3 dB", "6 dB", "12 dB", "30 dB" }; return juce::String(n[prefs().rangeMode]); });
     bRange.onClick = [this] { juce::PopupMenu m; static const char* n[5] = { "Auto", "3 dB", "6 dB", "12 dB", "30 dB" };
         for (int i = 0; i < 5; ++i) m.addItem(n[i], true, prefs().rangeMode == i, [i] { prefs().rangeMode = i; prefs().save(); });
-        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&bRange)); };
+        fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&bRange)); };
     bSketch.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::pencil(g, r, c); }); bSketch.onClick = [this] { if (plot) plot->setSketch(!plot->sketchOn()); };
     bPiano.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::piano(g, r, c); }); bPiano.onClick = [this] { if (plot) { plot->togglePiano(); layoutRoot(); } };
     for (auto* b : { &chT, &chN, &chCpu, &chGpu, &chMask, &bRange, &bSketch, &bPiano }) root->addAndMakeVisible(*b);
@@ -250,7 +250,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
         static const char* d[3] = { "classic IIR, 0 samples", "analog-matched IIR, 0 samples", "FIR, symmetric kernels, reports latency" };
         juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor> sp(this);
         for (int i = 0; i < 3; ++i) m.addItem(juce::String(n[i]) + "   -   " + d[i], true, i == cur, [sp, i] { if (sp == nullptr) return; sp->ps.g.phase.commit((float) i); sp->commit(); });
-        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&bbHF)); };
+        fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&bbHF)); };
     bbBands.setButtonText(tr("All bands", "Toate benzile")); bbBands.onClick = [this] { showPop(4, bbBands); };
     bbInst.dot([] { return pal().green; }); bbInst.textFn([this] { return proc.getInstanceDisplayName(); }); bbInst.onClick = [this] { toggleInstOverlay(); };
     bbAn.leading(tr("Analyzer", "Analizor")); bbAn.textFn([this] { return analyzerLabel(); }); bbAn.onClick = [this] { showPop(1, bbAn); };
@@ -487,7 +487,7 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
     if (proc.smartAnalyze.consumeAutoReadyTrigger()) { proc.applySmartAnalyzeNow(true); commit(); panelPtr->rebind(); }
     plot->tick(); meters->tick(); updateBubble();
     // the scene was just published by plot->tick(): ask for exactly one GL frame per timer tick (60 Hz), and only while the editor is really on screen
-    if (glContext.isAttached() && isShowing() && getPeer() != nullptr && getWidth() > 0 && getHeight() > 0) glContext.triggerRepaint();
+    if (!fidiu::ui::isMenuOpen() && glContext.isAttached() && isShowing() && getPeer() != nullptr && getWidth() > 0 && getHeight() > 0) glContext.triggerRepaint();   // no timer-driven GL frame while a menu is open
     if ((++uiTick & 3) == 0) {
         panelPtr->refresh(); chT.setOn(prefs().showT); chN.setOn(prefs().showN); chMask.setOn(ps.g.maskingOn.getBool()); chGpu.setOn(plot->glActive.load()); chCpu.setOn(!plot->glActive.load()); chGpu.setButtonText("GPU"); chCpu.setButtonText("CPU");
         bSketch.setOn(plot->sketchOn()); bPiano.setOn(prefs().piano); bA.setOn(proc.getActiveABSlot() == 0); bB.setOn(proc.getActiveABSlot() == 1);
@@ -597,5 +597,5 @@ void FidiuSplitEQAudioProcessorEditor::showThemeMenu() {
 
 void FidiuSplitEQAudioProcessorEditor::showSizeMenu() {
     juce::PopupMenu m; for (int pct : { 60, 75, 90, 100, 125, 150, 175 }) m.addItem(juce::String(pct) + " %", true, std::abs(scale * 100.0f - (float) pct) < 2.0f, [sp = juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor>(this), pct] { if (sp != nullptr) sp->setSize(kW * pct / 100, kH * pct / 100); });
-    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&bbSize));
+    fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&bbSize));
 }

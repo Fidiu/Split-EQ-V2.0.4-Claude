@@ -415,7 +415,7 @@ private:
         for (int i = 0; i < cols; ++i) {
             const size_t k = (size_t) i;
             if (snapData.hasAudio) { const double f = colF[k]; specT[k] = sampleFine(snapData.fTrans, f); specN[k] = sampleFine(snapData.fTonal, f); specP[k] = sampleBins(snapData.comp, f); specPre[k] = sampleFine(snapData.fPre, f); specPost[k] = sampleFine(snapData.fPost, f); specPeak[k] = sampleFine(snapData.fPeak, f); }
-            else { auto fl = [&](float& v) { v -= 38.0f * dt * (v >= -80.0f ? 1.0f : std::max(0.7f, 0.7f + 0.3f * (v + 130.0f) / 50.0f)); };   // exponential-like: slows down towards the floor
+            else { auto fl = [&](float& v) { v -= 34.0f * dt * (v >= -80.0f ? 1.0f : std::max(0.7f, 0.7f + 0.3f * (v + 130.0f) / 50.0f)); };   // exponential-like: slows down towards the floor
                    fl(specT[k]); fl(specN[k]); fl(specP[k]); fl(specPre[k]); fl(specPost[k]); fl(specPeak[k]); }
             for (auto* v : { &specT, &specN, &specP, &specPre, &specPost, &specPeak }) if (!std::isfinite((*v)[k])) (*v)[k] = -100.0f;
             mx = std::max({ mx, specT[k], specN[k], specP[k] }); mainMax = std::max({ mainMax, specPre[k], specPost[k], specT[k], specN[k] });
@@ -1071,7 +1071,7 @@ private:
             m.addSeparator();
             m.addItem("EQ Sketch", true, sketch.on, [this] { setSketch(!sketch.on); });
             m.addItem("Spectrum Grab", [this] { if (!enterGrab(true) && host.toast) host.toast(tr("No peaks to grab", "Niciun v\303\242rf de prins")); });
-        m.showMenuAsync(menuOptions(juce::Rectangle<int>(e.getScreenX(), e.getScreenY(), 1, 1)));
+        fidiu::ui::showMenuIn(m, menuOptions(juce::Rectangle<int>(e.getScreenX(), e.getScreenY(), 1, 1)));
     }
 public:
     // Pro-Q style node menu (also opened from the quick-edit bubble)
@@ -1134,7 +1134,7 @@ public:
                 selectOnly(fs); if (host.commit) host.commit(); });
             m.addItem(tr("Reset Band", "Resetare band\304\203"), [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { resetBandParams(i); ps.b[(size_t) i].type.commit(0.0f); ps.b[(size_t) i].q.commit(1.0f); } if (host.commit) host.commit(); });
             m.addItem(tr("Delete", "\310\230terge"), [this] { removeSelected(); });
-        m.showMenuAsync(menuOptions(target));
+        fidiu::ui::showMenuIn(m, menuOptions(target));
     }
 private:
     void soloExclusive(int bi, bool transient) {

@@ -79,7 +79,7 @@ public:
         srcBtn.chevron(); srcBtn.alignLeft(); srcBtn.textFn([this] { return sourceName(); }); addAndMakeVisible(srcBtn);
         srcBtn.onClick = [this] { juce::PopupMenu m; const int cur = cx.ps.g.sourceType.getInt(); auto names = sourceNames();
             for (int i = 0; i < names.size(); ++i) m.addItem(names[i], true, i == cur, [this, i] { cx.ps.g.sourceType.commit((float) i); cx.commit(); });
-            m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&srcBtn).withMinimumWidth(srcBtn.getWidth())); };
+            fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&srcBtn).withMinimumWidth(srcBtn.getWidth())); };
         auto mk = [&](const char* l, PH p, juce::Colour c, std::function<juce::String(float)> f) { FKnob::Cfg k; k.label = l; k.param = p; k.colour = c; k.fmt = std::move(f); k.onCommit = cx.commit; auto kn = std::make_unique<FKnob>(k); addAndMakeVisible(*kn); return kn; };
         kSep = mk("SEPARATION", cx.ps.g.separation, pal().amber, [](float v) { return juce::String((int) std::round(v)) + " %"; });
         kDec = mk("DECAY", cx.ps.g.decay, pal().silver, [](float v) { return juce::String((int) std::round(v)) + " ms"; });
@@ -87,7 +87,7 @@ public:
         analyze.accent(pal().amber); addAndMakeVisible(analyze); analyze.onClick = [this] { onAnalyze(); };
         profile.chevron(); profile.alignLeft(); profile.textFn([this] { return juce::String::fromUTF8(fidiu::getAnalyzeProfileName((fidiu::AnalyzeProfile) profIdx, prefs().ro)); }); addAndMakeVisible(profile);
         profile.onClick = [this] { juce::PopupMenu m; for (int i = 0; i < fidiu::kNumAnalyzeProfiles; ++i) m.addItem(juce::String::fromUTF8(fidiu::getAnalyzeProfileName((fidiu::AnalyzeProfile) i, prefs().ro)), true, i == profIdx, [this, i] { profIdx = i; if (i == (int) fidiu::AnalyzeProfile::FullMixMaster && !touchedAll && !fidiu::InstanceRegistry::getInstance().getPeerInstances(cx.proc.getInstanceId()).empty()) allTracks = true; repaint(); });
-            m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&profile).withMinimumWidth(profile.getWidth())); };
+            fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&profile).withMinimumWidth(profile.getWidth())); };
         allBtn.setButtonText(tr("All tracks", "Toate pistele")); allBtn.accent(pal().amber); addAndMakeVisible(allBtn); allBtn.onClick = [this] { allTracks = !allTracks; touchedAll = true; };
         learnBtn.setButtonText(juce::String::fromUTF8("\342\210\236 ") + tr("Learn", "\303\216nva\310\233\304\203")); learnBtn.accent(pal().green); addAndMakeVisible(learnBtn); learnBtn.onClick = [this] { learn = !learn; };
         strength.setRange(0, 150, 100, 1); strength.accent = pal().amber; addAndMakeVisible(strength);
@@ -157,7 +157,7 @@ public:
         peerBtn.onClick = [this] { juce::PopupMenu m; auto peers = fidiu::InstanceRegistry::getInstance().getPeerInstances(cx.proc.getInstanceId()); const auto cur = cx.proc.getSelectedMaskingPeerId();
             if (peers.empty()) m.addItem(tr("No other instance", "Nicio alt\304\203 instan\310\233\304\203"), false, false, [] {});
             for (auto& pe : peers) m.addItem(pe.displayName, true, pe.id == cur, [this, pe] { cx.proc.setSelectedMaskingPeer(pe.id, pe.displayName); cx.ps.g.maskingOn.commitBool(true); });
-            m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&peerBtn).withMinimumWidth(peerBtn.getWidth())); };
+            fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&peerBtn).withMinimumWidth(peerBtn.getWidth())); };
         openBtn.setButtonText(tr("Open instance", "Deschide instan\310\233\304\203")); addAndMakeVisible(openBtn);
         openBtn.onClick = [this] { const auto id = cx.proc.getSelectedMaskingPeerId(); if (id) fidiu::InstanceRegistry::getInstance().openInstanceEditor(id); };
     }

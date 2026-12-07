@@ -239,7 +239,7 @@ private:
             const float rise = coef(kRiseTau[speed]), fall = coef(kFallTau[speed]);
             // fine (displayed) curve only: fast attack, quicker fall so valleys between harmonics drop promptly (Pro-Q 4-like)
             // Pro-Q 4 style ballistics: near-instant attack, then a LINEAR fall in dB per second (Slow / Medium / Fast = 10 / 20 / 40 dB/s)
-            static constexpr float kDecayDbPerSec[3] = { 20.0f, 38.0f, 70.0f };   // Medium = 38 dB/s: the spectrum is gone ~2 s after the signal stops (Pro-Q 4)
+            static constexpr float kDecayDbPerSec[3] = { 20.0f, 34.0f, 70.0f };   // Medium = 34 dB/s: the spectrum is gone ~2 s after the signal stops (Pro-Q 4)
             const float dtSec = (float) (dtMs * 0.001), decDb = kDecayDbPerSec[speed] * dtSec, riseI = coef(40.0);   // attack: one-pole, tau ~40 ms (alpha = 1 - exp(-dt / 0.040)): peaks rise quickly but smoothly, no nervous per-frame jumps
             constexpr float kPeakHoldSec = 1.8f, kPeakFallDbPerSec = 20.0f;
             const float pull = coef(kPullTau[speed]);   // long, smooth fade towards the floor when the signal stops

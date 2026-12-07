@@ -241,13 +241,13 @@ private:
         juce::PopupMenu m; const int cur = typeNow();
         juce::Component::SafePointer<BandPanel> sp(this);
         for (int t = 0; t < 6; ++t) m.addItem(PlotComponent::typeName(t), true, cur == t, [sp, t] { if (sp == nullptr) return; auto& s = *sp; for (int i = 0; i < kNumBands; ++i) if (s.plot.isMulti(i)) setBandType(s.ps.b[(size_t) i], t); if (s.hooks.commit) s.hooks.commit(); });
-        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&shape).withMinimumWidth(shape.getWidth()));
+        fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&shape).withMinimumWidth(shape.getWidth()));
     }
     void showSlopeMenu() {
         juce::PopupMenu m; const int cur = ps.b[(size_t) plot.sel].slope.getInt();
         juce::Component::SafePointer<BandPanel> sp(this);
         for (int t = 0; t < 6; ++t) m.addItem(juce::String(eq::kSlopeDb[t]) + " dB/oct", true, cur == t, [sp, t] { if (sp == nullptr) return; sp->ps.b[(size_t) sp->plot.sel].slope.commit((float) t); if (sp->hooks.commit) sp->hooks.commit(); });
-        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&slopeBtn));
+        fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&slopeBtn));
     }
 
     // ---- dynamics row painting: GR bar + readout + transfer curve ----

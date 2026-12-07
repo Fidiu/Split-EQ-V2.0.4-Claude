@@ -5,10 +5,29 @@
 #include "UiPrefs.h"
 #include "Params.h"
 #include <functional>
+#include <atomic>
 
 namespace fidiu::ui {
 
 inline Palette& pal() { static Palette p = makePalette(kDefaultThemeIndex); return p; }
+
+// ---- every PopupMenu of the plug-in goes through showMenuIn(): the menu is a CHILD of the editor (never a separate native Win32 window over the OpenGL HWND) and
+// a counter tells the editor that a menu is open (no GL frame is requested by the 60 Hz timer meanwhile). The counter is trivially destructible (safe at DLL unload);
+// a timestamp guard makes a lost close-callback harmless (the flag expires after 60 s).
+inline std::atomic<int> gMenuOpenCount{ 0 };
+inline std::atomic<double> gMenuOpenSince{ 0.0 };
+inline bool isMenuOpen() noexcept {
+    if (gMenuOpenCount.load(std::memory_order_acquire) <= 0) return false;
+    if (juce::Time::getMillisecondCounterHiRes() - gMenuOpenSince.load(std::memory_order_relaxed) > 60000.0) { gMenuOpenCount.store(0, std::memory_order_release); return false; }
+    return true;
+}
+inline void showMenuIn(juce::PopupMenu m, juce::PopupMenu::Options o) {
+    if (o.getParentComponent() == nullptr)
+        if (auto* tc = o.getTargetComponent()) if (auto* top = tc->getTopLevelComponent()) o = o.withParentComponent(top);
+    gMenuOpenSince.store(juce::Time::getMillisecondCounterHiRes(), std::memory_order_relaxed);
+    gMenuOpenCount.fetch_add(1, std::memory_order_acq_rel);
+    m.showMenuAsync(o, [](int) { if (gMenuOpenCount.load() > 0) gMenuOpenCount.fetch_sub(1, std::memory_order_acq_rel); });
+}
 inline void setCurrentTheme(int idx) { pal() = makePalette(idx); }
 
 // ----------------------------------------------------------------------------------------------
