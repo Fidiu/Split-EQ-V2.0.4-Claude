@@ -128,7 +128,7 @@ void FidiuSplitEQAudioProcessorEditor::serviceGl(double now) {
     gl->visible.store(ready && !isShuttingDown.load(std::memory_order_acquire), std::memory_order_release);
     if (!ready) { showSince = 0.0; if (glContext.isAttached()) detachGl(); return; }
     if (showSince <= 0.0) showSince = now;
-    if (glWanted && !glGaveUp && !glSuspended && !glContext.isAttached() && now - showSince > 450.0) attachGl();
+    if (glWanted && !glGaveUp && !glSuspended && !glContext.isAttached() && now - showSince > 450.0 && now > resizeUntilMs.load(std::memory_order_relaxed)) attachGl();
     if (glContext.isAttached()) {
         const double last = gl->lastFrameMs.load();
         if (gl->failed.load() || (last <= 0.0 && now - glAttachedAt > 2500.0)) { glGaveUp = true; detachGl(); gl->failed.store(true); }
@@ -300,7 +300,11 @@ void FidiuSplitEQAudioProcessorEditor::build() {
 
 // ------------------------------------------------------------------------------------------------ layout
 void FidiuSplitEQAudioProcessorEditor::resized() {
-    resizeUntilMs.store(juce::Time::getMillisecondCounterHiRes() + 120.0, std::memory_order_relaxed);   // isResizing: swap chain is being re-created, skip GL frames meanwhile
+    if (getWidth() <= 0 || getHeight() <= 0) return;   // never lay out / resize GL for an invalid size
+    // isResizing: while the window is being dragged the GL context is NOT resized pixel by pixel (that re-creates the swap chain / cached images on every step and crashed FL on mouse release).
+    // The context is detached on the first resized() call (the plot paints on the CPU meanwhile) and re-attached by serviceGl() 500 ms after the LAST resized().
+    resizeUntilMs.store(juce::Time::getMillisecondCounterHiRes() + 500.0, std::memory_order_relaxed);
+    if (glContext.isAttached() && !building) detachGl();
     if (!root) return;
     scale = (float) getWidth() / (float) kW;
     root->setBounds(0, 0, kW, kH); root->setTransform(juce::AffineTransform::scale(scale));
