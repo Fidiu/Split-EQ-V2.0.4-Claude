@@ -1,0 +1,385 @@
+#pragma once
+#include <cstring>
+// Background analyzer thread: 4096-pt FFT -> 256 log bins (10 Hz..20 kHz) for Transient / Tonal / own + peer (masking).
+// Publishes self/peer spectra into the shared InstanceRegistry cache (consumed by Smart Analyze and other editors),
+// exactly like V1.0.3, but fully decoupled from painting.  Nothing here touches components.
+#include "../PluginProcessor.h"
+#include <juce_dsp/juce_dsp.h>
+
+namespace fidiu::ui {
+
+class SpectrumAnalyzer : private juce::Thread {
+public:
+    static constexpr size_t kBins = fidiu::PsychoacousticMaskingEngine::kNumBins;
+    static constexpr int kFft = FidiuSplitEQAudioProcessor::kFftSize;
+    using Arr = std::array<float, kBins>;
+    static constexpr int kFftWin = 8192;              // analysis window = Pro-Q 4 "Maximum" resolution (8192 points)
+    static constexpr int kFftHi = 16384;              // FFT length: the 8192-sample window is zero-padded 2x (smoother interpolation, same resolution)
+    static constexpr size_t kFine = 1024;            // display-only high-resolution bins (10 Hz..20 kHz, log)
+    using FineArr = std::array<float, kFine>;
+
+    struct Snapshot {
+        Arr trans{}, tonal{}, comp{}, heat{};
+        FineArr fTrans{}, fTonal{};
+        FineArr fPre{}, fPost{}, fPeak{};   // clean mono spectra of the plugin input / output (dedicated analyzer rings)
+        bool hasAudio = false, hasPeer = false;
+        uint64_t seq = 0;
+    };
+
+    explicit SpectrumAnalyzer(FidiuSplitEQAudioProcessor& p)
+        : juce::Thread("Fidiu Spectrum Analyzer"), proc(p), fft(FidiuSplitEQAudioProcessor::kFftOrder),
+          window((size_t) kFft, juce::dsp::WindowingFunction<float>::hann),
+          fftHi(14), windowHi((size_t) kFftWin, juce::dsp::WindowingFunction<float>::hann)   // Hann: main lobe 2x narrower than Blackman-Harris (a pure tone is a thin needle). JUCE normalises the table to unity DC gain, i.e. the coherent gain is already compensated (no extra +6 dB)
+    {
+        speedP = proc.apvts.getRawParameterValue("analyzerSpeed");
+        maskP = proc.apvts.getRawParameterValue("maskingOn");
+        workFT.fill(-70.0f); workFN.fill(-70.0f); workFPre.fill(-70.0f); workFPost.fill(-70.0f); peakF.fill(-124.0f); workT.fill(-70.0f); workN.fill(-70.0f); workC.fill(-72.0f); workH.fill(0.0f);
+        snap[0].trans = snap[1].trans = workT; snap[0].tonal = snap[1].tonal = workN; snap[0].comp = snap[1].comp = workC;
+        buildLut();
+    }
+    // The editor calls requestStop() first thing in its destructor, so the thread has had the whole teardown to leave; wait() is woken by notify().
+    ~SpectrumAnalyzer() override { signalThreadShouldExit(); notify(); stopThread(100); }
+
+    void start() { if (!isThreadRunning()) startThread(juce::Thread::Priority::low); }
+    void requestStop() { signalThreadShouldExit(); notify(); }   // non-blocking; the destructor still joins
+    void setActive(bool a) noexcept { active.store(a, std::memory_order_relaxed); }
+    void setThrottled(bool t) noexcept { throttled.store(t, std::memory_order_relaxed); }
+    void setFrozen(bool f) noexcept { frozen.store(f, std::memory_order_relaxed); }
+
+    void read(Snapshot& out) const {
+        const juce::SpinLock::ScopedLockType sl(lock);
+        out = snap[frontIdx];
+    }
+
+private:
+    FidiuSplitEQAudioProcessor& proc;
+    juce::dsp::FFT fft; juce::dsp::WindowingFunction<float> window;
+    juce::dsp::FFT fftHi; juce::dsp::WindowingFunction<float> windowHi;
+    // FFT work buffers: preallocated inside the object, never resized or allocated on the analyzer thread
+    std::array<float, (size_t) kFft * 2> dataLo{}, dataRaw{}; std::array<float, (size_t) kFftHi * 2> dataHi{};
+    static float fin(float v, float d = 0.0f) noexcept { return std::isfinite(v) ? v : d; }
+    // stitched history for the hi-res path
+    std::array<float, kFftWin> histA{}, histB{}; int histContig = 0, histLastWp = -1; double histLastMs = 0.0;
+    std::atomic<float>* speedP = nullptr; std::atomic<float>* maskP = nullptr;
+    std::atomic<bool> active{ true }, throttled{ false }, frozen{ false };
+    mutable juce::SpinLock lock; Snapshot snap[2]; int frontIdx = 0; uint64_t seqCounter = 0;
+    Arr workT{}, workN{}, workC{}, workH{};
+    // Level calibration of the fine (displayed) spectrum: 3 dB lower than before so peaks sit at the same height as Pro-Q 4 (was +18; -3, -2.5 and -2 dB after three comparisons with Pro-Q 4).
+    static constexpr float kLevelOffsetDb = 16.0f;   // +5.5 dB after the side-by-side test with Pro-Q 4 (peaks sat ~5.5 dB lower)
+    // soft-knee noise gate on the raw (pre-tilt) level. The thresholds moved down by the same 3 dB as the calibration, so the gate still acts at the same physical level.
+    static constexpr float kAggRmsWeight = 1.0f;   // pure RMS (mean power) when a fine column covers several FFT bins: no max-bias on broadband noise (0.85 = old blend, 0.0 = pure peak)
+    static constexpr float kGateTopDb = -124.0f, kGateBottomDb = -130.0f;   // moved up by the same +5.5 dB: the gate still acts at the same physical level
+    // Natural decay: the fall speed is proportional to the distance from the floor (one-pole in the dB domain): full speed (kDecayDbPerSec) at the top,
+    // slowing smoothly towards -120 dB (never below 25 % of the nominal speed so the curve still reaches the floor).
+    static float decayFactor(float cur) noexcept { return cur >= -80.0f ? 1.0f : std::max(0.7f, 0.7f + 0.3f * (cur + 130.0f) / 50.0f); }   // full speed down to -80 dB, then eases to 70 %
+    // light 3-tap smoothing (0.2 / 0.6 / 0.2) of the low-level part (< -95 dB) only: no rectangular steps in the last 25 dB
+    static void smoothLow(FineArr& w) noexcept {
+        float prev = w[0];
+        for (size_t i = 1; i + 1 < kFine; ++i) { const float cur = w[i]; if (cur < -95.0f) w[i] = 0.2f * prev + 0.6f * cur + 0.2f * w[i + 1]; prev = cur; }
+    }
+    FineArr workFT{}, workFN{}, fineF{}, fineNF{}, fineTilt{};
+    // Valley bridging (Pro-Q 4 look): the displayed curve is the "tent envelope" E[i] = max_j ( v[j] - kBridgeDbPerBin * |i - j| ).
+    // Every peak keeps its exact level (E[i] == v[i] at a peak) but its skirts fall only 4.5 dB per bin (bins are 1/93 octave apart, so ~1/24 octave = 19 dB):
+    // the valleys between close harmonics are tied together at roughly -25...-35 dB below the neighbouring peaks instead of plunging to the floor.
+    // Two O(n) passes (forward / backward). Skipped below -105 dB so the noise gate / floor behaviour is untouched.
+    // The bins are log-spaced, so one bin is a constant 1/93 octave: a slope in dB per bin IS a slope in dB per octave (4.5 dB/bin ~ 418 dB/oct). Harmonics of a low note
+    // are far apart in bins (~22 at 150 Hz) and the valleys would sink 45 dB+, so the slope eases with frequency: full 4.5 dB/bin (~418 dB/oct) from 800 Hz up,
+    // ~1.8 dB/bin (~167 dB/oct) at 100 Hz and below (sqrt law in between), computed per bin in bridgeSlope[].
+    static constexpr float kBridgeDbPerBinHi = 4.5f, kBridgeMinDb = -105.0f, kBridgeKneeHz = 800.0f, kBridgeMinFrac = 0.4f;
+    std::array<float, kFine> bridgeSlope{};
+    // The tent envelope is what made a pure tone ~12-15 px wide (its skirts fell only 2-5 dB per bin), so it is OFF below 3.5 kHz (slope 1000 dB/bin = no effect);
+    // above that, where the bins are dense and tones are not resolved anyway, it keeps the full slope.
+    static constexpr float kBridgeOnHz = 3500.0f;
+    void buildBridgeSlope() noexcept { for (size_t i = 0; i < kFine; ++i) bridgeSlope[i] = fineF[i] < kBridgeOnHz ? 1000.0f : kBridgeDbPerBinHi; }
+    // Empirical broadband-noise compensation (calibrated against Pro-Q 4 / SPAN with pink noise): columns that are NOT prominent against their neighbourhood (noise-like) are
+    // lowered by up to kNoiseCompDb; prominent peaks (tones, harmonics: >= ~10 dB above the local mean power) are untouched. Set to 0 to disable.
+    static constexpr float kNoiseCompDb = 5.0f; static constexpr int kNoiseCompHalf = 8;
+    static void noiseComp(FineArr& a) noexcept {
+        std::array<double, kFine + 1> cs{}; for (size_t i = 0; i < kFine; ++i) cs[i + 1] = cs[i] + std::pow(10.0, (double) juce::jlimit(-160.0f, 30.0f, fin(a[i], -160.0f)) * 0.1);
+        for (size_t i = 0; i < kFine; ++i) {
+            const float v = fin(a[i], -160.0f); if (v < -100.0f) continue;                                   // the floor / gate region is left alone
+            const size_t lo = i > (size_t) kNoiseCompHalf ? i - (size_t) kNoiseCompHalf : 0, hi = std::min(kFine, i + (size_t) kNoiseCompHalf + 1);
+            const double n = (double) (hi - lo), mean = (cs[hi] - cs[lo]) / std::max(1.0, n);                  // local mean power (includes the column itself)
+            const float prom = v - (float) (10.0 * std::log10(mean + 1e-16));
+            const float t = juce::jlimit(0.0f, 1.0f, (prom - 3.0f) / 6.0f), tone = t * t * (3.0f - 2.0f * t);   // 0 = noise-like (prom <= 3 dB), 1 = tone (prom >= 9 dB)
+            a[i] = v - kNoiseCompDb * (1.0f - tone);
+        }
+    }
+    void bridgeValleys(FineArr& a) const noexcept {
+        std::array<float, kFine> e{};
+        for (size_t i = 0; i < kFine; ++i) e[i] = fin(a[i], -150.0f);
+        for (size_t i = 1; i < kFine; ++i) e[i] = std::max(e[i], e[i - 1] - bridgeSlope[i]);
+        for (size_t i = kFine - 1; i-- > 0;) e[i] = std::max(e[i], e[i + 1] - bridgeSlope[i]);
+        for (size_t i = 0; i < kFine; ++i) if (e[i] > kBridgeMinDb) a[i] = e[i];
+    }
+    std::array<float, kFftWin> histPre{}, histPost{}; FineArr workFPre{}, workFPost{}, peakF{}; std::array<float, kFine> peakHold{};   // peakHold: seconds left before a peak starts to fall
+    std::array<float, kFine> emaPre{}, emaPost{}; bool emaPPInit = false;   // power-domain EMA of the clean Pre / Post frames
+    std::array<float, kFine> avgPT{}, avgPN{}; bool avgInit = false;   // linear-power running average of the fine frames (calms noise-like regions)
+    std::array<float, kFft> fineA{}, fineB{};
+
+    struct Lut {
+        std::array<float, kBins> f{}, nf{}, tilt{};
+        std::array<float, 13> g6{}; std::array<float, 9> g4{}; std::array<float, 5> g2{}; std::array<float, 17> gv{};   // gv: wide kernel for valley calming
+    } lut;
+
+    void buildLut() {
+        const float lo = std::log10(10.0f), hi = std::log10(20000.0f), inv = 1.0f / (float) (kBins - 1);
+        for (size_t i = 0; i < kBins; ++i) {
+            const float t = (float) i * inv;
+            lut.f[i] = std::pow(10.0f, lo + t * (hi - lo));
+            lut.nf[i] = std::pow(10.0f, lo + std::min(1.0f, t + inv) * (hi - lo));
+            lut.tilt[i] = 4.5f * std::log2(std::max(20.0f, lut.f[i]) / 1000.0f);   // tilt stops at 20 Hz (no extra -4.5 dB towards 10 Hz)
+        }
+        auto gauss = [](float* d, int r) { const float s = (float) r * 0.55f, k = 1.0f / (2 * s * s); for (int j = -r; j <= r; ++j) d[j + r] = std::exp(-(float) (j * j) * k); };
+        for (size_t i = 0; i < kFine; ++i) {
+            const float t = (float) i / (float) (kFine - 1), inv2 = 1.0f / (float) (kFine - 1);
+            fineF[i] = std::pow(10.0f, lo + t * (hi - lo)); fineNF[i] = std::pow(10.0f, lo + std::min(1.0f, t + inv2) * (hi - lo));
+            fineTilt[i] = 4.5f * std::log2(std::max(20.0f, fineF[i]) / 1000.0f);   // tilt stops at 20 Hz
+        }
+        buildBridgeSlope();
+        gauss(lut.g6.data(), 6); gauss(lut.g4.data(), 4); gauss(lut.g2.data(), 2); gauss(lut.gv.data(), 8);
+    }
+
+    static float catmull(float p0, float p1, float p2, float p3, float t) noexcept {
+        const float t2 = t * t, t3 = t2 * t;
+        return 0.5f * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+    }
+
+    void rawSpectrum(const std::array<float, kFft>& in, Arr& out, double sr) {
+        auto& data = dataRaw;
+        std::fill(data.begin(), data.end(), 0.0f);
+        for (size_t i = 0; i < (size_t) kFft; ++i) data[i] = fin(in[i]);
+        window.multiplyWithWindowingTable(data.data(), (size_t) kFft);
+        fft.performFrequencyOnlyForwardTransform(data.data());
+        const float fs = (float) (sr > 8000.0 ? sr : 48000.0), fo = (float) kFft / fs; const int half = kFft / 2; const float invHalf = 1.0f / (float) half;
+        auto db = [&](int b) { const int c = juce::jlimit(1, half - 1, b); return juce::jlimit(-96.0f, 12.0f, std::log(std::max(0.0f, fin(data[(size_t) c] * invHalf)) + 1e-6f) * 8.685889638f + 18.0f); };
+        Arr raw{};
+        for (size_t i = 0; i < kBins; ++i) {
+            const float exact = lut.f[i] * fo, span = (lut.nf[i] - lut.f[i]) * fo; float v;
+            if (span <= 1.25f) {
+                const int b = juce::jlimit(1, half - 3, (int) std::floor(exact));
+                v = catmull(db(b - 1), db(b), db(b + 1), db(b + 2), juce::jlimit(0.0f, 1.0f, exact - (float) b));
+            } else {
+                const int b0 = juce::jlimit(1, half - 1, (int) std::floor(exact - 0.5f * span)), b1 = juce::jlimit(b0, half - 1, (int) std::ceil(exact + 0.5f * span));
+                float sq = 0; int n = 0;
+                for (int b = b0; b <= b1; ++b) { const float m = fin(data[(size_t) b] * invHalf); sq += m * m; ++n; }
+                v = juce::jlimit(-96.0f, 12.0f, std::log(std::sqrt(sq / (float) juce::jmax(1, n)) + 1e-6f) * 8.685889638f + 18.0f);
+            }
+            raw[i] = juce::jlimit(-72.0f, 6.0f, fin(v + lut.tilt[i], -72.0f));
+        }
+        Arr a{};
+        for (int pass = 0; pass < 2; ++pass) {
+            const Arr& src = pass == 0 ? raw : a; Arr& dst = pass == 0 ? a : out;
+            for (int i = 0; i < (int) kBins; ++i) {
+                const int r = i < 75 ? 4 : 2;   // crisper peaks (Pro-Q 4 medium resolution)
+                const float* w = r == 4 ? lut.g4.data() : lut.g2.data();
+                float ws = 0, vs = 0;
+                for (int k = -r; k <= r; ++k) { const int idx = juce::jlimit(0, (int) kBins - 1, i + k); vs += src[(size_t) idx] * w[k + r]; ws += w[k + r]; }
+                dst[(size_t) i] = vs / juce::jmax(1e-5f, ws);
+            }
+        }
+    }
+
+    // Display-only fine spectrum: log-resolved peaks (Catmull-Rom between FFT bins at low frequencies, band RMS+peak blend above)
+    void fineSpectrum(const std::array<float, kFft>& in, FineArr& out, double sr) { fineSpectrumN(in.data(), kFft, kFft, fft, window, dataLo.data(), out, sr); }
+    // Hi-res path: 16384-point FFT over a history stitched from the shared 4096 ring (4x finer bins: thin harmonic peaks, deep clean valleys)
+    void fineSpectrumHi(const std::array<float, kFftWin>& in, FineArr& out, double sr) { fineSpectrumN(in.data(), kFftWin, kFftHi, fftHi, windowHi, dataHi.data(), out, sr); }
+
+    void fineSpectrumN(const float* in, int nWin, int N, juce::dsp::FFT& fftN, juce::dsp::WindowingFunction<float>& winN, float* data, FineArr& out, double sr) {
+        std::fill(data, data + (size_t) N * 2, 0.0f);
+        for (int i = 0; i < nWin; ++i) data[i] = fin(in[i]);                       // samples nWin..N-1 stay 0 (zero-padding)
+        winN.multiplyWithWindowingTable(data, (size_t) nWin);
+        fftN.performFrequencyOnlyForwardTransform(data);
+        const float fs = (float) (sr > 8000.0 ? sr : 48000.0), fo = (float) N / fs; const int half = N / 2; const float invHalf = 2.0f / (float) nWin;   // amplitude scale follows the WINDOW length, bins follow the padded FFT length
+        auto db = [&](int b) { const int c = juce::jlimit(1, half - 1, b); return juce::jlimit(-160.0f, 12.0f, std::log(std::max(0.0f, fin(data[(size_t) c] * invHalf)) + 1e-9f) * 8.685889638f + kLevelOffsetDb); };   // raw level, no tilt; floor at -160 so the noise gate can see below -124
+        for (size_t i = 0; i < kFine; ++i) {
+            // Below the first resolvable frequency of the window (2 bins of the window length, ~11.7 Hz at 48 kHz / 8192) the level of that point is held: a flat plateau at the left end.
+            const float fHold = 2.0f * fs / (float) nWin, fCol = fineF[i] < fHold ? fHold : fineF[i];
+            const float exact = fCol * fo, span = (fineNF[i] - fineF[i]) * fo; float v;
+            if (span <= 1.0f) {
+                const int b = juce::jlimit(1, half - 3, (int) std::floor(exact)); const float tt = juce::jlimit(0.0f, 1.0f, exact - (float) b);
+                // linear interpolation between bins below 60 Hz (no Catmull-Rom overshoot / bump), Catmull-Rom from 60 Hz up
+                v = fineF[i] < 60.0f ? db(b) + (db(b + 1) - db(b)) * tt : catmull(db(b - 1), db(b), db(b + 1), db(b + 2), tt);
+            }
+            else {
+                const int b0 = juce::jlimit(1, half - 1, (int) std::floor(exact)), b1 = juce::jlimit(b0, half - 1, (int) std::ceil(exact + span));
+                float sq = 0, pk = 0; int n = 0; for (int b = b0; b <= b1; ++b) { const float m = fin(data[(size_t) b] * invHalf); sq += m * m; pk = std::max(pk, m); ++n; }
+                // A column at high frequency spans dozens of zero-padded bins, while a harmonic occupies only ~4-6 of them: a power average would dilute it
+                // by 10 dB or more and make the highs sag (tilt looks "cancelled"). Peak-weighted, like a point-sampled analyzer: peaks keep their true level.
+                // column with several bins: mostly the RMS (mean power) so broadband noise sits at its true level, a little of the peak so tones keep (most of) their height
+                const float rms = std::sqrt(sq / (float) juce::jmax(1, n)), m = kAggRmsWeight * rms + (1.0f - kAggRmsWeight) * pk;
+                v = juce::jlimit(-160.0f, 12.0f, std::log(m + 1e-9f) * 8.685889638f + kLevelOffsetDb);
+            }
+            // Soft-knee Noise Floor Gate on the RAW level (before the +4.5 dB/oct tilt): >= -122 dB untouched (tilt applied as usual), <= -128 dB sent to -150 dB
+            // (dither / residual noise of other plug-ins gone), and in the 6 dB knee in between the tilted value is cross-faded to -150 dB with s = t^2, so the
+            // tail of a reverb sinks smoothly to the floor instead of ending in a vertical wall.
+            const float tilted = juce::jlimit(-124.0f, 6.0f, fin(v + fineTilt[i], -124.0f));
+            if (v >= kGateTopDb) out[i] = tilted;
+            else if (v <= kGateBottomDb) out[i] = -150.0f;
+            else { const float t = (kGateTopDb - v) / (kGateTopDb - kGateBottomDb); const float k = t * t; out[i] = tilted + (-150.0f - tilted) * k; }
+        }
+    }
+
+    static void combine(const Arr& t, const Arr& n, Arr& out) {
+        for (size_t i = 0; i < kBins; ++i) {
+            const double pT = std::exp((double) t[i] * fidiu::PsychoacousticMaskingEngine::kLn10Over10);
+            const double pN = std::exp((double) n[i] * fidiu::PsychoacousticMaskingEngine::kLn10Over10);
+            out[i] = (float) std::clamp(std::log(std::max(1e-10, pT + pN)) * fidiu::PsychoacousticMaskingEngine::k10OverLn10, -76.0, 6.0);
+        }
+    }
+
+    void run() override {
+        std::array<float, kFft> tB{}, nB{}, pT{}, pN{}, pMix{};
+        Arr primaryComb{}, rawHeat{}; double lastRunMs = 0.0;
+        auto& reg = fidiu::InstanceRegistry::getInstance();
+        while (!threadShouldExit()) {
+            if (!active.load(std::memory_order_relaxed)) { wait(220); continue; }
+            if (!proc.isPrepared.load(std::memory_order_acquire)) { wait(50); continue; }   // processor is (re)building its buffers: do not touch the rings
+            const int speed = juce::jlimit(0, 2, (int) (speedP ? speedP->load() : 1.0f));
+            const bool maskOn = maskP && maskP->load() > 0.5f;
+            const uint64_t selfId = proc.getInstanceId(), peerId = proc.getSelectedMaskingPeerId();
+            const double now = juce::Time::getMillisecondCounterHiRes();
+
+            fidiu::CachedSpectrum256 self;
+            if (!reg.tryGetCachedSpectrum(selfId, now, 34.0, true, self)) {
+                proc.copyFftSamples(tB, nB);
+                float e = 0; for (float v : tB) e += std::abs(v); for (float v : nB) e += std::abs(v);
+                self.hasAudio = e > 1e-4f; self.hasSplit = true; self.sampleRate = proc.getSampleRateSafe(); self.timestampMs = now;
+                if (self.hasAudio) { rawSpectrum(tB, self.transDb, self.sampleRate); rawSpectrum(nB, self.tonalDb, self.sampleRate); combine(self.transDb, self.tonalDb, self.combinedDb); }
+                else { self.transDb.fill(-70.0f); self.tonalDb.fill(-70.0f); self.combinedDb.fill(-72.0f); }
+                reg.publishCachedSpectrum(selfId, self);
+            }
+            for (size_t i = 0; i < kBins; ++i) { self.transDb[i] = fin(self.transDb[i], -70.0f); self.tonalDb[i] = fin(self.tonalDb[i], -70.0f); self.combinedDb[i] = fin(self.combinedDb[i], -72.0f); }
+            const bool fr = frozen.load(std::memory_order_relaxed);
+            // Time-based ballistics (independent of the ~33 ms loop / throttled 90 ms): one-pole smoothing with time constants in ms,
+            // slow & rounded like Pro-Q 4. coef = 1 - exp(-dt / tau).
+            const double dtMs = lastRunMs > 0.0 ? juce::jlimit(5.0, 250.0, now - lastRunMs) : 33.0; lastRunMs = now;
+            auto coef = [dtMs](double tau) { return (float) (1.0 - std::exp(-dtMs / tau)); };
+            static constexpr double kRiseTau[3] = { 300.0, 170.0, 85.0 }, kFallTau[3] = { 1500.0, 900.0, 420.0 }, kPullTau[3] = { 2600.0, 1600.0, 750.0 };
+            const float rise = coef(kRiseTau[speed]), fall = coef(kFallTau[speed]);
+            // fine (displayed) curve only: fast attack, quicker fall so valleys between harmonics drop promptly (Pro-Q 4-like)
+            // Pro-Q 4 style ballistics: near-instant attack, then a LINEAR fall in dB per second (Slow / Medium / Fast = 10 / 20 / 40 dB/s)
+            static constexpr float kDecayDbPerSec[3] = { 20.0f, 34.0f, 70.0f };   // Medium = 34 dB/s: the spectrum is gone ~2 s after the signal stops (Pro-Q 4)
+            const float dtSec = (float) (dtMs * 0.001), decDb = kDecayDbPerSec[speed] * dtSec, riseI = coef(50.0);   // attack: one-pole, tau ~40 ms (alpha = 1 - exp(-dt / 0.040)): peaks rise quickly but smoothly, no nervous per-frame jumps
+            constexpr float kPeakHoldSec = 1.8f, kPeakFallDbPerSec = 20.0f;
+            const float pull = coef(kPullTau[speed]);   // long, smooth fade towards the floor when the signal stops
+            if (!fr) {
+                for (size_t i = 0; i < kBins; ++i) {
+                    if (self.hasAudio) {
+                        workT[i] += (self.transDb[i] - workT[i]) * (self.transDb[i] > workT[i] ? rise : fall);
+                        workN[i] += (self.tonalDb[i] - workN[i]) * (self.tonalDb[i] > workN[i] ? rise : fall);
+                    } else { workT[i] = workT[i] * (1 - pull) - 70.0f * pull; workN[i] = workN[i] * (1 - pull) - 70.0f * pull; }
+                }
+            }
+            if (!fr) {
+                if (self.hasAudio) {
+                    FineArr ft{}, fn{};
+                    {
+                        const int wp = proc.copyFftSamplesWithPos(fineA, fineB);
+                        const double elapsedSamples = histLastMs > 0.0 ? (now - histLastMs) * 0.001 * self.sampleRate : 1.0e9;
+                        int delta = histLastWp < 0 ? kFft : ((wp - histLastWp) & (kFft - 1));
+                        bool gap = histLastWp < 0 || elapsedSamples > (double) kFft * 0.9;
+                        if (gap) { histContig = 0; delta = kFft; histA.fill(0.0f); histB.fill(0.0f); }   // restart cleanly: zeros + the fresh 4096 samples
+                        if (delta > 0) {
+                            std::memmove(histA.data(), histA.data() + delta, sizeof(float) * (size_t) (kFftWin - delta));
+                            std::memmove(histB.data(), histB.data() + delta, sizeof(float) * (size_t) (kFftWin - delta));
+                            std::copy(fineA.end() - delta, fineA.end(), histA.end() - delta);
+                            std::copy(fineB.end() - delta, fineB.end(), histB.end() - delta);
+                            histContig = std::min(kFftWin, histContig + delta);
+                        }
+                        histLastWp = wp; histLastMs = now;
+                    }
+                    // always the single 8192-point Blackman-Harris analysis (no window switching); right after a gap the missing
+                    // part of the window is simply zero for the first ~100 ms
+                    fineSpectrumHi(histA, ft, self.sampleRate); fineSpectrumHi(histB, fn, self.sampleRate);
+                    // Average in the POWER domain over ~130 ms (Pro-Q style): stable harmonics are untouched, while the random bin-to-bin
+                    // fluctuations of noise-like regions (Rayleigh dips / spikes of a single FFT frame) collapse onto their mean level.
+                    {
+                        const float a = avgInit ? coef(130.0) : 1.0f; avgInit = true;
+                        for (size_t i = 0; i < kFine; ++i) {
+                            const float pt = std::exp(juce::jlimit(-124.0f, 12.0f, fin(ft[i], -124.0f)) * 0.230258509f), pn = std::exp(juce::jlimit(-124.0f, 12.0f, fin(fn[i], -124.0f)) * 0.230258509f);
+                            avgPT[i] = fin(avgPT[i] + (pt - avgPT[i]) * a, 1e-13f); avgPN[i] = fin(avgPN[i] + (pn - avgPN[i]) * a, 1e-13f);
+                            ft[i] = std::log(std::max(avgPT[i], 1e-13f)) * 4.34294482f; fn[i] = std::log(std::max(avgPN[i], 1e-13f)) * 4.34294482f;
+                        }
+                    }
+                    noiseComp(ft); noiseComp(fn); bridgeValleys(ft); bridgeValleys(fn);
+                    auto upd = [&](FineArr& w, const FineArr& tg) {
+                        for (size_t i = 0; i < kFine; ++i) { const float t = fin(tg[i], -124.0f), cur = fin(w[i], -124.0f); w[i] = juce::jlimit(-130.0f, 20.0f, t > cur ? cur + (t - cur) * riseI : std::max(t, cur - decDb * decayFactor(cur))); }
+                        smoothLow(w);
+                    };
+                    upd(workFT, ft); upd(workFN, fn);
+                    // Main curve: same 8192-pt Blackman-Harris analysis, but fed from the clean mono Pre / Post rings (no splitter in the path)
+                    {
+                        proc.copyAnalyzerRings(histPre.data(), histPost.data(), kFftWin);
+                        FineArr fp{}, fq{};
+                        fineSpectrumHi(histPre, fp, self.sampleRate); fineSpectrumHi(histPost, fq, self.sampleRate);
+                        noiseComp(fp); noiseComp(fq); bridgeValleys(fp); bridgeValleys(fq);
+                        // temporal smoothing in the POWER domain, tau ~50 ms (attack of the main curve; no jitter from the FFT window phase). The release is not touched here:
+                        // the dB-domain fall (34 dB/s) in upd() is far slower than this filter, so it alone sets the decay.
+                        {
+                            const float a = emaPPInit ? coef(50.0) : 1.0f; emaPPInit = true;
+                            for (size_t i = 0; i < kFine; ++i) {
+                                const float pp = std::exp(juce::jlimit(-160.0f, 20.0f, fin(fp[i], -160.0f)) * 0.230258509f), pq = std::exp(juce::jlimit(-160.0f, 20.0f, fin(fq[i], -160.0f)) * 0.230258509f);
+                                emaPre[i] = fin(emaPre[i] + (pp - emaPre[i]) * a, 1e-16f); emaPost[i] = fin(emaPost[i] + (pq - emaPost[i]) * a, 1e-16f);
+                                fp[i] = std::log(std::max(emaPre[i], 1e-16f)) * 4.34294482f; fq[i] = std::log(std::max(emaPost[i], 1e-16f)) * 4.34294482f;
+                            }
+                        }
+                        upd(workFPre, fp); upd(workFPost, fq);   // raw frames: no 130 ms averaging on the clean Pre / Post curves
+                        for (size_t i = 0; i < kFine; ++i) {      // peak hold: freeze 1.8 s after the peak, then fall 20 dB/s
+                            const float c = workFPost[i];
+                            if (c >= peakF[i]) { peakF[i] = c; peakHold[i] = kPeakHoldSec; }
+                            else if (peakHold[i] > 0.0f) peakHold[i] -= dtSec;
+                            else peakF[i] = std::max(c, peakF[i] - kPeakFallDbPerSec * dtSec * decayFactor(peakF[i]));
+                        }
+                    }
+                } else { emaPPInit = false; for (size_t i = 0; i < kFine; ++i) {   // no signal: everything keeps falling linearly (same dB/s as the live decay) to the floor
+                    for (auto* w : { &workFT, &workFN, &workFPre, &workFPost }) (*w)[i] = std::max(-124.0f, fin((*w)[i], -124.0f) - decDb * decayFactor(fin((*w)[i], -124.0f)));
+                    if (peakHold[i] > 0.0f) peakHold[i] -= dtSec; else peakF[i] = std::max(-124.0f, fin(peakF[i], -124.0f) - kPeakFallDbPerSec * dtSec * decayFactor(fin(peakF[i], -124.0f)));
+                }
+                }
+                for (auto* w : { &workFT, &workFN, &workFPre, &workFPost, &peakF }) smoothLow(*w);
+            }
+            bool peerOk = false;
+            if (!maskOn || peerId == 0) {
+                for (size_t i = 0; i < kBins; ++i) { workC[i] = workC[i] * (1 - pull) - 72.0f * pull; workH[i] *= 0.76f; if (workH[i] < 0.002f) workH[i] = 0; }
+            } else {
+                fidiu::CachedSpectrum256 ps;
+                bool found = reg.tryGetCachedSpectrum(peerId, now, 38.0, false, ps);
+                if (!found) {
+                    double sr = proc.getSampleRateSafe();
+                    found = reg.copyPeerAudioRings(peerId, pT, pN, sr);
+                    if (found) {
+                        float e = 0; for (size_t k = 0; k < (size_t) kFft; ++k) { pMix[k] = pT[k] + pN[k]; e += std::abs(pMix[k]); }
+                        ps.hasAudio = e > 1e-4f; ps.hasSplit = false; ps.sampleRate = sr; ps.timestampMs = now;
+                        if (ps.hasAudio) rawSpectrum(pMix, ps.combinedDb, sr); else ps.combinedDb.fill(-72.0f);
+                        reg.publishCachedSpectrum(peerId, ps);
+                    }
+                }
+                if (!found || !ps.hasAudio) {
+                    for (size_t i = 0; i < kBins; ++i) { workC[i] = workC[i] * (1 - pull) - 72.0f * pull; workH[i] *= 0.78f; if (workH[i] < 0.002f) workH[i] = 0; }
+                } else {
+                    peerOk = true;
+                    for (size_t i = 0; i < kBins; ++i) { const float pc = fin(ps.combinedDb[i], -72.0f); workC[i] += (pc - workC[i]) * (pc > workC[i] ? rise : fall); }
+                    if (self.hasAudio) {
+                        combine(workT, workN, primaryComb);
+                        fidiu::PsychoacousticMaskingEngine::computePsychoacousticMasking256(primaryComb, workC, rawHeat, 0.68f);
+                        const float hr = coef(kRiseTau[speed] * 1.4), hf = coef(kFallTau[speed] * 0.6);
+                        for (size_t i = 0; i < kBins; ++i) workH[i] += (rawHeat[i] - workH[i]) * (rawHeat[i] > workH[i] ? hr : hf);
+                    } else for (size_t i = 0; i < kBins; ++i) { workH[i] *= 0.8f; if (workH[i] < 0.002f) workH[i] = 0; }
+                }
+            }
+            {
+                const juce::SpinLock::ScopedLockType sl(lock);
+                const int back = 1 - frontIdx; auto& d = snap[back];
+                d.fTrans = workFT; d.fTonal = workFN; d.fPre = workFPre; d.fPost = workFPost; d.fPeak = peakF; d.trans = workT; d.tonal = workN; d.comp = workC; d.heat = workH; d.hasAudio = self.hasAudio; d.hasPeer = peerOk; d.seq = ++seqCounter;
+                frontIdx = back;
+            }
+            // hop of 1024 samples on the 8192-point Blackman-Harris window (87.5 % overlap): one analysis every ~21 ms at 48 kHz, so harmonics gliding between bins
+            // never jump and the scalloping ripple is averaged out by the next frames
+            const double srRaw = proc.getSampleRateSafe(); const double srNow = (std::isfinite(srRaw) && srRaw > 8000.0) ? srRaw : 48000.0; const int hopMs = juce::jlimit(10, 40, (int) std::round(1024.0 * 1000.0 / srNow));   // never 0 / NaN
+            wait(throttled.load(std::memory_order_relaxed) ? 90 : hopMs);
+        }
+    }
+};
+
+} // namespace fidiu::ui
