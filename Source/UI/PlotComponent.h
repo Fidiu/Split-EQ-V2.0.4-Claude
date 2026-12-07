@@ -409,6 +409,15 @@ private:
             b.grT = sm(smGrT[(size_t) i], b.grT); b.grN = sm(smGrN[(size_t) i], b.grN);
         }
     }
+    // Column aggregation: when a pixel column covers more than one fine bin (view zoomed out / narrow plot) the MAXIMUM of those bins is taken (peaks keep their true level);
+    // when it covers less, the curve is interpolated as before. [f0, f1] = the column's frequency span (geometric half-way to the neighbours).
+    static float sampleFineMax(const SpectrumAnalyzer::FineArr& a, double f0, double f1) {
+        const double k = (double) (a.size() - 1) / std::log(2000.0);
+        const double t0 = std::clamp(std::log(std::max(f0, 10.0) / 10.0) * k, 0.0, (double) (a.size() - 1)), t1 = std::clamp(std::log(std::max(f1, 10.0) / 10.0) * k, 0.0, (double) (a.size() - 1));
+        if (t1 - t0 <= 1.0) return sampleFine(a, std::sqrt(std::max(f0, 10.0) * std::max(f1, 10.0)));
+        float m = -200.0f; for (int i = (int) std::floor(t0); i <= (int) std::ceil(t1) && i < (int) a.size(); ++i) m = std::max(m, a[(size_t) i]);
+        return m;
+    }
     static float sampleFine(const SpectrumAnalyzer::FineArr& a, double f) {
         const double t = std::clamp(std::log(f / 10.0) / std::log(2000.0), 0.0, 1.0) * (double) (a.size() - 1);
         const int i0 = (int) std::floor(t), i1 = std::min((int) a.size() - 1, i0 + 1); const float fr = (float) (t - i0);
@@ -425,7 +434,8 @@ private:
         float mx = -200.0f, mainMax = -200.0f;
         for (int i = 0; i < cols; ++i) {
             const size_t k = (size_t) i;
-            if (snapData.hasAudio) { const double f = colF[k]; specT[k] = sampleFine(snapData.fTrans, f); specN[k] = sampleFine(snapData.fTonal, f); specP[k] = sampleBins(snapData.comp, f); specPre[k] = sampleFine(snapData.fPre, f); specPost[k] = sampleFine(snapData.fPost, f); specPeak[k] = sampleFine(snapData.fPeak, f); }
+            if (snapData.hasAudio) { const double f = colF[k], f0 = i > 0 ? std::sqrt(colF[k - 1] * f) : f, f1 = i + 1 < cols ? std::sqrt(f * colF[k + 1]) : f;
+                specT[k] = sampleFineMax(snapData.fTrans, f0, f1); specN[k] = sampleFineMax(snapData.fTonal, f0, f1); specP[k] = sampleBins(snapData.comp, f); specPre[k] = sampleFineMax(snapData.fPre, f0, f1); specPost[k] = sampleFineMax(snapData.fPost, f0, f1); specPeak[k] = sampleFineMax(snapData.fPeak, f0, f1); }
             else { auto fl = [&](float& v) { v -= 34.0f * dt * (v >= -80.0f ? 1.0f : std::max(0.7f, 0.7f + 0.3f * (v + 130.0f) / 50.0f)); };   // exponential-like: slows down towards the floor
                    fl(specT[k]); fl(specN[k]); fl(specP[k]); fl(specPre[k]); fl(specPost[k]); fl(specPeak[k]); }
             for (auto* v : { &specT, &specN, &specP, &specPre, &specPost, &specPeak }) if (!std::isfinite((*v)[k])) (*v)[k] = -100.0f;

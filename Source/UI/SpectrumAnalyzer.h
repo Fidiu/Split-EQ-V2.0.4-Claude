@@ -65,9 +65,9 @@ private:
     mutable juce::SpinLock lock; Snapshot snap[2]; int frontIdx = 0; uint64_t seqCounter = 0;
     Arr workT{}, workN{}, workC{}, workH{};
     // Level calibration of the fine (displayed) spectrum: 3 dB lower than before so peaks sit at the same height as Pro-Q 4 (was +18; -3, -2.5 and -2 dB after three comparisons with Pro-Q 4).
-    static constexpr float kLevelOffsetDb = 10.5f;
+    static constexpr float kLevelOffsetDb = 16.0f;   // +5.5 dB after the side-by-side test with Pro-Q 4 (peaks sat ~5.5 dB lower)
     // soft-knee noise gate on the raw (pre-tilt) level. The thresholds moved down by the same 3 dB as the calibration, so the gate still acts at the same physical level.
-    static constexpr float kGateTopDb = -129.5f, kGateBottomDb = -135.5f;
+    static constexpr float kGateTopDb = -124.0f, kGateBottomDb = -130.0f;   // moved up by the same +5.5 dB: the gate still acts at the same physical level
     // Natural decay: the fall speed is proportional to the distance from the floor (one-pole in the dB domain): full speed (kDecayDbPerSec) at the top,
     // slowing smoothly towards -120 dB (never below 25 % of the nominal speed so the curve still reaches the floor).
     static float decayFactor(float cur) noexcept { return cur >= -80.0f ? 1.0f : std::max(0.7f, 0.7f + 0.3f * (cur + 130.0f) / 50.0f); }   // full speed down to -80 dB, then eases to 70 %
@@ -95,6 +95,7 @@ private:
         for (size_t i = 0; i < kFine; ++i) if (e[i] > kBridgeMinDb) a[i] = e[i];
     }
     std::array<float, kFftWin> histPre{}, histPost{}; FineArr workFPre{}, workFPost{}, peakF{}; std::array<float, kFine> peakHold{};   // peakHold: seconds left before a peak starts to fall
+    std::array<float, kFine> emaPre{}, emaPost{}; bool emaPPInit = false;   // power-domain EMA of the clean Pre / Post frames
     std::array<float, kFine> avgPT{}, avgPN{}; bool avgInit = false;   // linear-power running average of the fine frames (calms noise-like regions)
     std::array<float, kFft> fineA{}, fineB{};
 
@@ -240,7 +241,7 @@ private:
             // fine (displayed) curve only: fast attack, quicker fall so valleys between harmonics drop promptly (Pro-Q 4-like)
             // Pro-Q 4 style ballistics: near-instant attack, then a LINEAR fall in dB per second (Slow / Medium / Fast = 10 / 20 / 40 dB/s)
             static constexpr float kDecayDbPerSec[3] = { 20.0f, 34.0f, 70.0f };   // Medium = 34 dB/s: the spectrum is gone ~2 s after the signal stops (Pro-Q 4)
-            const float dtSec = (float) (dtMs * 0.001), decDb = kDecayDbPerSec[speed] * dtSec, riseI = coef(40.0);   // attack: one-pole, tau ~40 ms (alpha = 1 - exp(-dt / 0.040)): peaks rise quickly but smoothly, no nervous per-frame jumps
+            const float dtSec = (float) (dtMs * 0.001), decDb = kDecayDbPerSec[speed] * dtSec, riseI = coef(50.0);   // attack: one-pole, tau ~40 ms (alpha = 1 - exp(-dt / 0.040)): peaks rise quickly but smoothly, no nervous per-frame jumps
             constexpr float kPeakHoldSec = 1.8f, kPeakFallDbPerSec = 20.0f;
             const float pull = coef(kPullTau[speed]);   // long, smooth fade towards the floor when the signal stops
             if (!fr) {
@@ -294,6 +295,16 @@ private:
                         FineArr fp{}, fq{};
                         fineSpectrumHi(histPre, fp, self.sampleRate); fineSpectrumHi(histPost, fq, self.sampleRate);
                         bridgeValleys(fp); bridgeValleys(fq);
+                        // temporal smoothing in the POWER domain, tau ~50 ms (attack of the main curve; no jitter from the FFT window phase). The release is not touched here:
+                        // the dB-domain fall (34 dB/s) in upd() is far slower than this filter, so it alone sets the decay.
+                        {
+                            const float a = emaPPInit ? coef(50.0) : 1.0f; emaPPInit = true;
+                            for (size_t i = 0; i < kFine; ++i) {
+                                const float pp = std::exp(juce::jlimit(-160.0f, 20.0f, fin(fp[i], -160.0f)) * 0.230258509f), pq = std::exp(juce::jlimit(-160.0f, 20.0f, fin(fq[i], -160.0f)) * 0.230258509f);
+                                emaPre[i] = fin(emaPre[i] + (pp - emaPre[i]) * a, 1e-16f); emaPost[i] = fin(emaPost[i] + (pq - emaPost[i]) * a, 1e-16f);
+                                fp[i] = std::log(std::max(emaPre[i], 1e-16f)) * 4.34294482f; fq[i] = std::log(std::max(emaPost[i], 1e-16f)) * 4.34294482f;
+                            }
+                        }
                         upd(workFPre, fp); upd(workFPost, fq);   // raw frames: no 130 ms averaging on the clean Pre / Post curves
                         for (size_t i = 0; i < kFine; ++i) {      // peak hold: freeze 1.8 s after the peak, then fall 20 dB/s
                             const float c = workFPost[i];
@@ -302,9 +313,10 @@ private:
                             else peakF[i] = std::max(c, peakF[i] - kPeakFallDbPerSec * dtSec * decayFactor(peakF[i]));
                         }
                     }
-                } else for (size_t i = 0; i < kFine; ++i) {   // no signal: everything keeps falling linearly (same dB/s as the live decay) to the floor
+                } else { emaPPInit = false; for (size_t i = 0; i < kFine; ++i) {   // no signal: everything keeps falling linearly (same dB/s as the live decay) to the floor
                     for (auto* w : { &workFT, &workFN, &workFPre, &workFPost }) (*w)[i] = std::max(-124.0f, fin((*w)[i], -124.0f) - decDb * decayFactor(fin((*w)[i], -124.0f)));
                     if (peakHold[i] > 0.0f) peakHold[i] -= dtSec; else peakF[i] = std::max(-124.0f, fin(peakF[i], -124.0f) - kPeakFallDbPerSec * dtSec * decayFactor(fin(peakF[i], -124.0f)));
+                }
                 }
                 for (auto* w : { &workFT, &workFN, &workFPre, &workFPost, &peakF }) smoothLow(*w);
             }
