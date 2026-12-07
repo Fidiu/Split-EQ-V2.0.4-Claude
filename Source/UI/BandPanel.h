@@ -98,7 +98,7 @@ public:
     void setDynOpen(bool o) { dynOpen = o; if (onLayoutChange) onLayoutChange(); layoutNow(); repaint(); }
     std::function<void()> onLayoutChange;
 
-    static constexpr int kW = 654, kArrow = 8, kMainH = 90, kDynExtra = 117;   // +34 px: the DYNAMIC SIDECHAIN bar under the dynamics controls
+    static constexpr int kW = 654, kArrow = 8, kMainH = 90, kDynExtra = 129;   // +34 px: the DYNAMIC SIDECHAIN bar under the dynamics controls
     int wantedHeight() const { return kArrow + kMainH + (dynOpen ? kDynExtra : 0); }
     void setArrowX(int x) { arrowX = x; repaint(); }
 
@@ -137,24 +137,30 @@ public:
     PH& dynOnParam() { return dynParams().on; }
 
     PopCard::ShadowCache shadowCache;   // per instance (no DLL-level static images)
+    static bool gradOkLocal(float y1, float y2) noexcept { return std::isfinite(y1) && std::isfinite(y2) && std::abs(y2 - y1) >= 1.0f; }
     void paint(juce::Graphics& g) override {
         const auto& p = pal();
         auto card = getLocalBounds().toFloat().withTrimmedTop((float) kArrow).reduced(1.0f);
-        PopCard::paintShadow(g, card.toNearestInt().reduced(2), 18, 1.0f, shadowCache);
-        g.setColour(frostedBase(p.light, p.panel2).withAlpha(0xEB / 255.0f)); g.fillRoundedRectangle(card, 18.0f);   // #121317 at 92 %
+        PopCard::paintShadow(g, card.toNearestInt().reduced(2), 14, 1.0f, shadowCache);
+        {   // floating console: #121317 at 92 %, with a subtle vertical glass gradient (a touch lighter on top)
+            const auto base = frostedBase(p.light, p.panel2).withAlpha(0xEB / 255.0f);
+            if (gradOkLocal(card.getY(), card.getBottom())) g.setGradientFill(juce::ColourGradient(base.brighter(p.light ? 0.0f : 0.07f), 0.0f, card.getY(), base.darker(p.light ? 0.0f : 0.10f), 0.0f, card.getBottom(), false));
+            else g.setColour(base);
+            g.fillRoundedRectangle(card, 14.0f);
+        }
         const auto edge = p.light ? juce::Colours::black.withAlpha(0.12f) : juce::Colours::white.withAlpha(0.12f);
-        g.setColour(edge); g.drawRoundedRectangle(card, 18.0f, 1.0f);
+        g.setColour(edge); g.drawRoundedRectangle(card, 14.0f, 1.0f);
         // Top ambient glow + rim light taken from the selected band's colour (soft reflection on the upper edge)
         if (card.getWidth() > 2.0f && card.getHeight() > 2.0f && plot.sel >= 0 && plot.sel < kNumBands) {
             const auto glowC = bandColour(plot.sel); const float cy0 = card.getY(), cx0 = card.getX(), cx1 = card.getRight();
             if (std::isfinite(cy0) && std::isfinite(cx0) && std::isfinite(cx1)) {
                 juce::Graphics::ScopedSaveState ss(g);
-                juce::Path rr; rr.addRoundedRectangle(card, 18.0f); g.reduceClipRegion(rr);
+                juce::Path rr; rr.addRoundedRectangle(card, 14.0f); g.reduceClipRegion(rr);
                 if (cy0 + 22.0f - cy0 >= 1.0f) {
                     g.setGradientFill(juce::ColourGradient(glowC.withAlpha(0.16f), 0.0f, cy0, glowC.withAlpha(0.0f), 0.0f, cy0 + 22.0f, false));
                     g.fillRect(cx0, cy0, card.getWidth(), 22.0f);
                 }
-                const float rx0 = cx0 + 18.0f, rx1 = cx1 - 18.0f;
+                const float rx0 = cx0 + 14.0f, rx1 = cx1 - 14.0f;
                 if (rx1 - rx0 >= 2.0f) {
                     juce::ColourGradient rim(glowC.withAlpha(0.0f), rx0, 0.0f, glowC.withAlpha(0.0f), rx1, 0.0f, false);
                     rim.addColour(0.5, glowC.withAlpha(0.60f));
@@ -181,9 +187,7 @@ public:
     void resized() override { layoutNow(); }
     void layoutNow() {
         const int y0 = kArrow + 8 + (dynOpen ? kDynExtra : 0);   // top of main row content
-        const int rowH = 76;
-        auto cy = [&](int h) { return y0 + (rowH - h) / 2; };
-        power.setBounds(12, cy(28), 28, 28);
+        power.setBounds(12, y0 + 8, 28, 28);   // Bypass: top-left
         shape.setBounds(48, y0 + 8, 112, 26); slopeBtn.setBounds(48, y0 + 8 + 30, 112, 22);
         int x = 168;
         auto place = [&](FKnob& k) { k.setBounds(x, y0 + 1, 58, 74); };
@@ -194,15 +198,16 @@ public:
         dynTog.setBounds(navX, y0 + 32, 84, 22);
         const int stX = navX + 84 + 8;
         stereoBtn.setBounds(stX, y0 + 6, 108, 26); soloT.setBounds(stX, y0 + 36, 52, 22); soloN.setBounds(stX + 56, y0 + 36, 52, 22);
-        del.setBounds(stX + 108 + 8, cy(26), 26, 26);
+        del.setBounds(kW - 12 - 26, y0 + 8, 26, 26);   // x: top-right
         // dynamics row
         const int dy = kArrow + 8;
         dynSeg.setVisible(dynOpen); dynPower.setVisible(dynOpen); dynMode.setVisible(dynOpen);
         dynSeg.setBounds(12, dy, 150, 24); dynPower.setBounds(12, dy + 28, 28, 28); dynMode.setBounds(46, dy + 30, 116, 24);
-        int kx = 12 + 150 + 6 + 92 + 6;
-        for (auto& k : dKnobs) { k->setVisible(dynOpen); k->setBounds(kx, dy, 58, 78); kx += 58; }
+        // secondary controls in two clear groups of three (LEVEL: Range / Ceiling / Threshold, TIMING: Ratio / Attack / Release) under small headings
+        int kx = 12 + 150 + 6 + 92 + 6; dynGroupX = kx;
+        for (size_t i = 0; i < dKnobs.size(); ++i) { auto& k = dKnobs[i]; if (i == 3) kx += 14; k->setVisible(dynOpen); k->setBounds(kx, dy + 12, 58, 74); kx += 58; }
         scopeSeg.setVisible(dynOpen); sourceSeg.setVisible(dynOpen);
-        { const int sy = dy + 88, srcW = 196, scW = 160; const int srcX = kW - 12 - srcW; sourceSeg.setBounds(srcX, sy, srcW, 24); scopeSeg.setBounds(srcX - 8 - scW, sy, scW, 24); }
+        { const int sy = dy + 96, srcW = 196, scW = 160; const int srcX = kW - 12 - srcW; sourceSeg.setBounds(srcX, sy, srcW, 24); scopeSeg.setBounds(srcX - 8 - scW, sy, scW, 24); }
         repaint();
     }
     // hit-testing: the transparent arrow margin must not eat clicks on the plot
@@ -213,7 +218,7 @@ private:
     std::unique_ptr<FKnob> kFreq, kT, kN, kQ, kS; std::array<std::unique_ptr<FKnob>, 6> dKnobs;
     FButton power{ "", FButton::Power }, shape{ "", FButton::Flat }, slopeBtn{ "", FButton::Mini }, prev{ "", FButton::Icon }, next{ "", FButton::Icon },
             dynTog{ "", FButton::Mini }, stereoBtn{ "", FButton::Flat }, soloT{ "T", FButton::Mini }, soloN{ "N", FButton::Mini }, del{ "", FButton::Icon }, dynPower{ "", FButton::Power };
-    FSeg dynSeg, dynMode, scopeSeg, sourceSeg; int arrowX = -1; float lastGr = 0; int navAreaX = 0;
+    FSeg dynSeg, dynMode, scopeSeg, sourceSeg; int arrowX = -1; int dynGroupX = 0; float lastGr = 0; int navAreaX = 0;
 
     int typeNow() const { return ps.b[(size_t) plot.sel].type.getInt(); }
     BandHandles::Dyn& dynParams() { return dynCh == 0 ? ps.b[(size_t) plot.sel].dynT : ps.b[(size_t) plot.sel].dynN; }
@@ -255,13 +260,19 @@ private:
     void paintDynRow(juce::Graphics& g) {
         const auto& p = pal(); const int dy = kArrow + 8; auto& D = dynParams(); const bool en = dynEnabled();
         {   // DYNAMIC SIDECHAIN bar: separator, label + current state (e.g. "In-Band - Split"); the two segmented groups are child components on the right
-            g.setColour(p.line.withAlpha(0.8f)); g.fillRect(12.0f, (float) dy + 83.0f, (float) kW - 24.0f, 1.0f);
+            g.setColour(p.line.withAlpha(0.8f)); g.fillRect(12.0f, (float) dy + 91.0f, (float) kW - 24.0f, 1.0f);
             const auto& b = ps.b[(size_t) plot.sel]; const int sc = juce::jlimit(0, 1, b.scScope.getInt()), so = juce::jlimit(0, 2, b.scSource.getInt());
-            g.setColour(p.text); g.setFont(uiBold(10.5f)); g.drawText(tr("DYNAMIC SIDECHAIN", "SIDECHAIN DINAMIC"), 12, dy + 88, 150, 24, juce::Justification::centredLeft);
+            g.setColour(p.text); g.setFont(uiBold(10.5f)); g.drawText(tr("DYNAMIC SIDECHAIN", "SIDECHAIN DINAMIC"), 12, dy + 96, 150, 24, juce::Justification::centredLeft);
             static const char* scN[2] = { "Broadband", "In-Band" }; static const char* soN[3] = { "All", "Split", "External" };
             const bool noExt = so == 2 && !proc.externalSidechainBusEnabled.load();
             g.setFont(mono(10.5f)); g.setColour(noExt ? p.coral : p.amber);
-            g.drawText(juce::String(scN[sc]) + juce::String::fromUTF8(" \342\200\242 ") + soN[so] + (noExt ? juce::String(" (no input)") : juce::String()), 150 + (prefs().ro ? 20 : 0), dy + 88, 124, 24, juce::Justification::centredLeft, true);
+            g.drawText(juce::String(scN[sc]) + juce::String::fromUTF8(" \342\200\242 ") + soN[so] + (noExt ? juce::String(" (no input)") : juce::String()), 150 + (prefs().ro ? 20 : 0), dy + 96, 124, 24, juce::Justification::centredLeft, true);
+        }
+        {   // group headings over the six knobs
+            g.setColour(p.light ? p.text2 : juce::Colour(0xff9AA5B4)); g.setFont(uiBold(10.0f));
+            g.drawText(tr("LEVEL", "NIVEL"), dynGroupX + 4, dy, 3 * 58, 12, juce::Justification::centredLeft);
+            g.drawText(tr("TIMING", "TIMP"), dynGroupX + 3 * 58 + 14 + 4, dy, 3 * 58, 12, juce::Justification::centredLeft);
+            g.setColour(p.line.withAlpha(0.7f)); g.fillRect((float) (dynGroupX + 3 * 58 + 6), (float) dy + 14.0f, 1.0f, 66.0f);
         }
         // GR bar + readout
         const float gr = lastGr; const float mx = std::max(1.0f, std::min(D.range.get(), D.ceiling.get()));

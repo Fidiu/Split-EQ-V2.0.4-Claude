@@ -64,10 +64,10 @@ private:
     std::atomic<bool> active{ true }, throttled{ false }, frozen{ false };
     mutable juce::SpinLock lock; Snapshot snap[2]; int frontIdx = 0; uint64_t seqCounter = 0;
     Arr workT{}, workN{}, workC{}, workH{};
-    // Level calibration of the fine (displayed) spectrum: 3 dB lower than before so peaks sit at the same height as Pro-Q 4 (was +18; a further -2.5 dB after the second comparison with Pro-Q 4).
-    static constexpr float kLevelOffsetDb = 12.5f;
+    // Level calibration of the fine (displayed) spectrum: 3 dB lower than before so peaks sit at the same height as Pro-Q 4 (was +18; -3, -2.5 and -2 dB after three comparisons with Pro-Q 4).
+    static constexpr float kLevelOffsetDb = 10.5f;
     // soft-knee noise gate on the raw (pre-tilt) level. The thresholds moved down by the same 3 dB as the calibration, so the gate still acts at the same physical level.
-    static constexpr float kGateTopDb = -127.5f, kGateBottomDb = -133.5f;
+    static constexpr float kGateTopDb = -129.5f, kGateBottomDb = -135.5f;
     // Natural decay: the fall speed is proportional to the distance from the floor (one-pole in the dB domain): full speed (kDecayDbPerSec) at the top,
     // slowing smoothly towards -120 dB (never below 25 % of the nominal speed so the curve still reaches the floor).
     static float decayFactor(float cur) noexcept { return cur >= -80.0f ? 1.0f : std::max(0.7f, 0.7f + 0.3f * (cur + 130.0f) / 50.0f); }   // full speed down to -80 dB, then eases to 70 %
@@ -179,6 +179,11 @@ private:
             if (v >= kGateTopDb) out[i] = tilted;
             else if (v <= kGateBottomDb) out[i] = -150.0f;
             else { const float t = (kGateTopDb - v) / (kGateTopDb - kGateBottomDb); const float k = t * t; out[i] = tilted + (-150.0f - tilted) * k; }
+        }
+        // Above 3 kHz a light 3-point weighted average (0.25 / 0.5 / 0.25) calms the needle-like peaks of the 5-15 kHz region (Pro-Q 4 looks smoother there)
+        {
+            float prev = out[0];
+            for (size_t i = 1; i + 1 < kFine; ++i) { const float cur = out[i]; if (fineF[i] > 3000.0f) out[i] = 0.25f * prev + 0.5f * cur + 0.25f * out[i + 1]; prev = cur; }
         }
     }
 

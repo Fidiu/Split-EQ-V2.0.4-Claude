@@ -44,6 +44,12 @@ public:
     int createdBand = -1; double createdAt = 0;                       // set when a band is created (double-click / drag / grab / sketch)
     int dragBand() const noexcept { return drag.kind == Drag::Band ? drag.i : -1; }
     bool grabOrSketch() const noexcept { return grab.on || sketch.on; }
+    // frequency / dB under the cursor for the bottom bar ("1.25 kHz   -3.2 dB"); empty when the mouse is not over the graph
+    juce::String hoverReadout() const {
+        const auto p = P(); if (!hover.inside || drag.active() || hover.x < p.getX() || hover.x > p.getRight() || hover.y < p.getY() || hover.y > p.getBottom()) return {};
+        const double f = fOf(hover.x); const float db = std::clamp(dbOf(hover.y), -(float) curRange, (float) curRange);
+        return (prefs().piano ? noteName(f) + "  " : fmtHz(f) + "   ") + (db >= 0 ? "+" : "") + juce::String(db, 1) + " dB";
+    }
     // every visible node except the bubble's own node: other bands AND the paired Transient / Tonal node of the same band
     std::vector<juce::Point<float>> otherHandlePoints(int band) const {
         std::vector<juce::Point<float>> v; const auto own = handlePosition(juce::jlimit(0, kNumBands - 1, band));
@@ -732,7 +738,7 @@ private:
         if (hover.inside && !hover.h.valid() && hover.curve && hover.y <= p.getBottom() && hover.x <= p.getRight() && hover.x >= p.getX()) {
             const float x = hover.x;
             const int i = std::clamp((int) std::round((x - p.getX()) / kStep), 0, cols - 1); const float yy = yOf(std::clamp((double) curT[(size_t) i], -(double) curRange, (double) curRange));
-            g.setColour(juce::Colours::white.withAlpha(0.8f)); g.drawEllipse(x - 6, yy - 6, 12, 12, 2.0f); return;
+            g.setColour(juce::Colours::white.withAlpha(0.85f)); g.fillEllipse(x - 3.0f, yy - 3.0f, 6.0f, 6.0f); return;   // just a small dot on the curve (no big ring)
         }
         const float a = prev.alpha; if (a <= 0.003f || !finXY(prev.sx, prev.sy)) return;
         const float x = std::clamp(prev.sx, p.getX(), p.getRight()), y = std::clamp(prev.sy, p.getY(), p.getBottom());
@@ -751,20 +757,12 @@ private:
         }
         if (!path.started) return;
         juce::Graphics::ScopedSaveState ss(g);
-        const float zy = yOf(0.0);
-        if (pkAbs > 1.0f && finXY(xFirst, zy) && gradOk(0.0f, yPk, 0.0f, zy)) {
-            juce::Path fill(path.path); fill.lineTo(xLast, zy); fill.lineTo(xFirst, zy); fill.closeSubPath();
-            g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.05f * a), 0.0f, yPk, juce::Colours::white.withAlpha(0.0f), 0.0f, zy, false));
-            g.fillPath(fill);
-        }
-        g.setColour(juce::Colours::white.withAlpha(0.35f * a)); g.strokePath(path, juce::PathStrokeType(1.2f));   // fine, translucent: must not look like an existing band
-        // translucent ring with a small "+" in the centre
-        const float ny = cutK ? zy : yOf(gdb);
-        if (finXY(x, ny)) {
-            g.setColour(juce::Colours::white.withAlpha(0.07f * a)); g.fillEllipse(x - 7.0f, ny - 7.0f, 14.0f, 14.0f);
-            g.setColour(juce::Colours::white.withAlpha(0.55f * a)); g.drawEllipse(x - 7.0f, ny - 7.0f, 14.0f, 14.0f, 1.25f);
-            g.drawLine(x - 3.0f, ny, x + 3.0f, ny, 1.25f); g.drawLine(x, ny - 3.0f, x, ny + 3.0f, 1.25f);
-        }
+        // Pro-Q 4: only a dotted white outline of the filter that a click would create + a small dot on the EQ curve; no fill, no ring
+        juce::Path dashed; const float dl[2] = { 5.0f, 4.0f }; juce::PathStrokeType(1.2f).createDashedStroke(dashed, path.path, dl, 2);
+        g.setColour(juce::Colours::white.withAlpha(0.45f * a)); g.fillPath(dashed);
+        const int ci = std::clamp((int) std::round((x - p.getX()) / kStep), 0, cols - 1);
+        const float cy = yOf(std::clamp((double) curT[(size_t) ci], -(double) curRange, (double) curRange));
+        if (finXY(x, cy)) { g.setColour(juce::Colours::white.withAlpha(0.8f * a)); g.fillEllipse(x - 3.0f, cy - 3.0f, 6.0f, 6.0f); }
     }
     // ---- Spectrum Grab layer: frozen copy of the peak curve (1024 points), drawn over the live spectrum ----
     static juce::Colour grabColour() noexcept { return pal().light ? juce::Colour(0xff0284c7) : juce::Colour(0xff38bdf8); }   // contrasts with the theme
@@ -1046,7 +1044,7 @@ private:
     }
     void showContext(const juce::MouseEvent& e) {
         const auto h = hit(e.position);
-        if (h.valid()) { openBandMenu(h.i, juce::Rectangle<int>(e.getScreenX(), e.getScreenY(), 1, 1)); return; }
+        if (h.valid()) { const auto gp = localPointToGlobal(juce::Point<int>((int) h.x, (int) h.y)); openBandMenu(h.i, juce::Rectangle<int>(gp.x - 9, gp.y - 9, 18, 18)); return; }   // anchored right at the node
         juce::PopupMenu m;
             m.addItem(tr("Paste", "Lipe\310\231te"), !clip().empty(), false, [this] { pasteBands(); });
             m.addItem(tr("Copy all bands", "Copiaz\304\203 toate benzile"), [this] { copyBands(true); });
@@ -1092,7 +1090,7 @@ public:
               for (int t = 0; t < 6; ++t) st.addItem(juce::String::fromUTF8(prefs().ro ? ro[t] : en[t]), true, cur == t, [this, t] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { ps.b[(size_t) i].stereo.commit((float) t); if (ps.b[(size_t) i].link.getBool()) ps.b[(size_t) i].nStereo.commit((float) t); } if (host.commit) host.commit(); });
               st.addSeparator();
               st.addItem(tr("Link Stereo (T + N)", "Link Stereo (T + N)"), true, b.link.getBool(), [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { auto& x = ps.b[(size_t) i]; x.link.commitBool(true); x.nStereo.commit((float) x.stereo.getInt()); x.nPan.commit(x.pan.get()); x.nWidth.commit(x.width.get()); } if (host.commit) host.commit(); });
-              st.addItem(tr("Unlink Stereo (independent T / N)", "Unlink Stereo (T / N independente)"), true, !b.link.getBool(), [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { auto& x = ps.b[(size_t) i]; if (x.link.getBool()) { x.nStereo.commit((float) x.stereo.getInt()); x.nPan.commit(x.pan.get()); x.nWidth.commit(x.width.get()); } x.link.commitBool(false); } if (host.commit) host.commit(); });
+              st.addItem(tr("Unlink Stereo (T / N)", "Unlink Stereo (T / N)"), true, !b.link.getBool(), [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { auto& x = ps.b[(size_t) i]; if (x.link.getBool()) { x.nStereo.commit((float) x.stereo.getInt()); x.nPan.commit(x.pan.get()); x.nWidth.commit(x.width.get()); } x.link.commitBool(false); } if (host.commit) host.commit(); });
               st.addSeparator();
               auto splitSt = [this](int t, int n) { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { auto& x = ps.b[(size_t) i]; x.link.commitBool(false); x.stereo.commit((float) t); x.nStereo.commit((float) n); } if (host.commit) host.commit(); };
               st.addItem("Split: T Mid / N Side", true, !b.link.getBool() && b.stereo.getInt() == 3 && b.nStereo.getInt() == 4, [splitSt] { splitSt(3, 4); });

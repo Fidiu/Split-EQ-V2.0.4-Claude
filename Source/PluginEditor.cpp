@@ -443,6 +443,8 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
         g.setColour((gpuOn ? p.green : p.amber).withAlpha(0.9f)); g.setFont(uiSemi(10.0f));
         g.drawText(gpuOn ? tr("GPU active", "GPU activ") : (prefs().gpu ? tr("CPU (GPU waiting)", "CPU (GPU \303\256n a\310\231teptare)") : tr("CPU active", "CPU activ")), renderLabelX + 52 + 54 + 56, pb.getY() + 6, 150, 24, juce::Justification::centredLeft);
     }
+    // bottom bar: frequency / dB under the mouse (Pro-Q 4 style), between "All bands" and the instance name
+    if (plot && ! hoverTxt.isEmpty()) { const int x0 = bbBands.getRight() + 12, x1 = bbInst.getX() - 12; if (x1 > x0 + 80) { g.setColour(p.text); g.setFont(mono(11.5f)); g.drawText(hoverTxt, x0, bbBands.getY(), x1 - x0, 30, juce::Justification::centredLeft); } }
     // A/B highlight handled by the buttons; hint line over the plot
     if (plot) {
         const auto pb = plot->getBounds(); g.setColour(p.text3); g.setFont(ui(11.0f));
@@ -461,6 +463,7 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
     if (building || isShuttingDown.load(std::memory_order_acquire)) return;
     { const double nowMs = juce::Time::getMillisecondCounterHiRes(); serviceGl(nowMs); watchFocus(nowMs); }
     if (!plot || !panelPtr || !meters) return;
+    { const auto t = plot->hoverReadout(); if (t != hoverTxt) { hoverTxt = t; if (root) root->repaint(bbBands.getRight(), bbBands.getY(), juce::jmax(0, bbInst.getX() - bbBands.getRight()), 30); } }
     plot->glActive.store(glAttached && !gl->failed.load());
     analyzer.setActive(prefs().anPre || prefs().anPost || prefs().anSC); analyzer.setFrozen(prefs().freeze);
 

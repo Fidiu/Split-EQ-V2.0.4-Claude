@@ -37,7 +37,7 @@ public:
         setColour(juce::TextButton::buttonColourId, p.panel2);
         setColour(juce::TextButton::textColourOffId, p.text);
     }
-    juce::Font getPopupMenuFont() override { return uiSemi(12.5f); }
+    juce::Font getPopupMenuFont() override { return uiSemi(12.0f); }
     // frosted-glass tooltips (same family as the popovers); wrapped at 320 px
     static juce::TextLayout tipLayout(const juce::String& text, float maxW) {
         juce::AttributedString a; a.setJustification(juce::Justification::topLeft); a.append(text, uiSemi(11.5f), pal().text);
@@ -71,7 +71,7 @@ public:
         auto r = area.reduced(4, 1);
         if (isHighlighted && isActive) { g.setColour(p.raise); g.fillRoundedRectangle(r.toFloat(), 5.0f); }
         g.setColour(!isActive ? p.text3 : (textColour ? *textColour : p.text));
-        g.setFont(uiSemi(12.5f));
+        g.setFont(uiSemi(12.0f));
         auto tr = r.reduced(8, 0);
         if (isTicked) { g.setColour(p.sky); g.drawText(juce::String::fromUTF8("\342\234\223"), tr.removeFromLeft(14), juce::Justification::centredLeft); }
         else tr.removeFromLeft(14);
@@ -81,9 +81,9 @@ public:
         if (hasSubMenu) { g.setColour(p.text2); g.drawText(">", tr, juce::Justification::centredRight); }
     }
     void getIdealPopupMenuItemSize(const juce::String& text, bool isSeparator, int standardMenuItemHeight, int& idealWidth, int& idealHeight) override {
-        if (isSeparator) { idealWidth = 50; idealHeight = 8; return; }
-        idealHeight = 26;
-        idealWidth = (int) uiSemi(12.5f).getStringWidthFloat(text) + 56;
+        if (isSeparator) { idealWidth = 50; idealHeight = 7; return; }   // 1 px rule with 3 px above and below
+        idealHeight = 22;                                                  // compact rows
+        idealWidth = (int) uiSemi(12.0f).getStringWidthFloat(text) + 38;   // text + check / arrow gutters only: no empty space on the right
         juce::ignoreUnused(standardMenuItemHeight);
     }
     void drawScrollbar(juce::Graphics& g, juce::ScrollBar&, int x, int y, int w, int h, bool isVertical, int thumbStart, int thumbSize, bool, bool) override {
