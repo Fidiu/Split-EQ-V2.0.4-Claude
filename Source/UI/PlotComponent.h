@@ -126,10 +126,10 @@ public:
         if (std::abs(tgtR - curRange) < 0.01f) curRange = tgtR;
         const double now = juce::Time::getMillisecondCounterHiRes();
         if (hover.inside && !drag.active() && !bgPress.active && !grab.on && !sketch.on && prefs().grabOn && prefs().anPost
-            && now - hover.lastMove > 380.0 && now - lastGrabExit > 700.0 && !hover.overHandle && hover.y > P().getY() + P().getHeight() * 0.50f) {   // ~400 ms still, lower half of the plot only
+            && now - hover.lastMove > 420.0 && now - lastGrabExit > 700.0 && !fidiu::ui::isMenuOpen() && !fidiu::ui::menuClosedWithin(900.0) && !hover.overHandle && hover.y > P().getY() + P().getHeight() * 0.50f) {   // ~400 ms still, lower half of the plot only
             enterGrab(false);
         }
-        if (bgPress.active && !bgPress.moved && now - bgPress.t0 > 650.0 && prefs().grabOn) {
+        if (bgPress.active && !bgPress.moved && now - bgPress.t0 > 650.0 && prefs().grabOn && !fidiu::ui::isMenuOpen()) {
             if (enterGrab(true)) { bgPress.active = false; }
         }
         hasSignal = snapData.hasAudio;
@@ -204,10 +204,16 @@ public:
         if (!drag.active()) { tip = {}; piano.hover = -1; hover.h = Handle{}; hover.curve = false; if (grab.on && !grab.perm && grab.leaveAt == 0) grab.leaveAt = juce::Time::getMillisecondCounterHiRes() + 1600.0; }
     }
     void mouseDown(const juce::MouseEvent& e) override {
-        juce::PopupMenu::dismissAllActiveMenus();   // any click on the graph closes an open menu at once
+        // a click that closes a menu ONLY closes it: no Spectrum Grab, no new band, no drag (also covers the click that arrives a few ms after the menu closed itself)
+        const bool closesMenu = fidiu::ui::isMenuOpen() || fidiu::ui::menuClosedWithin(300.0);
+        juce::PopupMenu::dismissAllActiveMenus();
+        ctxPending = false;
+        if (closesMenu) { swallowClick = true; bgPress.active = false; return; }
+        swallowClick = false;
         grabKeyboardFocus();
         const auto pt = e.position; const auto p = P();
-        if (e.mods.isPopupMenu()) { showContext(e); return; }
+        // right-click: the menu opens on the button RELEASE (mouseUp), so the release of the click can never reach / dismiss the freshly opened menu
+        if (e.mods.isPopupMenu()) { ctxPending = true; ctxPos = pt; ctxScreen = { e.getScreenX(), e.getScreenY() }; return; }
         const float axisTop = p.getBottom() + (prefs().piano ? kPianoH : 0.0f);
         if (pt.y > axisTop && pt.x >= p.getX() && pt.x <= p.getRight()) { drag.kind = Drag::Zoom; drag.x0 = pt.x; drag.y0 = pt.y; drag.v0 = VF0; drag.v1 = VF1; drag.fc = fOf(pt.x); return; }
         if (prefs().piano && pt.y >= p.getBottom() && pt.x >= p.getX() && pt.x <= p.getRight()) {
@@ -258,6 +264,8 @@ public:
     void cancelInteraction() { drag = {}; bgPress.active = false; rectSel.active = false; sketch.drawing = false; tip = {}; closeGestures(); }
     ~PlotComponent() override { closeGestures(); }
     void mouseUp(const juce::MouseEvent&) override {
+        if (swallowClick) { swallowClick = false; ctxPending = false; return; }
+        if (ctxPending) { ctxPending = false; showContext(ctxPos, ctxScreen); return; }
         if (drag.kind == Drag::Zoom) { drag = {}; return; }
         if (drag.kind == Drag::Band) {
             const auto d = drag; drag = {}; closeGestures(); tip = {};
@@ -375,12 +383,15 @@ private:
         }
     }
     float targetRange() const {
-        static const float R[4] = { 3, 6, 12, 30 };
-        const int m = prefs().rangeMode; if (m > 0) return R[m - 1];
-        float mx = 0; for (int i = 0; i < cols; ++i) mx = std::max({ mx, std::abs(curT[(size_t) i]), std::abs(curN[(size_t) i]) });
+        // Tiers 3 -> 6 -> 12 -> 30 -> 36 dB. The needed tier follows the largest band gain / EQ-curve peak at once (while dragging too) and falls back when the gains come back
+        // towards 0 dB. Auto picks the needed tier; a fixed preset (3 / 6 / 12 / 30) is a MINIMUM: it never clips a peak, it opens up to the needed tier and returns to the preset.
+        static const float R[5] = { 3, 6, 12, 30, 36 };
+        float mx = 0;
+        for (int i = 0; i < cols; ++i) { const float a = curT[(size_t) i], b2 = curN[(size_t) i]; if (std::isfinite(a)) mx = std::max(mx, std::abs(a)); if (std::isfinite(b2)) mx = std::max(mx, std::abs(b2)); }
         for (auto& b : bv) if (b.on && hasGain(b.type)) mx = std::max({ mx, (float) std::abs(b.tG), (float) std::abs(b.nG) });
-        for (float r : R) if (r >= mx * 1.15f) return r;
-        return 30.0f;
+        float need = R[4]; for (float r : R) if (r >= mx * 1.08f) { need = r; break; }
+        const int m = prefs().rangeMode;
+        return m > 0 ? std::max(R[m - 1], need) : need;
     }
 
     // -------------------- data --------------------
@@ -741,13 +752,13 @@ private:
         const bool dragging = drag.active() && drag.fromGrab && drag.kind == Drag::Band && drag.i >= 0 && drag.i < kNumBands && bv[(size_t) drag.i].on;
         if (dragging || !grabBump.empty()) {
             if ((int) grabBump.size() != cols) grabBump.assign((size_t) std::max(cols, 0), 0.0f);
-            const float k = 1.0f - std::exp(-dt / 70.0f); float mx = 0.0f; const int sIdx = prefs().showT ? 0 : 1;
+            const float k = 1.0f - std::exp(-dt / 22.0f); float mx = 0.0f; const int sIdx = prefs().showT ? 0 : 1;
             for (int i = 0; i < cols; ++i) {
                 float tgt = 0.0f;
-                if (dragging) { const double m = bandDbAt(bv[(size_t) drag.i], colF[(size_t) i], sIdx); tgt = std::isfinite(m) ? (float) std::clamp(m, -24.0, 24.0) * 0.65f : 0.0f; }
+                if (dragging) { const double m = bandDbAt(bv[(size_t) drag.i], colF[(size_t) i], sIdx); tgt = std::isfinite(m) ? yOf(std::clamp(m, -(double) curRange * 3.0, (double) curRange * 3.0)) - yOf(0.0) : 0.0f; }   // PIXELS, 1:1 with the node: the frozen peak moves exactly with the cursor
                 auto& b = grabBump[(size_t) i]; b += (tgt - b) * k; if (!std::isfinite(b)) b = 0.0f; mx = std::max(mx, std::abs(b));
             }
-            if (!dragging && mx < 0.02f) grabBump.clear();
+            if (!dragging && mx < 0.3f) grabBump.clear();
         }
     }
     void drawPreview(juce::Graphics& g) {
@@ -805,8 +816,8 @@ private:
         pLine(area, p.getX(), yBot);
         for (int i = 0; i < cols; ++i) {
             const float live = std::isfinite(dO[(size_t) i]) ? dO[(size_t) i] : -120.0f;
-            const float frozen = grabLayerAt(i) + (bump ? grabBump[(size_t) i] : 0.0f);
-            const float x = p.getX() + (float) i * kStep, y = yS(live + (frozen - live) * e);
+            const float frozen = grabLayerAt(i);
+            const float x = p.getX() + (float) i * kStep, y = yS(live + (frozen - live) * e) + (bump ? grabBump[(size_t) i] * e : 0.0f);   // band gain applied to the frozen curve as a pixel shift (Pro-Q 4)
             if (!finXY(x, y)) continue; yMin = std::min(yMin, y); pLine(line, x, y); pLine(area, x, y);
         }
         if (!line.started) return;
@@ -1062,8 +1073,9 @@ private:
         }
         if (host.selectionChanged) host.selectionChanged(); if (host.commit) host.commit();
     }
-    void showContext(const juce::MouseEvent& e) {
-        const auto h = hit(e.position);
+    bool ctxPending = false, swallowClick = false; juce::Point<float> ctxPos; juce::Point<int> ctxScreen;
+    void showContext(juce::Point<float> pos, juce::Point<int> screen) {
+        const auto h = hit(pos);
         if (h.valid()) { const auto gp = localPointToGlobal(juce::Point<int>((int) h.x, (int) h.y)); openBandMenu(h.i, juce::Rectangle<int>(gp.x - 9, gp.y - 9, 18, 18)); return; }   // anchored right at the node
         juce::PopupMenu m;
             m.addItem(tr("Paste", "Lipe\310\231te"), !clip().empty(), false, [this] { pasteBands(); });
@@ -1071,7 +1083,7 @@ private:
             m.addSeparator();
             m.addItem("EQ Sketch", true, sketch.on, [this] { setSketch(!sketch.on); });
             m.addItem("Spectrum Grab", [this] { if (!enterGrab(true) && host.toast) host.toast(tr("No peaks to grab", "Niciun v\303\242rf de prins")); });
-        fidiu::ui::showMenuIn(m, menuOptions(juce::Rectangle<int>(e.getScreenX(), e.getScreenY(), 1, 1)));
+        fidiu::ui::showMenuIn(m, menuOptions(juce::Rectangle<int>(screen.x, screen.y, 1, 1)));
     }
 public:
     // Pro-Q style node menu (also opened from the quick-edit bubble)

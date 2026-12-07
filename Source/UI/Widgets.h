@@ -15,7 +15,8 @@ inline Palette& pal() { static Palette p = makePalette(kDefaultThemeIndex); retu
 // a counter tells the editor that a menu is open (no GL frame is requested by the 60 Hz timer meanwhile). The counter is trivially destructible (safe at DLL unload);
 // a timestamp guard makes a lost close-callback harmless (the flag expires after 60 s).
 inline std::atomic<int> gMenuOpenCount{ 0 };
-inline std::atomic<double> gMenuOpenSince{ 0.0 };
+inline std::atomic<double> gMenuOpenSince{ 0.0 }, gMenuClosedAt{ 0.0 };
+inline bool menuClosedWithin(double ms) noexcept { const double c = gMenuClosedAt.load(std::memory_order_relaxed); return c > 0.0 && juce::Time::getMillisecondCounterHiRes() - c < ms; }
 inline bool isMenuOpen() noexcept {
     if (gMenuOpenCount.load(std::memory_order_acquire) <= 0) return false;
     if (juce::Time::getMillisecondCounterHiRes() - gMenuOpenSince.load(std::memory_order_relaxed) > 60000.0) { gMenuOpenCount.store(0, std::memory_order_release); return false; }
@@ -26,7 +27,7 @@ inline void showMenuIn(juce::PopupMenu m, juce::PopupMenu::Options o) {
         if (auto* tc = o.getTargetComponent()) if (auto* top = tc->getTopLevelComponent()) o = o.withParentComponent(top);
     gMenuOpenSince.store(juce::Time::getMillisecondCounterHiRes(), std::memory_order_relaxed);
     gMenuOpenCount.fetch_add(1, std::memory_order_acq_rel);
-    m.showMenuAsync(o, [](int) { if (gMenuOpenCount.load() > 0) gMenuOpenCount.fetch_sub(1, std::memory_order_acq_rel); });
+    m.showMenuAsync(o, [](int) { if (gMenuOpenCount.load() > 0) gMenuOpenCount.fetch_sub(1, std::memory_order_acq_rel); gMenuClosedAt.store(juce::Time::getMillisecondCounterHiRes(), std::memory_order_relaxed); });
 }
 inline void setCurrentTheme(int idx) { pal() = makePalette(idx); }
 

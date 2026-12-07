@@ -369,12 +369,16 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
             r = cl;
             for (auto& o : others) if (r.expanded(14.0f).contains(o)) sc += 1000.0f;
             if (! pnl.isEmpty() && r.intersects(pnl)) { const auto ov = r.getIntersection(pnl); sc += 2000.0f + ov.getWidth() * ov.getHeight() * 0.05f; }   // never touch the band panel
-            if (r.expanded(8.0f).contains(juce::Point<float>(hx, hy))) sc += 5000.0f;            // never cover the node itself
+            { const float ddx = std::max({ r.getX() - hx, 0.0f, hx - r.getRight() }), ddy = std::max({ r.getY() - hy, 0.0f, hy - r.getBottom() }); const float dist = std::hypot(ddx, ddy);
+              if (dist < 20.0f) sc += 5000.0f + (20.0f - dist) * 60.0f; }                          // always >= 20 px of clear space between the node circle and the capsule
             if (k >= 2) sc += 40.0f;                                                             // prefer vertical placement
             if (k != bubbleSide) sc += 60.0f;                                                    // hysteresis: avoid flicker while dragging
             if (sc < bestScore) { bestScore = sc; bestSide = k; best = r; }
         }
         bubbleSide = bestSide;
+        // last resort (every side is pinned by an edge): push the capsule vertically until it clears the node by 20 px, even if that leaves the plot area a little
+        if (bestSide < 2) { const float ddx = std::max({ best.getX() - hx, 0.0f, hx - best.getRight() }), ddy = std::max({ best.getY() - hy, 0.0f, hy - best.getBottom() });
+            if (std::hypot(ddx, ddy) < 20.0f) best.setY(bestSide == 0 ? hy - 20.0f - (float) H : hy + 20.0f); }
         const int x = (int) std::round(best.getX()), y = (int) std::round(best.getY());
         // while the cursor is on the bubble it stays perfectly still (no re-evaluation of the side, no flicker)
         const bool hold = bubble->isMouseOver(true) && bubble->getWidth() == W && bubble->getHeight() == H && bubbleBandShown == bubble->band;
