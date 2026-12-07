@@ -105,13 +105,14 @@ void FidiuSplitEQAudioProcessorEditor::attachGl() {
     sGlOwners.fetch_add(1); glToken = true;
     GlGuard::arm();
     gl->lastFrameMs.store(0.0);
-    glContext.setRenderer(this); glContext.setComponentPaintingEnabled(true); glContext.setContinuousRepainting(true);
+    glContext.setRenderer(this); glContext.setComponentPaintingEnabled(true); glContext.setContinuousRepainting(false);   // frames are requested by timerCallback (60 Hz, only while showing): no free-running render loop competing for the WGL driver with other plug-ins' contexts
     glContext.setMultisamplingEnabled(false); glContext.setSwapInterval(1);
     glContext.attachTo(*this);
     glAttachedAt = juce::Time::getMillisecondCounterHiRes(); glHealthySince = 0.0; glAttached = glContext.isAttached();
 }
 
 void FidiuSplitEQAudioProcessorEditor::detachGl() {
+    gl->visible.store(false, std::memory_order_release);
     if (glContext.isAttached()) glContext.detach();
     glContext.setRenderer(nullptr);                  // only legal (and safe) once the render thread has stopped, i.e. AFTER detach()
     glAttached = false; glHealthySince = 0.0;
@@ -123,6 +124,7 @@ void FidiuSplitEQAudioProcessorEditor::detachGl() {
 
 void FidiuSplitEQAudioProcessorEditor::serviceGl(double now) {
     const bool ready = isShowing() && getPeer() != nullptr && getWidth() > 0 && getHeight() > 0;
+    gl->visible.store(ready && !isShuttingDown.load(std::memory_order_acquire), std::memory_order_release);
     if (!ready) { showSince = 0.0; if (glContext.isAttached()) detachGl(); return; }
     if (showSince <= 0.0) showSince = now;
     if (glWanted && !glGaveUp && !glSuspended && !glContext.isAttached() && now - showSince > 450.0) attachGl();
@@ -476,6 +478,8 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
     proc.pushAnalyzeSpectrumFromUI();
     if (proc.smartAnalyze.consumeAutoReadyTrigger()) { proc.applySmartAnalyzeNow(true); commit(); panelPtr->rebind(); }
     plot->tick(); meters->tick(); updateBubble();
+    // the scene was just published by plot->tick(): ask for exactly one GL frame per timer tick (60 Hz), and only while the editor is really on screen
+    if (glContext.isAttached() && isShowing() && getPeer() != nullptr && getWidth() > 0 && getHeight() > 0) glContext.triggerRepaint();
     if ((++uiTick & 3) == 0) {
         panelPtr->refresh(); chT.setOn(prefs().showT); chN.setOn(prefs().showN); chMask.setOn(ps.g.maskingOn.getBool()); chGpu.setOn(plot->glActive.load()); chCpu.setOn(!plot->glActive.load()); chGpu.setButtonText("GPU"); chCpu.setButtonText("CPU");
         bSketch.setOn(plot->sketchOn()); bPiano.setOn(prefs().piano); bA.setOn(proc.getActiveABSlot() == 0); bB.setOn(proc.getActiveABSlot() == 1);

@@ -77,6 +77,18 @@ private:
         for (size_t i = 1; i + 1 < kFine; ++i) { const float cur = w[i]; if (cur < -95.0f) w[i] = 0.2f * prev + 0.6f * cur + 0.2f * w[i + 1]; prev = cur; }
     }
     FineArr workFT{}, workFN{}, fineF{}, fineNF{}, fineTilt{};
+    // Valley bridging (Pro-Q 4 look): the displayed curve is the "tent envelope" E[i] = max_j ( v[j] - kBridgeDbPerBin * |i - j| ).
+    // Every peak keeps its exact level (E[i] == v[i] at a peak) but its skirts fall only 4.5 dB per bin (bins are 1/93 octave apart, so ~1/24 octave = 19 dB):
+    // the valleys between close harmonics are tied together at roughly -25...-35 dB below the neighbouring peaks instead of plunging to the floor.
+    // Two O(n) passes (forward / backward). Skipped below -105 dB so the noise gate / floor behaviour is untouched.
+    static constexpr float kBridgeDbPerBin = 4.5f, kBridgeMinDb = -105.0f;
+    static void bridgeValleys(FineArr& a) noexcept {
+        std::array<float, kFine> e{};
+        for (size_t i = 0; i < kFine; ++i) e[i] = fin(a[i], -150.0f);
+        for (size_t i = 1; i < kFine; ++i) e[i] = std::max(e[i], e[i - 1] - kBridgeDbPerBin);
+        for (size_t i = kFine - 1; i-- > 0;) e[i] = std::max(e[i], e[i + 1] - kBridgeDbPerBin);
+        for (size_t i = 0; i < kFine; ++i) if (e[i] > kBridgeMinDb) a[i] = e[i];
+    }
     std::array<float, kFftWin> histPre{}, histPost{}; FineArr workFPre{}, workFPost{}, peakF{}; std::array<float, kFine> peakHold{};   // peakHold: seconds left before a peak starts to fall
     std::array<float, kFine> avgPT{}, avgPN{}; bool avgInit = false;   // linear-power running average of the fine frames (calms noise-like regions)
     std::array<float, kFft> fineA{}, fineB{};
@@ -264,6 +276,7 @@ private:
                             ft[i] = std::log(std::max(avgPT[i], 1e-13f)) * 4.34294482f; fn[i] = std::log(std::max(avgPN[i], 1e-13f)) * 4.34294482f;
                         }
                     }
+                    bridgeValleys(ft); bridgeValleys(fn);
                     auto upd = [&](FineArr& w, const FineArr& tg) {
                         for (size_t i = 0; i < kFine; ++i) { const float t = fin(tg[i], -124.0f), cur = fin(w[i], -124.0f); w[i] = juce::jlimit(-130.0f, 20.0f, t > cur ? cur + (t - cur) * riseI : std::max(t, cur - decDb * decayFactor(cur))); }
                         smoothLow(w);
@@ -274,6 +287,7 @@ private:
                         proc.copyAnalyzerRings(histPre.data(), histPost.data(), kFftWin);
                         FineArr fp{}, fq{};
                         fineSpectrumHi(histPre, fp, self.sampleRate); fineSpectrumHi(histPost, fq, self.sampleRate);
+                        bridgeValleys(fp); bridgeValleys(fq);
                         upd(workFPre, fp); upd(workFPost, fq);   // raw frames: no 130 ms averaging on the clean Pre / Post curves
                         for (size_t i = 0; i < kFine; ++i) {      // peak hold: freeze 1.8 s after the peak, then fall 20 dB/s
                             const float c = workFPost[i];

@@ -34,6 +34,7 @@ public:
     std::atomic<double> lastFrameMs{ 0.0 };
     std::atomic<bool> failed{ false };
     std::atomic<bool> shuttingDown{ false };   // set by the editor destructor before the context is detached
+    std::atomic<bool> visible{ false };        // written by the editor timer (message thread): editor showing, has a peer and a non-empty size. The GL thread never asks a Component.
 
     void newOpenGLContextCreated() override {
         using namespace juce::gl;
@@ -64,7 +65,8 @@ public:
 
     void renderOpenGL() override {
         using namespace juce::gl;
-        if (shuttingDown.load(std::memory_order_acquire) || failed.load() || !flat || !grad) return;
+        // strict frame guard: only atomics + the already-copied scene are read here; no Component / Font / MouseInputSource is touched on the GL thread
+        if (shuttingDown.load(std::memory_order_acquire) || !visible.load(std::memory_order_acquire) || failed.load() || !flat || !grad || vbo == 0) return;
 
         std::vector<GLLayer> layers; juce::Rectangle<float> plot; juce::Colour page, c0, c1, c2; bool radial = true, valid = false; float rs = 1.0f; int eh = 1, ew = 1;
         {
