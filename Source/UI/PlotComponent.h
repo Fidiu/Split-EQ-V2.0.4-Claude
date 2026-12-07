@@ -402,15 +402,18 @@ private:
     void updateSpectra() {
         // When the sound stops the spectrum does not vanish: it decays smoothly (~22 dB/s) until it sinks below the visible floor.
         const double nowMs = juce::Time::getMillisecondCounterHiRes(); const float dt = (float) juce::jlimit(0.0, 100.0, nowMs - lastSpecMs) * 0.001f; lastSpecMs = nowMs;
-        const float fall = 22.0f * dt; float mx = -200.0f;
+        float mx = -200.0f, mainMax = -200.0f;
         for (int i = 0; i < cols; ++i) {
             const size_t k = (size_t) i;
             if (snapData.hasAudio) { const double f = colF[k]; specT[k] = sampleFine(snapData.fTrans, f); specN[k] = sampleFine(snapData.fTonal, f); specP[k] = sampleBins(snapData.comp, f); specPre[k] = sampleFine(snapData.fPre, f); specPost[k] = sampleFine(snapData.fPost, f); specPeak[k] = sampleFine(snapData.fPeak, f); }
-            else { specT[k] -= fall; specN[k] -= fall; specP[k] -= fall; specPre[k] -= fall; specPost[k] -= fall; specPeak[k] -= fall; }
+            else { auto fl = [&](float& v) { v -= 22.0f * dt * std::max(0.25f, (v + 130.0f) / 110.0f); };   // exponential-like: slows down towards the floor
+                   fl(specT[k]); fl(specN[k]); fl(specP[k]); fl(specPre[k]); fl(specPost[k]); fl(specPeak[k]); }
             for (auto* v : { &specT, &specN, &specP, &specPre, &specPost, &specPeak }) if (!std::isfinite((*v)[k])) (*v)[k] = -100.0f;
-            mx = std::max({ mx, specT[k], specN[k], specP[k] });
+            mx = std::max({ mx, specT[k], specN[k], specP[k] }); mainMax = std::max({ mainMax, specPre[k], specPost[k], specT[k], specN[k] });
         }
-        specAlive = snapData.hasAudio || (mx > -92.0f);
+        specAlive = snapData.hasAudio || (mx > -121.0f);
+        // Alpha fade over the last 18 dB above the floor (Pro-Q 4): the spectrum melts away instead of touching the bottom edge. Peak hold follows the same factor.
+        { const float u = juce::jlimit(0.0f, 1.0f, (mainMax + 120.0f) / 18.0f); specFade = u * u * (3.0f - 2.0f * u); }
     }
     bool hfAnalog() const { return ps.g.hf.getBool(); }   // Cramping-Free HF parameter (default on), same flag the DSP uses in every latency mode
     double bandDbAt(const BV& b, double f, int s) const {
@@ -467,6 +470,7 @@ private:
         else { scene.radial = false; scene.bg0 = pl.plot; scene.bg1 = pl.plot; scene.bg2 = pl.plot; }
         const int aud = ps.g.audition.getInt(); const bool dimN = aud == 1, dimT = aud == 2;
         auto add = [&](const std::vector<float>& arr, juce::Colour c, float fa, float la, float lw, float bottomMul = 0.25f) {
+            if (specFade <= 0.003f) return; fa *= specFade; la *= specFade;
             { bool vis = false; for (int i = 0; i < cols && !vis; ++i) vis = std::isfinite(arr[(size_t) i]) && arr[(size_t) i] > -120.0f; if (!vis) return; }   // nothing above the visible floor: no layer (no contour / fill at the bottom)
             GLLayer L; L.colour = c; L.fillAlpha = fa; L.lineAlpha = la; L.lineWidth = lw; L.baseline = (float) getY() + p.getBottom(); L.fillBottomMul = bottomMul; L.gradTop = (float) getY() + p.getY();
             L.pts.reserve((size_t) cols);
@@ -483,7 +487,7 @@ private:
     }
 public:
     int lastTheme = 0;              // set by the editor when the theme changes
-    double lastSpecMs = 0.0; bool specAlive = false;
+    double lastSpecMs = 0.0; bool specAlive = false; float specFade = 1.0f;
     bool hasSignal = false;         // analyzer shows nothing while no audio is present
     void setThemeIndex(int t) { lastTheme = t; }
 private:
@@ -511,6 +515,8 @@ private:
     // gradients with NaN / Inf or (nearly) coincident end points can break the software renderer: such a gradient is never created
     static bool gradOk(float x1, float y1, float x2, float y2) noexcept { return finXY(x1, y1) && finXY(x2, y2) && std::hypot(x2 - x1, y2 - y1) >= 1.0f; }
     void fillSpectrum(juce::Graphics& g, const std::vector<float>& arr, juce::Colour c, float fillA, float strokeA, float lw = 1.2f, float bottomMul = 0.25f) {
+        if (specFade <= 0.003f) return;
+        fillA *= specFade; strokeA *= specFade;
         const auto p = P(); SPath line; SPath area;
         { bool vis = false; for (int i = 0; i < cols && !vis; ++i) vis = std::isfinite(arr[(size_t) i]) && arr[(size_t) i] > -120.0f; if (!vis) return; }   // everything under the visible floor: draw nothing
         pLine(area, p.getX(), p.getBottom());

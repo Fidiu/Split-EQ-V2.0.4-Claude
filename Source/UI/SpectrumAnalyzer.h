@@ -64,7 +64,18 @@ private:
     std::atomic<bool> active{ true }, throttled{ false }, frozen{ false };
     mutable juce::SpinLock lock; Snapshot snap[2]; int frontIdx = 0; uint64_t seqCounter = 0;
     Arr workT{}, workN{}, workC{}, workH{};
-    static constexpr float kGateTopDb = -122.0f, kGateBottomDb = -128.0f;   // soft-knee noise gate on the raw (pre-tilt) level
+    // Level calibration of the fine (displayed) spectrum: 3 dB lower than before so peaks sit at the same height as Pro-Q 4 (was +18).
+    static constexpr float kLevelOffsetDb = 15.0f;
+    // soft-knee noise gate on the raw (pre-tilt) level. The thresholds moved down by the same 3 dB as the calibration, so the gate still acts at the same physical level.
+    static constexpr float kGateTopDb = -125.0f, kGateBottomDb = -131.0f;
+    // Natural decay: the fall speed is proportional to the distance from the floor (one-pole in the dB domain): full speed (kDecayDbPerSec) at the top,
+    // slowing smoothly towards -120 dB (never below 25 % of the nominal speed so the curve still reaches the floor).
+    static float decayFactor(float cur) noexcept { return std::max(0.25f, (cur + 130.0f) / 110.0f); }
+    // light 3-tap smoothing (0.2 / 0.6 / 0.2) of the low-level part (< -95 dB) only: no rectangular steps in the last 25 dB
+    static void smoothLow(FineArr& w) noexcept {
+        float prev = w[0];
+        for (size_t i = 1; i + 1 < kFine; ++i) { const float cur = w[i]; if (cur < -95.0f) w[i] = 0.2f * prev + 0.6f * cur + 0.2f * w[i + 1]; prev = cur; }
+    }
     FineArr workFT{}, workFN{}, fineF{}, fineNF{}, fineTilt{};
     std::array<float, kFftWin> histPre{}, histPost{}; FineArr workFPre{}, workFPost{}, peakF{}; std::array<float, kFine> peakHold{};   // peakHold: seconds left before a peak starts to fall
     std::array<float, kFine> avgPT{}, avgPN{}; bool avgInit = false;   // linear-power running average of the fine frames (calms noise-like regions)
@@ -143,7 +154,7 @@ private:
         winN.multiplyWithWindowingTable(data, (size_t) nWin);
         fftN.performFrequencyOnlyForwardTransform(data);
         const float fs = (float) (sr > 8000.0 ? sr : 48000.0), fo = (float) N / fs; const int half = N / 2; const float invHalf = 2.0f / (float) nWin;   // amplitude scale follows the WINDOW length, bins follow the padded FFT length
-        auto db = [&](int b) { const int c = juce::jlimit(1, half - 1, b); return juce::jlimit(-160.0f, 12.0f, std::log(std::max(0.0f, fin(data[(size_t) c] * invHalf)) + 1e-9f) * 8.685889638f + 18.0f); };   // raw level, no tilt; floor at -160 so the noise gate can see below -124
+        auto db = [&](int b) { const int c = juce::jlimit(1, half - 1, b); return juce::jlimit(-160.0f, 12.0f, std::log(std::max(0.0f, fin(data[(size_t) c] * invHalf)) + 1e-9f) * 8.685889638f + kLevelOffsetDb); };   // raw level, no tilt; floor at -160 so the noise gate can see below -124
         for (size_t i = 0; i < kFine; ++i) {
             // Below the first resolvable frequency of the window (2 bins of the window length, ~11.7 Hz at 48 kHz / 8192) the level of that point is held: a flat plateau at the left end.
             const float fHold = 2.0f * fs / (float) nWin, fCol = fineF[i] < fHold ? fHold : fineF[i];
@@ -159,7 +170,7 @@ private:
                 // A column at high frequency spans dozens of zero-padded bins, while a harmonic occupies only ~4-6 of them: a power average would dilute it
                 // by 10 dB or more and make the highs sag (tilt looks "cancelled"). Peak-weighted, like a point-sampled analyzer: peaks keep their true level.
                 const float m = pk;   // 100% peak per pixel column (Pro-Q 4)
-                v = juce::jlimit(-160.0f, 12.0f, std::log(m + 1e-9f) * 8.685889638f + 18.0f);
+                v = juce::jlimit(-160.0f, 12.0f, std::log(m + 1e-9f) * 8.685889638f + kLevelOffsetDb);
             }
             // Soft-knee Noise Floor Gate on the RAW level (before the +4.5 dB/oct tilt): >= -122 dB untouched (tilt applied as usual), <= -128 dB sent to -150 dB
             // (dither / residual noise of other plug-ins gone), and in the 6 dB knee in between the tilted value is cross-faded to -150 dB with s = t^2, so the
@@ -253,7 +264,8 @@ private:
                         }
                     }
                     auto upd = [&](FineArr& w, const FineArr& tg) {
-                        for (size_t i = 0; i < kFine; ++i) { const float t = fin(tg[i], -124.0f), cur = fin(w[i], -124.0f); w[i] = juce::jlimit(-130.0f, 20.0f, t > cur ? cur + (t - cur) * riseI : std::max(t, cur - decDb)); }
+                        for (size_t i = 0; i < kFine; ++i) { const float t = fin(tg[i], -124.0f), cur = fin(w[i], -124.0f); w[i] = juce::jlimit(-130.0f, 20.0f, t > cur ? cur + (t - cur) * riseI : std::max(t, cur - decDb * decayFactor(cur))); }
+                        smoothLow(w);
                     };
                     upd(workFT, ft); upd(workFN, fn);
                     // Main curve: same 8192-pt Blackman-Harris analysis, but fed from the clean mono Pre / Post rings (no splitter in the path)
@@ -266,13 +278,14 @@ private:
                             const float c = workFPost[i];
                             if (c >= peakF[i]) { peakF[i] = c; peakHold[i] = kPeakHoldSec; }
                             else if (peakHold[i] > 0.0f) peakHold[i] -= dtSec;
-                            else peakF[i] = std::max(c, peakF[i] - kPeakFallDbPerSec * dtSec);
+                            else peakF[i] = std::max(c, peakF[i] - kPeakFallDbPerSec * dtSec * decayFactor(peakF[i]));
                         }
                     }
                 } else for (size_t i = 0; i < kFine; ++i) {   // no signal: everything keeps falling linearly (same dB/s as the live decay) to the floor
-                    for (auto* w : { &workFT, &workFN, &workFPre, &workFPost }) (*w)[i] = std::max(-124.0f, fin((*w)[i], -124.0f) - decDb);
-                    if (peakHold[i] > 0.0f) peakHold[i] -= dtSec; else peakF[i] = std::max(-124.0f, fin(peakF[i], -124.0f) - kPeakFallDbPerSec * dtSec);
+                    for (auto* w : { &workFT, &workFN, &workFPre, &workFPost }) (*w)[i] = std::max(-124.0f, fin((*w)[i], -124.0f) - decDb * decayFactor(fin((*w)[i], -124.0f)));
+                    if (peakHold[i] > 0.0f) peakHold[i] -= dtSec; else peakF[i] = std::max(-124.0f, fin(peakF[i], -124.0f) - kPeakFallDbPerSec * dtSec * decayFactor(fin(peakF[i], -124.0f)));
                 }
+                for (auto* w : { &workFT, &workFN, &workFPre, &workFPost, &peakF }) smoothLow(*w);
             }
             bool peerOk = false;
             if (!maskOn || peerId == 0) {
