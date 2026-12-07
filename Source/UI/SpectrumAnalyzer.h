@@ -64,7 +64,7 @@ private:
     std::atomic<bool> active{ true }, throttled{ false }, frozen{ false };
     mutable juce::SpinLock lock; Snapshot snap[2]; int frontIdx = 0; uint64_t seqCounter = 0;
     Arr workT{}, workN{}, workC{}, workH{};
-    static constexpr float kNoiseGateDb = -118.0f;   // raw (pre-tilt) level at / below which a bin is treated as noise floor
+    static constexpr float kGateTopDb = -122.0f, kGateBottomDb = -128.0f;   // soft-knee noise gate on the raw (pre-tilt) level
     FineArr workFT{}, workFN{}, fineF{}, fineNF{}, fineTilt{};
     std::array<float, kFftWin> histPre{}, histPost{}; FineArr workFPre{}, workFPost{}, peakF{}; std::array<float, kFine> peakHold{};   // peakHold: seconds left before a peak starts to fall
     std::array<float, kFine> avgPT{}, avgPN{}; bool avgInit = false;   // linear-power running average of the fine frames (calms noise-like regions)
@@ -143,7 +143,7 @@ private:
         winN.multiplyWithWindowingTable(data, (size_t) nWin);
         fftN.performFrequencyOnlyForwardTransform(data);
         const float fs = (float) (sr > 8000.0 ? sr : 48000.0), fo = (float) N / fs; const int half = N / 2; const float invHalf = 2.0f / (float) nWin;   // amplitude scale follows the WINDOW length, bins follow the padded FFT length
-        auto db = [&](int b) { const int c = juce::jlimit(1, half - 1, b); return juce::jlimit(-124.0f, 12.0f, std::log(std::max(0.0f, fin(data[(size_t) c] * invHalf)) + 1e-7f) * 8.685889638f + 18.0f); };
+        auto db = [&](int b) { const int c = juce::jlimit(1, half - 1, b); return juce::jlimit(-160.0f, 12.0f, std::log(std::max(0.0f, fin(data[(size_t) c] * invHalf)) + 1e-9f) * 8.685889638f + 18.0f); };   // raw level, no tilt; floor at -160 so the noise gate can see below -124
         for (size_t i = 0; i < kFine; ++i) {
             // Below the first resolvable frequency of the window (2 bins of the window length, ~11.7 Hz at 48 kHz / 8192) the level of that point is held: a flat plateau at the left end.
             const float fHold = 2.0f * fs / (float) nWin, fCol = fineF[i] < fHold ? fHold : fineF[i];
@@ -159,11 +159,15 @@ private:
                 // A column at high frequency spans dozens of zero-padded bins, while a harmonic occupies only ~4-6 of them: a power average would dilute it
                 // by 10 dB or more and make the highs sag (tilt looks "cancelled"). Peak-weighted, like a point-sampled analyzer: peaks keep their true level.
                 const float m = pk;   // 100% peak per pixel column (Pro-Q 4)
-                v = juce::jlimit(-124.0f, 12.0f, std::log(m + 1e-7f) * 8.685889638f + 18.0f);
+                v = juce::jlimit(-160.0f, 12.0f, std::log(m + 1e-9f) * 8.685889638f + 18.0f);
             }
-            // Noise Floor Gate: a raw level at / below -118 dB (24-bit dither, analogue / residual noise of other plug-ins) is sent straight to -150 dB WITHOUT the +4.5 dB/oct tilt,
-            // so it can no longer be lifted into view at 10-20 kHz; the linear dB/s fall then carries the curve below the visible floor.
-            out[i] = v <= kNoiseGateDb ? -150.0f : juce::jlimit(-124.0f, 6.0f, fin(v + fineTilt[i], -124.0f));
+            // Soft-knee Noise Floor Gate on the RAW level (before the +4.5 dB/oct tilt): >= -122 dB untouched (tilt applied as usual), <= -128 dB sent to -150 dB
+            // (dither / residual noise of other plug-ins gone), and in the 6 dB knee in between the tilted value is cross-faded to -150 dB with s = t^2, so the
+            // tail of a reverb sinks smoothly to the floor instead of ending in a vertical wall.
+            const float tilted = juce::jlimit(-124.0f, 6.0f, fin(v + fineTilt[i], -124.0f));
+            if (v >= kGateTopDb) out[i] = tilted;
+            else if (v <= kGateBottomDb) out[i] = -150.0f;
+            else { const float t = (kGateTopDb - v) / (kGateTopDb - kGateBottomDb); const float k = t * t; out[i] = tilted + (-150.0f - tilted) * k; }
         }
     }
 
