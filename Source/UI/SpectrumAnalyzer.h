@@ -64,6 +64,7 @@ private:
     std::atomic<bool> active{ true }, throttled{ false }, frozen{ false };
     mutable juce::SpinLock lock; Snapshot snap[2]; int frontIdx = 0; uint64_t seqCounter = 0;
     Arr workT{}, workN{}, workC{}, workH{};
+    static constexpr float kNoiseGateDb = -118.0f;   // raw (pre-tilt) level at / below which a bin is treated as noise floor
     FineArr workFT{}, workFN{}, fineF{}, fineNF{}, fineTilt{};
     std::array<float, kFftWin> histPre{}, histPost{}; FineArr workFPre{}, workFPost{}, peakF{}; std::array<float, kFine> peakHold{};   // peakHold: seconds left before a peak starts to fall
     std::array<float, kFine> avgPT{}, avgPN{}; bool avgInit = false;   // linear-power running average of the fine frames (calms noise-like regions)
@@ -160,9 +161,9 @@ private:
                 const float m = pk;   // 100% peak per pixel column (Pro-Q 4)
                 v = juce::jlimit(-124.0f, 12.0f, std::log(m + 1e-7f) * 8.685889638f + 18.0f);
             }
-            // Noise Floor Gate: a raw level at / below -124 dB (dither, residual noise of other plug-ins) is sent straight to -140 dB WITHOUT the +4.5 dB/oct tilt,
+            // Noise Floor Gate: a raw level at / below -118 dB (24-bit dither, analogue / residual noise of other plug-ins) is sent straight to -150 dB WITHOUT the +4.5 dB/oct tilt,
             // so it can no longer be lifted into view at 10-20 kHz; the linear dB/s fall then carries the curve below the visible floor.
-            out[i] = v <= -124.0f ? -140.0f : juce::jlimit(-124.0f, 6.0f, fin(v + fineTilt[i], -124.0f));
+            out[i] = v <= kNoiseGateDb ? -150.0f : juce::jlimit(-124.0f, 6.0f, fin(v + fineTilt[i], -124.0f));
         }
     }
 

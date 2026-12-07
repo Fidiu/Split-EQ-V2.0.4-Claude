@@ -467,6 +467,7 @@ private:
         else { scene.radial = false; scene.bg0 = pl.plot; scene.bg1 = pl.plot; scene.bg2 = pl.plot; }
         const int aud = ps.g.audition.getInt(); const bool dimN = aud == 1, dimT = aud == 2;
         auto add = [&](const std::vector<float>& arr, juce::Colour c, float fa, float la, float lw, float bottomMul = 0.25f) {
+            { bool vis = false; for (int i = 0; i < cols && !vis; ++i) vis = std::isfinite(arr[(size_t) i]) && arr[(size_t) i] > -120.0f; if (!vis) return; }   // nothing above the visible floor: no layer (no contour / fill at the bottom)
             GLLayer L; L.colour = c; L.fillAlpha = fa; L.lineAlpha = la; L.lineWidth = lw; L.baseline = (float) getY() + p.getBottom(); L.fillBottomMul = bottomMul; L.gradTop = (float) getY() + p.getY();
             L.pts.reserve((size_t) cols);
             for (int i = 0; i < cols; ++i) { const float px = (float) getX() + p.getX() + (float) i * kStep; float py = (float) getY() + yS(arr[(size_t) i]); if (!finXY(px, py)) py = L.baseline; L.pts.push_back({ px, py }); }
@@ -511,8 +512,16 @@ private:
     static bool gradOk(float x1, float y1, float x2, float y2) noexcept { return finXY(x1, y1) && finXY(x2, y2) && std::hypot(x2 - x1, y2 - y1) >= 1.0f; }
     void fillSpectrum(juce::Graphics& g, const std::vector<float>& arr, juce::Colour c, float fillA, float strokeA, float lw = 1.2f, float bottomMul = 0.25f) {
         const auto p = P(); SPath line; SPath area;
+        { bool vis = false; for (int i = 0; i < cols && !vis; ++i) vis = std::isfinite(arr[(size_t) i]) && arr[(size_t) i] > -120.0f; if (!vis) return; }   // everything under the visible floor: draw nothing
         pLine(area, p.getX(), p.getBottom());
-        for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * kStep, y = yS(arr[(size_t) i]); pLine(area, x, y); pLine(line, x, y); }
+        const float floorY = p.getBottom() - 1.0f; bool inRun = false;
+        std::vector<SPath> runs; runs.emplace_back();
+        for (int i = 0; i < cols; ++i) {
+            const float x = p.getX() + (float) i * kStep, y = yS(arr[(size_t) i]); pLine(area, x, y);
+            if (y >= floorY) { if (inRun) { runs.emplace_back(); inRun = false; } }      // at / below the floor: no contour (the run is cut here)
+            else { pLine(runs.back(), x, y); inRun = true; }
+        }
+        for (auto& r : runs) if (r.started) { line.path.addPath(r.path); line.started = true; }
         pLine(area, p.getX() + (float) (cols - 1) * kStep, p.getBottom()); area.closeSubPath();
         if (area.started) { const float yt = yS(0.0); if (gradOk(0.0f, yt, 0.0f, p.getBottom())) { juce::Graphics::ScopedSaveState ss(g); g.setGradientFill(juce::ColourGradient(c.withAlpha(fillA), 0.0f, yt, c.withAlpha(fillA * bottomMul), 0.0f, p.getBottom(), false)); g.fillPath(area); } else { g.setColour(c.withAlpha(fillA)); g.fillPath(area); } }
         if (line.started) { g.setColour(c.withAlpha(strokeA)); g.strokePath(line, juce::PathStrokeType(lw, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
