@@ -91,10 +91,10 @@ private:
     // Empirical broadband-noise compensation (calibrated against Pro-Q 4 / SPAN with pink noise): columns that are NOT prominent against their neighbourhood (noise-like) are
     // lowered by up to kNoiseCompDb; prominent peaks (tones, harmonics: >= ~10 dB above the local mean power) are untouched. Set to 0 to disable.
     // Amount: kNoiseCompDb (8 dB) up to 200 Hz, easing (log-frequency) to kNoiseCompHiDb (3 dB) from 8 kHz up: Pro-Q 4 shows a slightly steeper noise slope than a flat compensation gives.
-    static constexpr float kNoiseCompDb = 8.0f, kNoiseCompHiDb = 0.0f; static constexpr int kNoiseCompHalf = 8;
+    static constexpr float kNoiseCompDb = 8.0f, kNoiseCompHiDb = -4.0f; static constexpr int kNoiseCompHalf = 8;
     // Noise-only smoothing (Pro-Q 4 stays 'creamy' on pink noise even at Resolution = Maximum while its tones stay 3 px sharp): noise-like columns are blended (dB domain, so the calibrated
     // level does not move) toward the mean of +-kNoiseSmoothHalf neighbours. Strength kNoiseSmooth: 0 = off, 1 = full. Tones (prominent columns) are untouched.
-    static constexpr float kNoiseSmooth = 0.9f; static constexpr int kNoiseSmoothHalf = 6, kNoiseSmoothMax = 24;
+    static constexpr float kNoiseSmooth = 0.95f; static constexpr int kNoiseSmoothHalf = 9, kNoiseSmoothMax = 28;
     // Window leakage gate: anything more than kLeakDb below the strongest column within +-kLeakHalf columns is window side-lobe skirt, not signal (Pro-Q 4 shows none): cut to the floor.
     static constexpr float kLeakDb = 85.0f; static constexpr int kLeakHalf = 48;
     void noiseComp(FineArr& a) const noexcept {
@@ -103,8 +103,9 @@ private:
         std::array<float, kFine> lmx{};
         for (size_t i = 0; i < kFine; ++i) { const size_t l = i > (size_t) kLeakHalf ? i - (size_t) kLeakHalf : 0, h = std::min(kFine, i + (size_t) kLeakHalf + 1); float m = -200.0f; for (size_t k = l; k < h; ++k) m = std::max(m, fin(a[k], -200.0f)); lmx[i] = m; }
         for (size_t i = 0; i < kFine; ++i) {
-            const float v = fin(a[i], -160.0f); if (v < -100.0f) continue;                                   // the floor / gate region is left alone
-            if (v < lmx[i] - kLeakDb) { a[i] = -130.0f; continue; }                                          // side-lobe skirt of a strong peak
+            const float v = fin(a[i], -160.0f);
+            if (v < lmx[i] - kLeakDb) { a[i] = -130.0f; continue; }                                          // side-lobe skirt of a strong peak (checked first: the skirt lives below -100 dB)
+            if (v < -100.0f) continue;                                                                       // the floor / gate region is left alone
             const size_t lo = i > (size_t) kNoiseCompHalf ? i - (size_t) kNoiseCompHalf : 0, hi = std::min(kFine, i + (size_t) kNoiseCompHalf + 1);
             const double n = (double) (hi - lo), mean = (cs[hi] - cs[lo]) / std::max(1.0, n);                  // local mean power (includes the column itself)
             const float prom = v - (float) (10.0 * std::log10(mean + 1e-16));
