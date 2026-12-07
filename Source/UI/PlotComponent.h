@@ -489,8 +489,9 @@ private:
         if (lastTheme == 0) { scene.radial = true; scene.bg0 = juce::Colour(0xff2b2535); scene.bg1 = juce::Colour(0xff1c1a25); scene.bg2 = juce::Colour(0xff15131b); }
         else { scene.radial = false; scene.bg0 = pl.plot; scene.bg1 = pl.plot; scene.bg2 = pl.plot; }
         const int aud = ps.g.audition.getInt(); const bool dimN = aud == 1, dimT = aud == 2;
-        auto add = [&](const std::vector<float>& arr, juce::Colour c, float fa, float la, float lw, float bottomMul = 0.25f) {
+        auto add = [&](const std::vector<float>& arrIn, juce::Colour c, float fa, float la, float lw, float bottomMul = 0.25f) {
             if (specFade <= 0.003f) return; fa *= specFade; la *= specFade;
+            smoothCurve(arrIn, smBuf); const std::vector<float>& arr = smBuf.size() >= (size_t) cols ? smBuf : arrIn;   // same smoothed points as the CPU path
             { bool vis = false; for (int i = 0; i < cols && !vis; ++i) vis = std::isfinite(arr[(size_t) i]) && arr[(size_t) i] > -120.0f; if (!vis) return; }   // nothing above the visible floor: no layer (no contour / fill at the bottom)
             GLLayer L; L.colour = c; L.fillAlpha = fa; L.lineAlpha = la; L.lineWidth = lw; L.baseline = (float) getY() + p.getBottom(); L.fillBottomMul = bottomMul; L.gradTop = (float) getY() + p.getY();
             L.pts.reserve((size_t) cols);
@@ -534,23 +535,49 @@ private:
     static void pLine(SPath& pa, float x, float y) { if (!finXY(x, y)) return; if (!pa.started) { pa.path.startNewSubPath(x, y); pa.started = true; } else pa.path.lineTo(x, y); }
     // gradients with NaN / Inf or (nearly) coincident end points can break the software renderer: such a gradient is never created
     static bool gradOk(float x1, float y1, float x2, float y2) noexcept { return finXY(x1, y1) && finXY(x2, y2) && std::hypot(x2 - x1, y2 - y1) >= 1.0f; }
-    void fillSpectrum(juce::Graphics& g, const std::vector<float>& arr, juce::Colour c, float fillA, float strokeA, float lw = 1.2f, float bottomMul = 0.25f) {
+    // Light per-pixel smoothing of a display curve (0.25 / 0.5 / 0.25, one pass) on the values already mapped to the pixel columns: removes 1 px spikes and stair-steps.
+    // Display only: the analyzer values, the 10.5 dB calibration and the decay are untouched. Values at / near the floor are left alone (the floor must not be lifted).
+    void smoothCurve(const std::vector<float>& in, std::vector<float>& out) const {
+        const size_t n = (size_t) std::max(cols, 0); out.assign(in.begin(), in.begin() + (std::ptrdiff_t) std::min(n, in.size()));
+        if (out.size() < 3) return;
+        float prev = in[0];
+        for (size_t i = 1; i + 1 < out.size(); ++i) {
+            const float cur = in[i], nxt = in[i + 1];
+            if (std::isfinite(prev) && std::isfinite(cur) && std::isfinite(nxt) && cur > -118.0f) out[i] = 0.25f * prev + 0.5f * cur + 0.25f * nxt;
+            prev = cur;
+        }
+    }
+    // Curved outline through the points: quadratic segments between the mid-points (the points themselves are the control points) = no corners, no stair-steps
+    static void addCurve(juce::Path& path, const std::vector<juce::Point<float>>& v, bool newSub) {
+        if (v.empty()) return;
+        if (newSub) path.startNewSubPath(v[0]); else path.lineTo(v[0]);
+        if (v.size() == 1) return;
+        for (size_t i = 1; i + 1 < v.size(); ++i) { const auto m = (v[i] + v[i + 1]) * 0.5f; path.quadraticTo(v[i], m); }
+        path.lineTo(v.back());
+    }
+    std::vector<float> smBuf;
+    void fillSpectrum(juce::Graphics& g, const std::vector<float>& arrIn, juce::Colour c, float fillA, float strokeA, float lw = 1.2f, float bottomMul = 0.25f) {
         if (specFade <= 0.003f) return;
         fillA *= specFade; strokeA *= specFade;
+        smoothCurve(arrIn, smBuf); const std::vector<float>& arr = smBuf.size() >= (size_t) cols ? smBuf : arrIn;
         const auto p = P(); SPath line; SPath area;
         { bool vis = false; for (int i = 0; i < cols && !vis; ++i) vis = std::isfinite(arr[(size_t) i]) && arr[(size_t) i] > -120.0f; if (!vis) return; }   // everything under the visible floor: draw nothing
-        pLine(area, p.getX(), p.getBottom());
-        const float floorY = p.getBottom() - 1.0f; bool inRun = false;
-        std::vector<SPath> runs; runs.emplace_back();
+        const float floorY = p.getBottom() - 1.0f;
+        std::vector<juce::Point<float>> all, run; all.reserve((size_t) cols); run.reserve((size_t) cols);
+        auto flush = [&] { if (run.size() >= 2) { addCurve(line.path, run, true); line.started = true; } run.clear(); };
         for (int i = 0; i < cols; ++i) {
-            const float x = p.getX() + (float) i * kStep, y = yS(arr[(size_t) i]); pLine(area, x, y);
-            if (y >= floorY) { if (inRun) { runs.emplace_back(); inRun = false; } }      // at / below the floor: no contour (the run is cut here)
-            else { pLine(runs.back(), x, y); inRun = true; }
+            const float x = p.getX() + (float) i * kStep, y = yS(arr[(size_t) i]); if (!finXY(x, y)) continue;
+            all.push_back({ x, y });
+            if (y >= floorY) flush();                                                    // at / below the floor: no contour (the run is cut here)
+            else run.push_back({ x, y });
         }
-        for (auto& r : runs) if (r.started) { line.path.addPath(r.path); line.started = true; }
-        pLine(area, p.getX() + (float) (cols - 1) * kStep, p.getBottom()); area.closeSubPath();
+        flush();
+        if (all.size() >= 2) {                                                            // area: bottom-left corner, curved top, bottom-right corner
+            area.path.startNewSubPath(p.getX(), p.getBottom()); area.started = true; addCurve(area.path, all, false);
+            area.path.lineTo(p.getX() + (float) (cols - 1) * kStep, p.getBottom()); area.closeSubPath();
+        }
         if (area.started) { const float yt = yS(0.0); if (gradOk(0.0f, yt, 0.0f, p.getBottom())) { juce::Graphics::ScopedSaveState ss(g); g.setGradientFill(juce::ColourGradient(c.withAlpha(fillA), 0.0f, yt, c.withAlpha(fillA * bottomMul), 0.0f, p.getBottom(), false)); g.fillPath(area); } else { g.setColour(c.withAlpha(fillA)); g.fillPath(area); } }
-        if (line.started) { g.setColour(c.withAlpha(strokeA)); g.strokePath(line, juce::PathStrokeType(lw, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
+        if (line.started) { g.setColour(c.withAlpha(strokeA)); g.strokePath(line, juce::PathStrokeType(lw * 1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }   // 1.1 -> ~1.35 px
     }
     void drawMasking(juce::Graphics& g) {
         const auto p = P(); const auto& pl = pal();
@@ -726,7 +753,7 @@ private:
             if (g >= -3.0f) { a.type = low ? 1 : 2; a.q = 1.0f; }
             else { a.type = low ? 3 : 4; a.slope = 1; a.q = 1.0f; a.gain = 0.0f; a.freq = fOf(low ? x + 10 : x - 10); }   // cut: same inset as before, so the knee sits at the cursor
         }
-        else if (g <= -10.0f) { a.type = 5; a.q = 16.0f; a.gain = 0.0f; }
+        else if (y >= P().getY() + 0.90f * P().getHeight()) { a.type = 5; a.q = 16.0f; a.gain = 0.0f; }   // Notch zone = last 10 % of the plot height, whatever the Y scale (3 / 6 / 12 / 30 dB)
         else { a.type = 0; a.q = 1.0f; }
         return a;
     }
@@ -772,7 +799,7 @@ private:
             const double f = colF[(size_t) k];
             const double m = eq::magDb(as.type, as.freq, as.q, as.gain, as.slope, f, hfAnalog(), sr());
             if (!std::isfinite(m)) continue;
-            const float xx = p.getX() + (float) k * kStep, yy = yOf(std::clamp(m, -curRange * 1.5, curRange * 1.5));
+            const float xx = p.getX() + (float) k * kStep, yy = yOf(std::clamp(m, -curRange * 2.6, curRange * 2.6));   // the cursor can reach ~-1.9 R at the bottom edge: the Bell tip is never clipped
             if (finXY(xx, yy)) pLine(path, xx, yy);
         }
         if (!path.started) return;
@@ -787,7 +814,10 @@ private:
         juce::ColourGradient fade(juce::Colours::white.withAlpha(0.0f), x - reach, 0.0f, juce::Colours::white.withAlpha(0.0f), x + reach, 0.0f, false);
         fade.addColour(0.5, juce::Colours::white.withAlpha(lineA));
         g.setGradientFill(fade);
-        g.strokePath(path, juce::PathStrokeType(1.3f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        if (hasSelection()) {   // a band is already selected: dashed outline (a plain click on the background will deselect it), like Pro-Q 4
+            juce::Path dashed; const float dl[2] = { 5.0f, 4.0f }; juce::PathStrokeType(1.3f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createDashedStroke(dashed, path, dl, 2);
+            g.fillPath(dashed);
+        } else g.strokePath(path, juce::PathStrokeType(1.3f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         // bright dot with a soft halo on the EQ curve when the cursor is within 18 px of it
         if (finXY(x, cy) && std::abs(y - cy) < 18.0f) {
             const float k = 1.0f - std::abs(y - cy) / 18.0f;

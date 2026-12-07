@@ -42,6 +42,11 @@ public:
         const char* fsFlat = "uniform vec4 c; uniform vec3 gr; varying vec2 v; void main(){ float t = clamp((v.y - gr.x) / max(1.0, gr.y - gr.x), 0.0, 1.0); gl_FragColor = c * mix(1.0, gr.z, t); }";
         const char* fsGrad = "uniform vec2 ctr; uniform vec2 rad; uniform vec4 c0; uniform vec4 c1; uniform vec4 c2; varying vec2 v;"
                              "void main(){ float t = length((v - ctr) / rad); vec4 col = t < 0.52 ? mix(c0, c1, t / 0.52) : mix(c1, c2, min(1.0, (t - 0.52) / 0.48)); gl_FragColor = col; }";
+        // anti-aliased line: a triangle strip along the polyline, every vertex carries its signed distance from the centre line; the fragment shader fades the edge with smoothstep
+        const char* vsAA = "attribute vec2 p; attribute float e; uniform vec2 r; varying float ve; void main(){ ve = e; gl_Position = vec4(p.x / r.x * 2.0 - 1.0, 1.0 - p.y / r.y * 2.0, 0.0, 1.0); }";
+        const char* fsAA = "uniform vec4 c; uniform float hw; varying float ve; void main(){ float a = 1.0 - smoothstep(hw - 0.55, hw + 0.7, abs(ve)); gl_FragColor = c * a; }";
+        aa = std::make_unique<juce::OpenGLShaderProgram>(ctx);
+        if (!(aa->addVertexShader(juce::OpenGLHelpers::translateVertexShaderToV3(vsAA)) && aa->addFragmentShader(juce::OpenGLHelpers::translateFragmentShaderToV3(fsAA)) && aa->link())) aa.reset();   // optional: without it the plain quads are used
         flat = std::make_unique<juce::OpenGLShaderProgram>(ctx);
         grad = std::make_unique<juce::OpenGLShaderProgram>(ctx);
         bool ok = flat->addVertexShader(juce::OpenGLHelpers::translateVertexShaderToV3(vs))
@@ -58,7 +63,7 @@ public:
 
     void openGLContextClosing() override {
         using namespace juce::gl;
-        flat.reset(); grad.reset();
+        flat.reset(); grad.reset(); aa.reset();
         if (vbo) { glDeleteBuffers(1, &vbo); vbo = 0; }
         if (vao && glDeleteVertexArrays != nullptr) { glDeleteVertexArrays(1, &vao); vao = 0; }
     }
@@ -114,8 +119,29 @@ public:
             setU4(*flat, "c", L.colour, L.fillAlpha); setU3(*flat, "gr", L.gradTop * k, L.baseline * k, L.fillBottomMul);
             draw(*flat, v.data(), (int) n * 2, GL_TRIANGLE_STRIP);
 
-            v.clear(); v.reserve((n - 1) * 12);
             const float h = L.lineWidth * 0.5f * k;
+            if (aa) {   // anti-aliased strip (soft 1.25 px edge), same smoothed points as the CPU outline
+                const float w = h + 0.8f; std::vector<float> s; s.reserve(n * 6);
+                for (size_t i = 0; i < n; ++i) {
+                    const size_t a0 = i > 0 ? i - 1 : i, a1 = i + 1 < n ? i + 1 : i;
+                    float dx = (L.pts[a1].x - L.pts[a0].x) * k, dy = (L.pts[a1].y - L.pts[a0].y) * k; const float len = std::max(1e-4f, std::sqrt(dx * dx + dy * dy)); dx /= len; dy /= len;
+                    const float nx = -dy * w, ny = dx * w, x = L.pts[i].x * k, y = L.pts[i].y * k;
+                    s.insert(s.end(), { x + nx, y + ny, w, x - nx, y - ny, -w });
+                }
+                aa->use(); setU2(*aa, "r", W, H); setU4(*aa, "c", L.colour, L.lineAlpha); { juce::OpenGLShaderProgram::Uniform u(*aa, "hw"); if (u.uniformID >= 0) u.set(h); }
+                glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr) (s.size() * sizeof(float)), s.data(), GL_STREAM_DRAW);
+                juce::OpenGLShaderProgram::Attribute ap(*aa, "p"), ae(*aa, "e");
+                if (ap.attributeID >= 0 && ae.attributeID >= 0) {
+                    glEnableVertexAttribArray((GLuint) ap.attributeID); glEnableVertexAttribArray((GLuint) ae.attributeID);
+                    glVertexAttribPointer((GLuint) ap.attributeID, 2, GL_FLOAT, GL_FALSE, 3 * sizeof(float), nullptr);
+                    glVertexAttribPointer((GLuint) ae.attributeID, 1, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (const void*) (2 * sizeof(float)));
+                    glDrawArrays(GL_TRIANGLE_STRIP, 0, (GLsizei) (n * 2));
+                    glDisableVertexAttribArray((GLuint) ap.attributeID); glDisableVertexAttribArray((GLuint) ae.attributeID);
+                }
+                flat->use(); setU2(*flat, "r", W, H);
+                continue;
+            }
+            v.clear(); v.reserve((n - 1) * 12);
             for (size_t i = 0; i + 1 < n; ++i) {
                 const float x0 = L.pts[i].x * k, y0 = L.pts[i].y * k, x1 = L.pts[i + 1].x * k, y1 = L.pts[i + 1].y * k;
                 const float dx = x1 - x0, dy = y1 - y0, len = std::max(1e-4f, std::sqrt(dx * dx + dy * dy)), nx = -dy / len * h, ny = dx / len * h;
@@ -133,7 +159,7 @@ public:
 
 private:
     GLScene& scene; juce::OpenGLContext& ctx;
-    std::unique_ptr<juce::OpenGLShaderProgram> flat, grad;
+    std::unique_ptr<juce::OpenGLShaderProgram> flat, grad, aa;
     GLuint vbo = 0, vao = 0;
 
     static void setU2(juce::OpenGLShaderProgram& p, const char* n, float a, float b) { juce::OpenGLShaderProgram::Uniform u(p, n); if (u.uniformID >= 0) u.set(a, b); }
