@@ -553,9 +553,9 @@ private:
         float prev = in[0];
         for (size_t i = 1; i + 1 < out.size(); ++i) {
             const float cur = in[i], nxt = in[i + 1];
-            // below 2 kHz a very light kernel (0.15 / 0.70 / 0.15) so narrow peaks stay narrow; above 2 kHz the 0.25 / 0.5 / 0.25 kernel
-            const float s = (i < colF.size() && colF[i] < 2000.0) ? 0.15f : 0.25f;
-            if (std::isfinite(prev) && std::isfinite(cur) && std::isfinite(nxt) && cur > -118.0f) out[i] = s * prev + (1.0f - 2.0f * s) * cur + s * nxt;
+            // no smoothing at all below 2.5 kHz (a pure tone keeps its needle: ~3-4 px at 1 kHz on the 8192-pt Hann); 0.25 / 0.5 / 0.25 above, where the bins are dense
+            const float s = 0.25f;
+            if (i < colF.size() && colF[i] >= 2500.0 && std::isfinite(prev) && std::isfinite(cur) && std::isfinite(nxt) && cur > -118.0f) out[i] = s * prev + (1.0f - 2.0f * s) * cur + s * nxt;
             prev = cur;
         }
     }
