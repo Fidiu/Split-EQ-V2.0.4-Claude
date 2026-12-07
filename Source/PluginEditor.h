@@ -91,6 +91,7 @@ private:
     bool glSuspended = false;           // GL detached because another window took the focus; re-attached when we get it back
     bool glToken = false;               // this editor owns the (single) GL context allowed per plugin DLL
     bool glWanted = false, glGaveUp = false; double showSince = 0.0, glHealthySince = 0.0;
+    std::atomic<double> resizeUntilMs{ 0.0 };   // isResizing: no timer-driven GL frame for 120 ms after each resized()
     void attachGl();
     void detachGl();
     void serviceGl(double now);

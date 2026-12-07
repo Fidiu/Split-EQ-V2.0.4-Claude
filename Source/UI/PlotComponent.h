@@ -1094,7 +1094,7 @@ public:
         if (auto* top = getTopLevelComponent()) up = target.getCentreY() > top->getScreenBounds().getCentreY();
         // would a downward menu (about 190 x 420 px, hanging from the target) intersect the band panel? then it opens upwards, never over the panel
         if (host.panelScreenArea) { const auto pa = host.panelScreenArea(); if (!pa.isEmpty() && juce::Rectangle<int>(target.getX() - 10, target.getBottom(), 210, 420).intersects(pa)) up = true; }
-        o = o.withParentComponent(getTopLevelComponent());   // child of the editor: it dies with it and a click on the plot reaches us at once
+        o = o.withParentComponent(fidiu::ui::menuParentFor(const_cast<PlotComponent*>(this)));   // child of the EDITOR (the GL-attached component): painted into the GL frame, so it is visible on GPU too
         return up ? o.withPreferredPopupDirection(juce::PopupMenu::Options::PopupDirection::upwards) : o;
     }
 

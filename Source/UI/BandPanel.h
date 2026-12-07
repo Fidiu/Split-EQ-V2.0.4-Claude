@@ -98,7 +98,7 @@ public:
     void setDynOpen(bool o) { dynOpen = o; if (onLayoutChange) onLayoutChange(); layoutNow(); repaint(); if (onLayoutChange) onLayoutChange(); }   // laid out again after the controls moved: an extended panel that would cover the node jumps above it
     std::function<void()> onLayoutChange;
 
-    static constexpr int kW = 654, kArrow = 8, kMainH = 90, kDynExtra = 117;   // +34 px: the DYNAMIC SIDECHAIN bar under the dynamics controls
+    static constexpr int kW = 654, kArrow = 8, kMainH = 90, kDynExtra = 131;   // +34 px: the DYNAMIC SIDECHAIN bar under the dynamics controls
     int wantedHeight() const { return kArrow + kMainH + (dynOpen ? kDynExtra : 0); }
     void setArrowX(int x) { arrowX = x; repaint(); }
 
@@ -205,9 +205,9 @@ public:
         dynSeg.setBounds(12, dy, 150, 24); dynPower.setBounds(12, dy + 28, 28, 28); dynMode.setBounds(46, dy + 30, 116, 24);
         // secondary controls in two groups of three (Range / Ceiling / Threshold | Ratio / Attack / Release) split by a thin vertical rule
         int kx = 12 + 150 + 6 + 92 + 6; dynGroupX = kx;
-        for (size_t i = 0; i < dKnobs.size(); ++i) { auto& k = dKnobs[i]; if (i == 3) kx += 14; k->setVisible(dynOpen); k->setBounds(kx, dy, 58, 78); kx += 58; }
+        for (size_t i = 0; i < dKnobs.size(); ++i) { auto& k = dKnobs[i]; if (i == 3) kx += 14; k->setVisible(dynOpen); k->setBounds(kx, dy, 60, 92); kx += 60; }
         scopeSeg.setVisible(dynOpen); sourceSeg.setVisible(dynOpen);
-        { const int sy = dy + 88, srcW = 196, scW = 160; const int srcX = kW - 12 - srcW; sourceSeg.setBounds(srcX, sy, srcW, 24); scopeSeg.setBounds(srcX - 8 - scW, sy, scW, 24); }
+        { const int sy = dy + 102, srcW = 196, scW = 160; const int srcX = kW - 12 - srcW; sourceSeg.setBounds(srcX, sy, srcW, 24); scopeSeg.setBounds(srcX - 8 - scW, sy, scW, 24); }
         repaint();
     }
     // hit-testing: the transparent arrow margin must not eat clicks on the plot
@@ -260,13 +260,13 @@ private:
     void paintDynRow(juce::Graphics& g) {
         const auto& p = pal(); const int dy = kArrow + 8; auto& D = dynParams(); const bool en = dynEnabled();
         {   // DYNAMIC SIDECHAIN bar: separator, label + current state (e.g. "In-Band - Split"); the two segmented groups are child components on the right
-            g.setColour(p.line.withAlpha(0.8f)); g.fillRect(12.0f, (float) dy + 83.0f, (float) kW - 24.0f, 1.0f);
+            g.setColour(p.line.withAlpha(0.8f)); g.fillRect(12.0f, (float) dy + 97.0f, (float) kW - 24.0f, 1.0f);
             const auto& b = ps.b[(size_t) plot.sel]; const int sc = juce::jlimit(0, 1, b.scScope.getInt()), so = juce::jlimit(0, 2, b.scSource.getInt());
-            g.setColour(p.text); g.setFont(uiBold(10.5f)); g.drawText(tr("DYNAMIC SIDECHAIN", "SIDECHAIN DINAMIC"), 12, dy + 88, 150, 24, juce::Justification::centredLeft);
+            g.setColour(p.text); g.setFont(uiBold(10.5f)); g.drawText(tr("DYNAMIC SIDECHAIN", "SIDECHAIN DINAMIC"), 12, dy + 102, 150, 24, juce::Justification::centredLeft);
             static const char* scN[2] = { "Broadband", "In-Band" }; static const char* soN[3] = { "All", "Split", "External" };
             const bool noExt = so == 2 && !proc.externalSidechainBusEnabled.load();
             g.setFont(mono(10.5f)); g.setColour(noExt ? p.coral : p.amber);
-            g.drawText(juce::String(scN[sc]) + juce::String::fromUTF8(" \342\200\242 ") + soN[so] + (noExt ? juce::String(" (no input)") : juce::String()), 150 + (prefs().ro ? 20 : 0), dy + 88, 124, 24, juce::Justification::centredLeft, true);
+            g.drawText(juce::String(scN[sc]) + juce::String::fromUTF8(" \342\200\242 ") + soN[so] + (noExt ? juce::String(" (no input)") : juce::String()), 150 + (prefs().ro ? 20 : 0), dy + 102, 124, 24, juce::Justification::centredLeft, true);
         }
         {   // thin vertical rule between the two knob groups (no headings)
             g.setColour(p.line.withAlpha(0.7f)); g.fillRect((float) (dynGroupX + 3 * 58 + 6), (float) dy + 6.0f, 1.0f, 66.0f);

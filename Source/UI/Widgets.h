@@ -22,9 +22,14 @@ inline bool isMenuOpen() noexcept {
     if (juce::Time::getMillisecondCounterHiRes() - gMenuOpenSince.load(std::memory_order_relaxed) > 60000.0) { gMenuOpenCount.store(0, std::memory_order_release); return false; }
     return true;
 }
+// The editor marks itself with this property: it is the component the OpenGLContext is attached to, so a menu parented to it is painted INTO the GL frame
+// (componentPainting) and therefore appears above the GL surface. The top-level component is the host's wrapper and sits BEHIND the GL child window.
+inline juce::Component* menuParentFor(juce::Component* c) {
+    for (auto* p = c; p != nullptr; p = p->getParentComponent()) if (p->getProperties().contains("fidiuMenuHost")) return p;
+    return c != nullptr ? c->getTopLevelComponent() : nullptr;
+}
 inline void showMenuIn(juce::PopupMenu m, juce::PopupMenu::Options o) {
-    if (o.getParentComponent() == nullptr)
-        if (auto* tc = o.getTargetComponent()) if (auto* top = tc->getTopLevelComponent()) o = o.withParentComponent(top);
+    if (auto* tc = o.getTargetComponent()) o = o.withParentComponent(menuParentFor(tc));
     gMenuOpenSince.store(juce::Time::getMillisecondCounterHiRes(), std::memory_order_relaxed);
     gMenuOpenCount.fetch_add(1, std::memory_order_acq_rel);
     m.showMenuAsync(o, [](int) { if (gMenuOpenCount.load() > 0) gMenuOpenCount.fetch_sub(1, std::memory_order_acq_rel); gMenuClosedAt.store(juce::Time::getMillisecondCounterHiRes(), std::memory_order_relaxed); });
@@ -397,15 +402,15 @@ public:
         g.drawLine(cx + std::sin(ang) * (pr * 0.35f), cy - std::cos(ang) * (pr * 0.35f), cx + std::sin(ang) * pr, cy - std::cos(ang) * pr, 2.0f);
         // value + label
         auto tb = b.withTrimmedTop(ring + 1);
-        auto vr = tb.removeFromTop(15);
+        auto vr = tb.removeFromTop(17);
         if (!editor.isVisible()) {
             g.setColour(p.light ? p.text : juce::Colour(0xffF8FAFC)); g.setFont(mono(12.5f));   // crisp white values
             const float v = cfg.param.get();
             const auto txt = aut ? tr("Auto", "Auto") : (cfg.fmt ? cfg.fmt(v) : juce::String(v, 2));
             g.drawText(txt, vr, juce::Justification::centred, false);
         }
-        g.setColour(p.light ? p.text2 : juce::Colour(0xff9AA5B4)); g.setFont(uiBold(10.0f));
-        g.drawText(cfg.label.toUpperCase(), tb.removeFromTop(12), juce::Justification::centred, false);
+        g.setColour(p.light ? p.text2 : juce::Colour(0xffB9C3D1).withAlpha(0.92f)); g.setFont(uiBold(10.0f));   // brighter (alpha ~0.85-0.9 of the text colour) and a taller text row: no clipping
+        g.drawText(cfg.label.toUpperCase(), tb.removeFromTop(16).expanded(2.0f, 0.0f), juce::Justification::centred, false);
         if (cfg.autoParam.valid()) {
             auto ar = juce::Rectangle<float>(b.getCentreX() - 12, b.getBottom() - 13, 24, 12);
             g.setColour(aut ? p.green.withAlpha(0.2f) : juce::Colours::black.withAlpha(0.25f)); g.fillRoundedRectangle(ar, 5.0f);

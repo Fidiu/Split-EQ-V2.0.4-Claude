@@ -39,6 +39,7 @@ FidiuSplitEQAudioProcessorEditor::FidiuSplitEQAudioProcessorEditor(FidiuSplitEQA
     : juce::AudioProcessorEditor(&p), proc(p), ps(p.apvts), analyzer(p)
 {
     setOpaque(false);
+    getProperties().set("fidiuMenuHost", true);   // menus are parented to the editor (the GL-attached component), see fidiu::ui::menuParentFor()
     setCurrentTheme(fidiu::ui::sanitizeThemeIndex(proc.uiTheme.load()));
     (void) prefs();
     analyzer.start();
@@ -215,7 +216,10 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     chMask.textFn([this] { auto id = proc.getSelectedMaskingPeerId(); auto n = id ? fidiu::InstanceRegistry::getInstance().getDisplayNameForId(id) : juce::String(); return (ps.g.maskingOn.getBool() && n.isNotEmpty()) ? tr("Masking", "Mascare") + "  vs " + n : tr("Masking", "Mascare"); }); chMask.onClick = [this] { showPop(8, chMask); };
     chGpu.onClick = [this] { prefs().gpu = true; prefs().save(); updateGl(); toast(tr("Rendering: GPU (OpenGL)", "Randare: GPU (OpenGL)")); };
     static const int rangeModes[5] = { 0, 1, 2, 3, 4 }; juce::ignoreUnused(rangeModes);
-    bRange.chevron(); bRange.textFn([] { static const char* n[5] = { "Auto", "3 dB", "6 dB", "12 dB", "30 dB" }; return juce::String(n[prefs().rangeMode]); });
+    bRange.chevron(); bRange.textFn([this] { static const char* n[5] = { "Auto", "3 dB", "6 dB", "12 dB", "30 dB" }; static const float pr[5] = { 0, 3, 6, 12, 30 }; const int m = prefs().rangeMode;
+        const int cur = plot ? (int) std::lround(plot->currentRange()) : 0;   // effective range: shows the real scale while it is auto-expanded (e.g. "30 dB" when a band went past +12)
+        if (m == 0) return cur > 0 ? juce::String("Auto ") + juce::String(cur) : juce::String("Auto");
+        return cur > (int) pr[m] ? juce::String(cur) + " dB" : juce::String(n[m]); });
     bRange.onClick = [this] { juce::PopupMenu m; static const char* n[5] = { "Auto", "3 dB", "6 dB", "12 dB", "30 dB" };
         for (int i = 0; i < 5; ++i) m.addItem(n[i], true, prefs().rangeMode == i, [i] { prefs().rangeMode = i; prefs().save(); });
         fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&bRange)); };
@@ -296,6 +300,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
 
 // ------------------------------------------------------------------------------------------------ layout
 void FidiuSplitEQAudioProcessorEditor::resized() {
+    resizeUntilMs.store(juce::Time::getMillisecondCounterHiRes() + 120.0, std::memory_order_relaxed);   // isResizing: swap chain is being re-created, skip GL frames meanwhile
     if (!root) return;
     scale = (float) getWidth() / (float) kW;
     root->setBounds(0, 0, kW, kH); root->setTransform(juce::AffineTransform::scale(scale));
@@ -491,7 +496,7 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
     if (proc.smartAnalyze.consumeAutoReadyTrigger()) { proc.applySmartAnalyzeNow(true); commit(); panelPtr->rebind(); }
     plot->tick(); meters->tick(); updateBubble();
     // the scene was just published by plot->tick(): ask for exactly one GL frame per timer tick (60 Hz), and only while the editor is really on screen
-    if (!fidiu::ui::isMenuOpen() && glContext.isAttached() && isShowing() && getPeer() != nullptr && getWidth() > 0 && getHeight() > 0) glContext.triggerRepaint();   // no timer-driven GL frame while a menu is open
+    if (!fidiu::ui::isMenuOpen() && juce::Time::getMillisecondCounterHiRes() > resizeUntilMs.load(std::memory_order_relaxed) && glContext.isAttached() && isShowing() && getPeer() != nullptr && getWidth() > 0 && getHeight() > 0) glContext.triggerRepaint();   // no timer-driven GL frame while a menu is open
     if ((++uiTick & 3) == 0) {
         panelPtr->refresh(); chT.setOn(prefs().showT); chN.setOn(prefs().showN); chMask.setOn(ps.g.maskingOn.getBool()); chGpu.setOn(plot->glActive.load()); chCpu.setOn(!plot->glActive.load()); chGpu.setButtonText("GPU"); chCpu.setButtonText("CPU");
         bSketch.setOn(plot->sketchOn()); bPiano.setOn(prefs().piano); bA.setOn(proc.getActiveABSlot() == 0); bB.setOn(proc.getActiveABSlot() == 1);
