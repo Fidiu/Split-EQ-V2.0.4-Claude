@@ -409,14 +409,14 @@ private:
             b.grT = sm(smGrT[(size_t) i], b.grT); b.grN = sm(smGrN[(size_t) i], b.grN);
         }
     }
-    // Column aggregation: when a pixel column covers more than one fine bin (view zoomed out / narrow plot) the MAXIMUM of those bins is taken (peaks keep their true level);
-    // when it covers less, the curve is interpolated as before. [f0, f1] = the column's frequency span (geometric half-way to the neighbours).
+    // Column aggregation: when a pixel column covers more than one fine bin (view zoomed out / narrow plot) their mean POWER is taken (broadband noise keeps its true level,
+    // no +8...12 dB "max of noise" bias); when it covers less, the curve is interpolated. [f0, f1] = the column's frequency span (geometric half-way to the neighbours).
     static float sampleFineMax(const SpectrumAnalyzer::FineArr& a, double f0, double f1) {
         const double k = (double) (a.size() - 1) / std::log(2000.0);
         const double t0 = std::clamp(std::log(std::max(f0, 10.0) / 10.0) * k, 0.0, (double) (a.size() - 1)), t1 = std::clamp(std::log(std::max(f1, 10.0) / 10.0) * k, 0.0, (double) (a.size() - 1));
         if (t1 - t0 <= 1.0) return sampleFine(a, std::sqrt(std::max(f0, 10.0) * std::max(f1, 10.0)));
-        float m = -200.0f; for (int i = (int) std::floor(t0); i <= (int) std::ceil(t1) && i < (int) a.size(); ++i) m = std::max(m, a[(size_t) i]);
-        return m;
+        double s = 0.0; int n = 0; for (int i = (int) std::floor(t0); i <= (int) std::ceil(t1) && i < (int) a.size(); ++i) { s += std::pow(10.0, (double) std::clamp(a[(size_t) i], -160.0f, 40.0f) * 0.1); ++n; }
+        return n > 0 ? (float) (10.0 * std::log10(s / n + 1e-16)) : -160.0f;
     }
     static float sampleFine(const SpectrumAnalyzer::FineArr& a, double f) {
         const double t = std::clamp(std::log(f / 10.0) / std::log(2000.0), 0.0, 1.0) * (double) (a.size() - 1);
@@ -553,7 +553,9 @@ private:
         float prev = in[0];
         for (size_t i = 1; i + 1 < out.size(); ++i) {
             const float cur = in[i], nxt = in[i + 1];
-            if (std::isfinite(prev) && std::isfinite(cur) && std::isfinite(nxt) && cur > -118.0f) out[i] = 0.25f * prev + 0.5f * cur + 0.25f * nxt;
+            // below 2 kHz a very light kernel (0.15 / 0.70 / 0.15) so narrow peaks stay narrow; above 2 kHz the 0.25 / 0.5 / 0.25 kernel
+            const float s = (i < colF.size() && colF[i] < 2000.0) ? 0.15f : 0.25f;
+            if (std::isfinite(prev) && std::isfinite(cur) && std::isfinite(nxt) && cur > -118.0f) out[i] = s * prev + (1.0f - 2.0f * s) * cur + s * nxt;
             prev = cur;
         }
     }

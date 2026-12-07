@@ -29,7 +29,7 @@ public:
     explicit SpectrumAnalyzer(FidiuSplitEQAudioProcessor& p)
         : juce::Thread("Fidiu Spectrum Analyzer"), proc(p), fft(FidiuSplitEQAudioProcessor::kFftOrder),
           window((size_t) kFft, juce::dsp::WindowingFunction<float>::hann),
-          fftHi(14), windowHi((size_t) kFftWin, juce::dsp::WindowingFunction<float>::blackmanHarris)   // -92 dB sidelobes: no leakage "skirts" or hash between harmonics
+          fftHi(14), windowHi((size_t) kFftWin, juce::dsp::WindowingFunction<float>::hann)   // Hann: main lobe 2x narrower than Blackman-Harris (a pure tone is a thin needle). JUCE normalises the table to unity DC gain, i.e. the coherent gain is already compensated (no extra +6 dB)
     {
         speedP = proc.apvts.getRawParameterValue("analyzerSpeed");
         maskP = proc.apvts.getRawParameterValue("maskingOn");
@@ -67,6 +67,7 @@ private:
     // Level calibration of the fine (displayed) spectrum: 3 dB lower than before so peaks sit at the same height as Pro-Q 4 (was +18; -3, -2.5 and -2 dB after three comparisons with Pro-Q 4).
     static constexpr float kLevelOffsetDb = 16.0f;   // +5.5 dB after the side-by-side test with Pro-Q 4 (peaks sat ~5.5 dB lower)
     // soft-knee noise gate on the raw (pre-tilt) level. The thresholds moved down by the same 3 dB as the calibration, so the gate still acts at the same physical level.
+    static constexpr float kAggRmsWeight = 0.85f;   // 0.85 * rms + 0.15 * peak when a fine column covers several FFT bins (1.0 = pure RMS, 0.0 = the old pure peak)
     static constexpr float kGateTopDb = -124.0f, kGateBottomDb = -130.0f;   // moved up by the same +5.5 dB: the gate still acts at the same physical level
     // Natural decay: the fall speed is proportional to the distance from the floor (one-pole in the dB domain): full speed (kDecayDbPerSec) at the top,
     // slowing smoothly towards -120 dB (never below 25 % of the nominal speed so the curve still reaches the floor).
@@ -188,7 +189,8 @@ private:
                 float sq = 0, pk = 0; int n = 0; for (int b = b0; b <= b1; ++b) { const float m = fin(data[(size_t) b] * invHalf); sq += m * m; pk = std::max(pk, m); ++n; }
                 // A column at high frequency spans dozens of zero-padded bins, while a harmonic occupies only ~4-6 of them: a power average would dilute it
                 // by 10 dB or more and make the highs sag (tilt looks "cancelled"). Peak-weighted, like a point-sampled analyzer: peaks keep their true level.
-                const float m = pk;   // 100% peak per pixel column (Pro-Q 4)
+                // column with several bins: mostly the RMS (mean power) so broadband noise sits at its true level, a little of the peak so tones keep (most of) their height
+                const float rms = std::sqrt(sq / (float) juce::jmax(1, n)), m = kAggRmsWeight * rms + (1.0f - kAggRmsWeight) * pk;
                 v = juce::jlimit(-160.0f, 12.0f, std::log(m + 1e-9f) * 8.685889638f + kLevelOffsetDb);
             }
             // Soft-knee Noise Floor Gate on the RAW level (before the +4.5 dB/oct tilt): >= -122 dB untouched (tilt applied as usual), <= -128 dB sent to -150 dB
