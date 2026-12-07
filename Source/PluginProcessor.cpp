@@ -782,6 +782,7 @@ int FidiuSplitEQAudioProcessor::copyFftSamplesWithPos(std::array<float, kFftSize
 }
 
 bool FidiuSplitEQAudioProcessor::copyAnalyzerRings(float* pre, float* post, int n) const noexcept {
+    if (pre == nullptr || post == nullptr || n <= 0) return false;
     n = std::clamp(n, 1, kAnaRing / 2);
     constexpr int mask = kAnaRing - 1;
     for (int attempt = 0; attempt < 3; ++attempt) {
@@ -798,6 +799,9 @@ bool FidiuSplitEQAudioProcessor::copyAnalyzerRings(float* pre, float* post, int 
 }
 
 void FidiuSplitEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
+    // Block the audio thread out of processBlock() while buffers / DSP state are rebuilt (host re-routing can call prepareToPlay while a block is still running)
+    isPrepared.store(false);
+    for (int i = 0; i < 500 && inProcess.load() > 0; ++i) juce::Thread::sleep(1);   // bounded wait (max ~0.5 s)
     currentSampleRate = sampleRate > 8000.0 ? sampleRate : 48000.0;
     if (sharedAudioBuffer) {
         sharedAudioBuffer->sampleRate.store(currentSampleRate, std::memory_order_relaxed);
@@ -827,6 +831,7 @@ void FidiuSplitEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPer
     smoothSoloMix = 0.0;
     smoothBandSoloTransGain.fill(0.0);
     smoothBandSoloTonalGain.fill(0.0);
+    isPrepared.store(true);   // everything above is allocated and initialised
 }
 
 void FidiuSplitEQAudioProcessor::handleAsyncUpdate() {
@@ -849,8 +854,19 @@ bool FidiuSplitEQAudioProcessor::isBusesLayoutSupported(const BusesLayout& layou
     return true;
 }
 
+namespace {
+// RAII marker for a running processBlock(). seq_cst on both sides (Dekker pattern with prepareToPlay): either prepare sees us and waits, or we see isPrepared == false and leave.
+struct ProcessGuard {
+    std::atomic<int>& counter; bool ok;
+    ProcessGuard(const std::atomic<bool>& prepared, std::atomic<int>& c) noexcept : counter(c) { counter.fetch_add(1); ok = prepared.load(); }
+    ~ProcessGuard() { counter.fetch_sub(1); }
+};
+}
+
 void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer, juce::MidiBuffer&) {
     juce::ScopedNoDenormals noDenormals;
+    const ProcessGuard pg(isPrepared, inProcess);
+    if (!pg.ok) return;   // not prepared / being re-prepared: buffer untouched (pass-through)
 
     const int totalBufCh = buffer.getNumChannels();
     const int numSamples = buffer.getNumSamples();
@@ -870,6 +886,9 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         || outIdxL < 0 || outIdxL >= totalBufCh || outIdxR < 0 || outIdxR >= totalBufCh) {
         return;
     }
+    // never write through a null channel pointer (host routing changes / empty buffers)
+    if (buffer.getReadPointer(inIdxL) == nullptr || buffer.getReadPointer(inIdxR) == nullptr
+        || buffer.getWritePointer(outIdxL) == nullptr || buffer.getWritePointer(outIdxR) == nullptr) return;
 
     // Safely resolve optional external sidechain bus (bus 1) for mono or stereo DAW routing
     bool hasSC = false;
@@ -1286,6 +1305,8 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
 
 void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
     juce::ScopedNoDenormals noDenormals;
+    const ProcessGuard pg(isPrepared, inProcess);
+    if (!pg.ok) return;
     const int numCh = buffer.getNumChannels();
     const int numSamples = buffer.getNumSamples();
     if (numCh <= 0 || numSamples <= 0) return;
@@ -1304,6 +1325,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
         channelPtrs[ch] = scratchDoubleBuffer.getWritePointer(ch);
         const auto* src = buffer.getReadPointer(ch);
         auto* dst = channelPtrs[ch];
+        if (dst == nullptr || src == nullptr) return;   // scratch could not grow / empty host channel: leave the buffer untouched
         for (int n = 0; n < numSamples; ++n) dst[n] = static_cast<double>(src[n]);
     }
 
@@ -1318,6 +1340,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
         if (outIdx >= 0 && outIdx < safeCh) {
             const auto* src = channelPtrs[outIdx];
             auto* dst = buffer.getWritePointer(outIdx);
+            if (src == nullptr || dst == nullptr) continue;
             for (int n = 0; n < numSamples; ++n) dst[n] = static_cast<float>(src[n]);
         }
     }

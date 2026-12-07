@@ -25,6 +25,9 @@ public:
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
+    // Audio-thread safety: false while prepareToPlay() is (re)building buffers / DSP state; processBlock() leaves the buffer untouched (pass-through) until it is true.
+    std::atomic<bool> isPrepared{ false };
+    std::atomic<int> inProcess{ 0 };   // number of processBlock() calls currently running (prepareToPlay waits for 0 before touching shared state)
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     void updateTrackProperties(const TrackProperties& properties) override;
 

@@ -196,6 +196,7 @@ private:
         auto& reg = fidiu::InstanceRegistry::getInstance();
         while (!threadShouldExit()) {
             if (!active.load(std::memory_order_relaxed)) { wait(220); continue; }
+            if (!proc.isPrepared.load(std::memory_order_acquire)) { wait(50); continue; }   // processor is (re)building its buffers: do not touch the rings
             const int speed = juce::jlimit(0, 2, (int) (speedP ? speedP->load() : 1.0f));
             const bool maskOn = maskP && maskP->load() > 0.5f;
             const uint64_t selfId = proc.getInstanceId(), peerId = proc.getSelectedMaskingPeerId();
@@ -324,7 +325,7 @@ private:
             }
             // hop of 1024 samples on the 8192-point Blackman-Harris window (87.5 % overlap): one analysis every ~21 ms at 48 kHz, so harmonics gliding between bins
             // never jump and the scalloping ripple is averaged out by the next frames
-            const double srNow = proc.getSampleRateSafe(); const int hopMs = juce::jlimit(10, 40, (int) std::round(1024.0 * 1000.0 / (srNow > 8000.0 ? srNow : 48000.0)));
+            const double srRaw = proc.getSampleRateSafe(); const double srNow = (std::isfinite(srRaw) && srRaw > 8000.0) ? srRaw : 48000.0; const int hopMs = juce::jlimit(10, 40, (int) std::round(1024.0 * 1000.0 / srNow));   // never 0 / NaN
             wait(throttled.load(std::memory_order_relaxed) ? 90 : hopMs);
         }
     }
