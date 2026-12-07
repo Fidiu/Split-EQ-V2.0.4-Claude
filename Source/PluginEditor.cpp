@@ -103,6 +103,13 @@ void FidiuSplitEQAudioProcessorEditor::updateGl() {
 
 namespace { std::atomic<int> sGlOwners { 0 }; }   // trivially destructible: safe at DLL unload
 
+// JUCE 8 has no JUCE_DIRECT2D switch: Component::createNewPeer() builds every Windows peer with rendering engine 1 (Direct2D / DXGI swap chain). Next to another plug-in's
+// GPU context in the same host process (FabFilter Pro-Q 4 in FL Studio) that DXGI path crashed inside dxgi.dll even in CPU mode, so the peer is switched to engine 0
+// (the classic GDI software renderer, no DXGI) as soon as it exists, and again whenever the peer is re-created.
+void FidiuSplitEQAudioProcessorEditor::forceSoftwareRenderer() {
+    if (auto* pe = getPeer()) if (pe->getCurrentRenderingEngine() != 0) pe->setCurrentRenderingEngine(0);
+}
+
 void FidiuSplitEQAudioProcessorEditor::attachGl() {
     if (glContext.isAttached() || building || isShuttingDown.load(std::memory_order_acquire)) return;
     // Only ONE OpenGL context per plugin DLL at a time: a second editor (floating peer window) renders on the CPU, which keeps the
@@ -134,6 +141,7 @@ void FidiuSplitEQAudioProcessorEditor::detachGl() {
 }
 
 void FidiuSplitEQAudioProcessorEditor::serviceGl(double now) {
+    forceSoftwareRenderer();   // cheap (one virtual call): also covers a peer re-created by the host
     const bool ready = isShowing() && getPeer() != nullptr && getWidth() > 0 && getHeight() > 0;
     gl->visible.store(ready && !isShuttingDown.load(std::memory_order_acquire), std::memory_order_release);
     if (!ready) { showSince = 0.0; if (glContext.isAttached()) detachGl(); return; }

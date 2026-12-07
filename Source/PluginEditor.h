@@ -93,6 +93,8 @@ private:
     bool glWanted = false, glGaveUp = false; double showSince = 0.0, glHealthySince = 0.0;
     std::atomic<double> resizeUntilMs{ 0.0 };   // isResizing: no timer-driven GL frame for 120 ms after each resized()
     void attachGl();
+    void forceSoftwareRenderer();   // pins this editor's native peer to JUCE's GDI software renderer (engine 0): JUCE 8 creates Windows peers on Direct2D (engine 1) by default
+    void parentHierarchyChanged() override { forceSoftwareRenderer(); }
     void detachGl();
     void serviceGl(double now);
     // Focus watchdog: when another window (a FabFilter plugin, the host...) takes the keyboard focus, open popovers / menus / drags are cancelled.

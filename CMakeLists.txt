@@ -68,7 +68,7 @@ target_compile_definitions(FidiuSplitEQ
         JUCE_VST3_CAN_REPLACE_VST2=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
         JUCE_REPORT_APP_USAGE=0
-        JUCE_DIRECT2D=0
+        JUCE_DIRECT2D=0        # no effect in JUCE 8 (the macro does not exist): the real switch is forceSoftwareRenderer() in PluginEditor.cpp
         FIDIU_VERSION_STRING="V2.0.4"
         JUCE_USE_OPENGL=1
 )
