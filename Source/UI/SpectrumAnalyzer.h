@@ -123,14 +123,15 @@ private:
     // Music lift (video measurement, same music in both analysers: Pro-Q 4 reads 3-4 dB higher in the mids, 6-12 dB higher above 5 kHz, uniformly over peaks AND valleys, while pink noise matches):
     // broadband noise is the only thing the 8 dB noise compensation was calibrated for. Programme material is told from stationary noise by the slow modulation of its broadband level (pink noise: std ~0.2 dB,
     // music: ~1-4 dB over a few seconds). musF = 0..1 (smoothstep of that std, 0.35 -> 0.95 dB) scales a frequency profile (dB, anchors log2 of Hz below) added to every non-floor column.
-    static constexpr float kMusicModStartDb = 0.8f, kMusicModRangeDb = 2.5f;   // measured on the displayed curves: pink 0.11 dB, music 1.1-1.4 dB
+    static constexpr float kMusicModStartDb = 0.35f, kMusicModRangeDb = 0.6f;   // displayed-curve std of the broadband level: pink 0.11 dB, music 1.1-1.4 dB (full lift from ~0.95 dB)   // measured on the displayed curves: pink 0.11 dB, music 1.1-1.4 dB
     static float musicLiftDb(float f) noexcept {
         static constexpr float mx[11] = { 3.3219f, 6.6439f, 8.2288f, 9.6439f, 11.5507f, 12.2877f, 12.9658f, 13.4252f, 13.6662f, 13.8727f, 14.2877f };   // 10 100 300 800 3k 5k 8k 11k 13k 15k 20k
-        static constexpr float my[11] = { 2.8f, 2.9f, 3.0f, 4.0f, 3.9f, 3.8f, 5.8f, 7.5f, 8.9f, 11.0f, 12.0f };
+        static constexpr float my[11] = { 2.5f, 2.8f, 5.0f, 4.0f, 5.8f, 4.6f, 5.6f, 8.0f, 12.0f, 12.0f, 11.8f };   // = measured music deficit vs Pro-Q 4 (Slow+Fast, 3 clips): 10/100/300/800 Hz ... 20 kHz; kept only while the signal is programme material
         const float lf = juce::jlimit(mx[0], mx[10], std::log2(std::max(10.0f, f)));
         for (int k = 0; k < 10; ++k) if (lf <= mx[k + 1]) return my[k] + (my[k + 1] - my[k]) * (lf - mx[k]) / (mx[k + 1] - mx[k]);
         return my[10];
     }
+    float speedCompDb = 0.0f;   // extra noise compensation per analyser speed (measured: pink noise reads 1.2 dB higher than Pro-Q 4 at Fast, equal at Slow)
     double lbMean = 0.0, lbVar = 0.0; bool lbInit = false; float musF = 0.0f;
     void updateMusicMod(const FineArr& pre, double dtMs) noexcept {
         double p = 0.0; for (size_t i = 0; i < kFine; ++i) p += std::pow(10.0, (double) juce::jlimit(-130.0f, 20.0f, fin(pre[i], -130.0f)) * 0.1);
@@ -176,7 +177,7 @@ private:
             static constexpr float ax[10] = { 3.3219f, 6.6439f, 7.6439f, 8.2288f, 9.2288f, 9.9658f, 10.9658f, 12.2877f, 13.2877f, 14.2877f }, ay[10] = { 2.0f, 2.2f, 2.7f, 2.2f, 0.9f, 0.1f, -0.5f, -1.8f, -2.0f, -0.6f };   // log2(10, 100, 200, 300, 600, 1k, 2k, 5k, 10k, 20k). Re-measured with the true px/dB of every frame (clip with a resized Pro-Q 4 window): pink was 3 dB low below 300 Hz, ~1 dB at 1-2 kHz and 5-14 kHz, ~2 dB at 17-19 kHz
             const float lf = juce::jlimit(ax[0], ax[9], std::log2(std::max(10.0f, fineF[i])));
             float raise = ay[9]; for (int k = 0; k < 9; ++k) if (lf <= ax[k + 1]) { raise = ay[k] + (ay[k + 1] - ay[k]) * (lf - ax[k]) / (ax[k + 1] - ax[k]); break; }
-            a[i] = vs - ((kNoiseCompDb + (kNoiseCompHiDb - kNoiseCompDb) * fx) - raise + aggBias(fineF[i])) * (1.0f - tone);
+            a[i] = vs - ((kNoiseCompDb + (kNoiseCompHiDb - kNoiseCompDb) * fx) - raise + aggBias(fineF[i]) + speedCompDb) * (1.0f - tone);
         }
         // pure-tone calibration: the whole needle (flank columns have a smaller dev48 than the peak, so the flag is spread over +-8 columns) drops by kPureToneDb as one piece, no step on the flanks
         { std::array<float, kFine> pm{}; for (size_t i = 0; i < kFine; ++i) if (pk[i] > 0.0f) { const size_t l = i > 8 ? i - 8 : 0, h = std::min(kFine, i + 9); for (size_t k = l; k < h; ++k) pm[k] = std::max(pm[k], pk[i]); }
@@ -362,6 +363,7 @@ private:
             auto coef = [dtMs](double tau) { return (float) (1.0 - std::exp(-dtMs / tau)); };
             static constexpr double kRiseTau[3] = { 300.0, 170.0, 85.0 }, kFallTau[3] = { 1500.0, 900.0, 420.0 }, kPullTau[3] = { 2600.0, 1600.0, 750.0 };
             const float rise = coef(kRiseTau[speed]), fall = coef(kFallTau[speed]);
+            speedCompDb = speed == 2 ? 1.2f : speed == 1 ? 0.6f : 0.0f;
             // fine (displayed) curve only: fast attack, quicker fall so valleys between harmonics drop promptly (Pro-Q 4-like)
             // Pro-Q 4 style ballistics: near-instant attack, then a LINEAR fall in dB per second (Slow / Medium / Fast = 10 / 20 / 40 dB/s)
             static constexpr float kDecayDbPerSec[3] = { 18.5f, 34.0f, 70.0f };   // Medium = 34 dB/s: the spectrum is gone ~2 s after the signal stops (Pro-Q 4)
