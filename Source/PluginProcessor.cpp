@@ -281,6 +281,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FidiuSplitEQAudioProcessor::
         const auto def = defaultBandSpec(static_cast<size_t>(i));
 
         params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "on", 1 }, n + "On", def.enabled));
+        params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "placed", 1 }, n + "Placed", false));   // UI only: a band that is placed on the graph but disabled keeps its (grey) node; the DSP ignores it
         params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "solo", 1 }, n + "Solo", false));
         params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "soloTrans", 1 }, n + "Solo Transient", false));
         params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "soloTonal", 1 }, n + "Solo Tonal", false));
@@ -429,6 +430,7 @@ void FidiuSplitEQAudioProcessor::applyFactoryPreset(int index) {
         const auto p = "b" + juce::String(i + 1) + "_";
         const auto& b = preset.bands[static_cast<size_t>(i)];
         setParamValue(p + "on", b.enabled ? 1.0f : 0.0f);
+        setParamValue(p + "placed", 0.0f);
         setParamValue(p + "solo", 0.0f);
         setParamValue(p + "soloTrans", 0.0f);
         setParamValue(p + "soloTonal", 0.0f);

@@ -31,7 +31,7 @@ struct PH {
 };
 
 struct BandHandles {
-    PH on, solo, soloT, soloN, type, freq, q, slope, tGain, nGain, stereo, pan, width, link, nStereo, nPan, nWidth, scScope, scSource;
+    PH on, placed, solo, soloT, soloN, type, freq, q, slope, tGain, nGain, stereo, pan, width, link, nStereo, nPan, nWidth, scScope, scSource;
     struct Dyn { PH on, mode, range, ceiling, thresh, ratio, attack, release, aRange, aThresh, aRatio, aAtt, aRel; };
     Dyn dynT, dynN;
 };
@@ -44,6 +44,11 @@ struct GlobalHandles {
 };
 
 inline bool hasGain(int type) noexcept { return type <= 2; }
+
+// Disable keeps the node on the graph (grey); Delete removes it. `placed` is only meaningful while `on` is false.
+inline void setBandOn(BandHandles& b, bool v) { if (v) b.on.commitBool(true); else { b.placed.commitBool(true); b.on.commitBool(false); } }
+inline void toggleBandOn(BandHandles& b) { setBandOn(b, !b.on.getBool()); }
+inline void deleteBand(BandHandles& b) { b.placed.commitBool(false); b.on.commitBool(false); }
 
 // Changes a band's filter type.
 inline void setBandType(BandHandles& b, int t) {
@@ -58,7 +63,7 @@ struct ParamSet {
         for (int i = 0; i < kNumBands; ++i) {
             const auto s = "b" + juce::String(i + 1) + "_";
             auto& x = b[(size_t) i];
-            x.on = P(s + "on"); x.solo = P(s + "solo"); x.soloT = P(s + "soloTrans"); x.soloN = P(s + "soloTonal");
+            x.on = P(s + "on"); x.placed = P(s + "placed"); x.solo = P(s + "solo"); x.soloT = P(s + "soloTrans"); x.soloN = P(s + "soloTonal");
             x.type = P(s + "type"); x.freq = P(s + "freq"); x.q = P(s + "q"); x.slope = P(s + "slope");
             x.tGain = P(s + "tGain"); x.nGain = P(s + "nGain");
             x.stereo = P(s + "stereo"); x.pan = P(s + "pan"); x.width = P(s + "width"); x.link = P(s + "stereoLink");

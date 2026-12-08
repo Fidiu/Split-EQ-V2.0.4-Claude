@@ -67,7 +67,7 @@ public:
     void mouseDown(const juce::MouseEvent& e) override {
         if (band < 0) return; auto& h = ps.b[(size_t) band]; if (e.mods.isPopupMenu()) { typeMenu(); return; } const int k = hit(e.getPosition()); lastY = e.getScreenY(); moved = false; dragging = -1;
         switch (k) {
-            case 20: h.on.toggle(); done(); break;
+            case 20: toggleBandOn(h); done(); break;
             case 24: { const bool cur = h.soloT.getBool() && h.soloN.getBool(); for (auto& x : ps.b) { x.soloT.commitBool(false); x.soloN.commitBool(false); } h.soloT.commitBool(!cur); h.soloN.commitBool(!cur); done(); break; }
             case 21: soloX(true); break;
             case 22: soloX(false); break;

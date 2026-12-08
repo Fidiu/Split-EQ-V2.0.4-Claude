@@ -30,10 +30,10 @@ public:
         g.drawText(juce::String(n) + " / " + juce::String(kNumBands), juce::Rectangle<int>(getWidth() - 14 - 80, 12, 80, 18), juce::Justification::centredRight);
         g.setColour(pal().text3.withAlpha(0.7f)); g.setFont(uiSemi(9.5f));
         g.drawText(tr("Right-click a row for the band menu", "Click dreapta pe un r\303\242nd pentru meniul benzii"), juce::Rectangle<int>(130, 12, getWidth() - 260, 18), juce::Justification::centred);
-        static const char* en[11] = { "BAND", "ON", "TYPE", "FREQ", "Q", "SLOPE", "TRANSIENT", "TONAL", "STEREO", "DYNAMICS", "GR METER" };
-        static const char* ro[11] = { "BANDA", "ACTIV", "TIP", "FRECVEN\310\232\304\202", "Q", "PANT\304\202", "TRANSIENT", "TONAL", "STEREO", "DINAMIC\304\202", "METRU GR" };
+        static const char* en[11] = { "BAND", "ON", "TYPE", "FREQ", "Q", "SLOPE", FIDIU_GLYPH_T " TRANSIENT", FIDIU_GLYPH_N " TONAL", "STEREO", "DYNAMICS", "GR METER" };
+        static const char* ro[11] = { "BANDA", "ACTIV", "TIP", "FRECVEN\310\232\304\202", "Q", "PANT\304\202", FIDIU_GLYPH_T " TRANSIENT", FIDIU_GLYPH_N " TONAL", "STEREO", "DINAMIC\304\202", "METRU GR" };
         g.setFont(uiBold(9.5f)); g.setColour(pal().text3);
-        for (int c = 0; c < 11; ++c) g.drawText(prefs().ro ? ro[c] : en[c], juce::Rectangle<int>(10 + kCol[c] + 4, 36, kCol[c + 1] - kCol[c], 16), juce::Justification::centredLeft);
+        for (int c = 0; c < 11; ++c) g.drawText(juce::String::fromUTF8(prefs().ro ? ro[c] : en[c]), juce::Rectangle<int>(10 + kCol[c] + 4, 36, kCol[c + 1] - kCol[c], 16), juce::Justification::centredLeft);
         g.setColour(pal().line2.withAlpha(0.6f)); g.drawLine(10.0f, (float) kHead - 2.0f, (float) getWidth() - 10.0f, (float) kHead - 2.0f, 1.0f);
     }
     void resized() override {
@@ -86,8 +86,8 @@ private:
                   auto m = cell(10, 6).toFloat().withTrimmedRight(8.0f); const float topY = m.getCentreY() - 5.0f, botY = m.getCentreY() + 1.0f;
                   g.setColour(pl.bg.withAlpha(0.8f)); g.fillRoundedRectangle(m.getX(), topY, m.getWidth(), 4.0f, 1.5f); g.fillRoundedRectangle(m.getX(), botY, m.getWidth(), 4.0f, 1.5f);
                   const float wT = m.getWidth() * juce::jlimit(0.0f, 1.0f, std::abs(grT) / 18.0f), wN = m.getWidth() * juce::jlimit(0.0f, 1.0f, std::abs(grN) / 18.0f);
-                  if (wT > 1.0f) { g.setColour(grT <= 0.0f ? pl.coral : transColour(pl)); g.fillRoundedRectangle(m.getX(), topY, wT, 4.0f, 1.5f); }
-                  if (wN > 1.0f) { g.setColour(grN <= 0.0f ? pl.coral : pl.sky); g.fillRoundedRectangle(m.getX(), botY, wN, 4.0f, 1.5f); }
+                  if (wT > 1.0f) { g.setColour(pl.green); g.fillRoundedRectangle(m.getX(), topY, wT, 4.0f, 1.5f); }
+                  if (wN > 1.0f) { g.setColour(pl.green); g.fillRoundedRectangle(m.getX(), botY, wN, 4.0f, 1.5f); }
                   auto tick = [&](float ceil, float y, bool active) { if (!active || ceil >= 17.95f) return; const float x = m.getX() + m.getWidth() * juce::jlimit(0.01f, 0.99f, ceil / 18.0f); g.setColour(pl.amber.brighter(0.15f)); g.drawLine(x, y - 0.8f, x, y + 4.8f, 1.6f); };
                   tick(h.dynT.ceiling.get(), topY, dT); tick(h.dynN.ceiling.get(), botY, dN); }
             }
@@ -97,7 +97,7 @@ private:
             const int i = e.y / kRow; if (i < 0 || i >= kNumBands) return;
             auto& cx = owner->cx; auto& plot = owner->plot;
             if (e.mods.isPopupMenu()) { if (!plot.isMulti(i)) plot.selectOnly(i); repaint(); owner->repaint(); plot.openBandMenu(i, juce::Rectangle<int>(e.getScreenX(), e.getScreenY(), 1, 1)); return; }
-            if (e.x >= 10 + kCol[1] && e.x < 10 + kCol[2]) { cx.ps.b[(size_t) i].on.toggle(); cx.commit(); }
+            if (e.x >= 10 + kCol[1] && e.x < 10 + kCol[2]) { toggleBandOn(cx.ps.b[(size_t) i]); cx.commit(); }
             else if (e.mods.isShiftDown() || e.mods.isCommandDown()) plot.selectToggle(i); else plot.selectOnly(i);
             repaint(); owner->repaint();
         }
@@ -137,6 +137,8 @@ public:
                 "Un singur FFT de 8192 puncte (fereastr\304\203 Blackman-Nuttall, zero-padding 2x) cu pant\304\203 de +4,5 dB/oct \303\256n jurul 1 kHz, ca un analizor modern de EQ. Curba umplut\304\203 e ie\310\231irea pluginului (Post), cea sub\310\233ire alb\304\203 intrarea (Pre); butonul Analyzer din subsol alege Pre, Post \310\231i SC \310\231i arat\304\203 ce e activ (de ex. Pre+Post+SC). Fereastra lui r\304\203m\303\242ne deschis\304\203 c\303\242t lucrezi: se \303\256nchide doar c\303\242nd ap\304\203si din nou pe butonul Analyzer (sau pe fila instan\310\233ei din st\303\242nga lui). C\303\242nd e afi\310\231at doar Transient sau doar Tonal, afi\310\231ajul trece pe acel flux."));
             body.add("", tr("Transient and Tonal", "Transient \310\231i Tonal"), tr("Transient is shown as a diamond in a warm orange, Tonal (sustain) as a dot in blue. The main yellow curve is a single line where both agree and forks into a Transient and a Tonal line exactly where the band's shape starts and ends. Both lines are kept thin so the graph stays airy.",
                 "Transient apare ca romb \303\256n portocaliu cald, Tonal (sustain) ca bulin\304\203 albastr\304\203. Curba principal\304\203 galben\304\203 e o singur\304\203 linie unde cele dou\304\203 coincid \310\231i se desparte \303\256ntr-o linie Transient \310\231i una Tonal exact unde \303\256ncepe \310\231i unde se termin\304\203 forma benzii. Liniile sunt sub\310\233iri, ca graficul s\304\203 r\304\203m\303\242n\304\203 aerisit."));
+            body.add("", tr("Split markers and disabled bands", "Marcaje de split \310\231i benzi dezactivate"), tr("Rest the cursor on the graph: a ring appears with a small diamond above (Transient) and a small dot below (Tonal). Drag the ring's centre area as usual to create a band whose Transient and Tonal nodes sit exactly on top of each other (a normal EQ), or grab the diamond or the dot to create a band and move only that stream. A disabled band keeps its nodes on the graph, greyed out, and can be re-enabled from its menu or power button; Delete removes it. Compression and expansion indicators are green.",
+                "Las\304\203 cursorul pe grafic: apare un cerc cu un romb mic deasupra (Transient) \310\231i o bulin\304\203 mic\304\203 dedesubt (Tonal). Creezi banda ca \303\256n mod obi\310\231nuit, cu nodurile Transient \310\231i Tonal suprapuse perfect (un EQ clasic), sau prinzi rombul ori bulina ca s\304\203 creezi banda \310\231i s\304\203 mi\310\231ti doar acel flux. O band\304\203 dezactivat\304\203 \303\256\310\231i p\304\203streaz\304\203 nodurile pe grafic, gri, \310\231i se reactiveaz\304\203 din meniu sau din butonul power; \310\230terge o elimin\304\203. Indicatorii de compresie \310\231i expansiune sunt verzi."));
             body.add("", tr("Slope", "Panta"), tr("Every filter shape has a Slope menu (6, 12, 18, 24, 30, 36, 48, 72 and 96 dB/oct): on cuts it is the roll-off, on Bell, Notch and shelves it sets how steep the skirts are, independent of Q. Open it from the band panel, from the node menu, or turn the mouse wheel over a cut node. 72 and 96 dB/oct cascade 6 and 8 filter stages.",
                 "Fiecare form\304\203 de filtru are un meniu Pant\304\203 (6, 12, 18, 24, 30, 36, 48, 72 \310\231i 96 dB/oct): la cut e panta de t\304\203iere, la Bell, Notch \310\231i shelf stabile\310\231te c\303\242t de abrupte sunt poalele, independent de Q. Se deschide din panoul benzii, din meniul nodului sau cu rotița mouse-ului peste un nod cut. 72 \310\231i 96 dB/oct folosesc 6 \310\231i 8 etaje de filtru."));
             body.add("", tr("Window size", "Dimensiunea ferestrei"), tr("Drag the window edge to any size: only the graph grows or shrinks, text, buttons and panels keep their size (as in Pro-Q 4). The size button in the bottom bar offers presets. After a resize, hover and Spectrum Grab stay off until the mouse really moves. Deleting a band closes its bubble at once.",

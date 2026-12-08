@@ -22,7 +22,7 @@ class PlotComponent : public juce::Component {
 public:
     static constexpr float kPianoH = 22.0f;
     struct BV {
-        bool on = false; int type = 0; double freq = 1000, q = 1, tG = 0, nG = 0; int slope = 1;
+        bool on = false, placed = false; int type = 0; double freq = 1000, q = 1, tG = 0, nG = 0; int slope = 1;
         bool dTon = false, dNon = false; double grT = 0, grN = 0, rngT = 0, rngN = 0, ceilT = 0, ceilN = 0;
     };
 
@@ -47,6 +47,7 @@ public:
     bool inBubbleZone() const noexcept { return bubbleShown && hover.inside && bubbleZone.contains(hover.x, hover.y); }
     int createdBand = -1; double createdAt = 0;                       // set when a band is created (double-click / drag / grab / sketch)
     int dragBand() const noexcept { return drag.kind == Drag::Band ? drag.i : -1; }
+    bool isPlaced(int i) const noexcept { return i >= 0 && i < kNumBands && bv[(size_t) i].placed; }
     bool grabOrSketch() const noexcept { return grab.on || sketch.on; }
     // frequency / dB under the cursor for the bottom bar ("1.25 kHz   -3.2 dB"); empty when the mouse is not over the graph
     juce::String hoverReadout() const {
@@ -91,7 +92,7 @@ public:
     }
     void togglePiano() { prefs().piano = !prefs().piano; prefs().save(); allocCols(); repaint(); }
     void removeSelected() {
-        for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) ps.b[(size_t) i].on.commitBool(false);
+        for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) deleteBand(ps.b[(size_t) i]);
         int first = -1; for (int i = 0; i < kNumBands; ++i) if (ps.b[(size_t) i].on.getBool()) { first = i; break; }
         (void) first; multi = 0; if (host.selectionChanged) host.selectionChanged();
         if (host.commit) host.commit();
@@ -171,7 +172,7 @@ public:
         if (grabA > 0.003f) { juce::Graphics::ScopedSaveState ss(g); g.setColour(juce::Colours::black.withAlpha(0.16f * grabA)); g.fillRect(p); }   // Grab: discreetly darken the area behind the spectrum
         if (ps.g.maskingOn.getBool() && pr.anSC) drawMasking(g);
         if (!gl && pr.anPost && pr.anPeak && specAlive && cleanMain()) fillSpectrum(g, dPeak, juce::Colours::white, 0.0f, 0.42f, 1.0f, 0.0f);
-        if (!gl && pr.anPost && specAlive) fillSpectrum(g, dO, specOutColour(pl), 0.075f * (1.0f - 0.45f * grabA), 0.52f * (1.0f - 0.45f * grabA), 1.1f, 0.5f);
+        if (!gl && pr.anPost && specAlive) fillSpectrum(g, dO, specOutColour(pl), 0.06f * (1.0f - 0.45f * grabA), 0.42f * (1.0f - 0.45f * grabA), 1.1f, 0.5f);
         if (grabA > 0.003f && grabLayerOk && pr.anPost) drawGrabLayer(g);   // frozen layer grows over the (still running) live spectrum, CPU and GPU path alike
         const float dimAll = 1.0f - 0.72f * grabA;
         g.setOpacity(dimAll);
@@ -232,11 +233,20 @@ public:
         const auto h = hit(pt);
         if (h.valid()) {
             if (e.mods.isAltDown() && e.mods.isCtrlDown()) { auto& b = ps.b[(size_t) h.i]; setBandType(b, (b.type.getInt() + 1) % 6); selectOnly(h.i); if (host.commit) host.commit(); return; }
-            if (e.mods.isAltDown() && !e.mods.isCtrlDown() && !h.stacked) { auto& b = ps.b[(size_t) h.i]; b.on.toggle(); selectOnly(h.i); if (host.commit) host.commit(); return; }
+            if (e.mods.isAltDown() && !e.mods.isCtrlDown() && !h.stacked) { auto& b = ps.b[(size_t) h.i]; toggleBandOn(b); selectOnly(h.i); if (host.commit) host.commit(); return; }
             if (e.mods.isCtrlDown() || e.mods.isCommandDown()) selectToggle(h.i);
             else if (!isMulti(h.i)) selectOnly(h.i); else { sel = h.i; if (host.selectionChanged) host.selectionChanged(); }
             beginBandDrag(h, pt, e);
             return;
+        }
+        {   // grab a split marker: the band is created at the ring and ONLY its Transient (diamond) or Tonal (dot) gain follows the drag
+            const int mk = markerAt(pt);
+            if (mk >= 0) {
+                const int i = spawn({ prev.lx, prev.ly }, false, e.mods.isAltDown()); if (i < 0) return;
+                selectOnly(i); prev.lock = false; prev.lockA = 0.0f;
+                Drag d; d.kind = Drag::Band; d.i = i; d.created = true; d.moved = false; d.mode = mk == 0 ? 'T' : 'N'; d.s = mk; d.dx = 0; d.dy = pt.y - yOf(0.0f);
+                d.f0 = bv[(size_t) i].freq; drag = d; openGestures(i, {}); return;
+            }
         }
         if (p.contains(pt) && curveHit(pt)) {
             const int i = spawn(pt, false, e.mods.isAltDown()); if (i < 0) return;
@@ -328,7 +338,7 @@ public:
         if (host.commit) host.commit();
     }
     bool keyPressed(const juce::KeyPress& k) override {
-        if (k.getKeyCode() >= '1' && k.getKeyCode() <= '8' && !k.getModifiers().isAnyModifierKeyDown()) { const int i = k.getKeyCode() - '1'; if (bv[(size_t) i].on) selectOnly(i); return true; }
+        if (k.getKeyCode() >= '1' && k.getKeyCode() <= '8' && !k.getModifiers().isAnyModifierKeyDown()) { const int i = k.getKeyCode() - '1'; if (bv[(size_t) i].placed) selectOnly(i); return true; }
         if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey) { removeSelected(); return true; }
         if (k == juce::KeyPress::escapeKey) { if (grab.on) exitGrab(); if (sketch.on) setSketch(false); return true; }
         return false;
@@ -359,7 +369,16 @@ private:
     struct Hover { float x = -1, y = -1; bool inside = false, curve = false, overHandle = false; double lastMove = 0; Handle h; } hover;
     struct Grab { double leaveAt = 0; bool on = false, perm = false; std::vector<Peak> peaks; int hov = -1; float x0 = 0, y0 = 0; } grab;
     // Band Preview + Spectrum Grab animation state (advanced from tick(), time based)
-    struct PrevAnim { bool prevWant = false, ready = false; double enterAt = 0, last = 0; float alpha = 0.0f, sx = 0.0f, sy = 0.0f; } prev;
+    struct PrevAnim { bool prevWant = false, ready = false; double enterAt = 0, last = 0; float alpha = 0.0f, sx = 0.0f, sy = 0.0f;
+        // Transient / Tonal split markers (ring with a small diamond above = Transient and a small dot below = Tonal), shown when the cursor rests
+        bool lock = false; float lx = 0.0f, ly = 0.0f, lockA = 0.0f, lastHx = -1e9f, lastHy = -1e9f; double stillSince = 0; int markHover = -1; } prev;
+    static constexpr float kMarkOff = 19.0f;
+    int markerAt(juce::Point<float> pt) const noexcept {
+        if (!prev.lock || prev.lockA < 0.5f) return -1;
+        if (std::hypot(pt.x - prev.lx, pt.y - (prev.ly - kMarkOff)) <= 11.0f) return 0;
+        if (std::hypot(pt.x - prev.lx, pt.y - (prev.ly + kMarkOff)) <= 11.0f) return 1;
+        return -1;
+    }
     float grabA = 0.0f;
     std::array<float, 1024> grabLayer{}; bool grabLayerOk = false; std::vector<float> grabBump;   // frozen peak curve + elastic deformation (dB) while a Grab band is dragged       // 0..1: Spectrum Grab activation (dimming, glow, indicators)
     struct Sketch { bool on = false, drawing = false; std::vector<juce::Point<float>> pts; } sketch;
@@ -416,7 +435,7 @@ private:
         const double atk = 1.0 - std::exp(-dtGr / 15.0), rel = 1.0 - std::exp(-dtGr / 70.0);
         for (int i = 0; i < kNumBands; ++i) {
             auto& h = ps.b[(size_t) i]; auto& b = bv[(size_t) i];
-            b.on = h.on.getBool(); b.type = h.type.getInt(); b.freq = h.freq.get(); b.q = h.q.get(); b.tG = h.tGain.get(); b.nG = h.nGain.get(); b.slope = h.slope.getInt();
+            b.on = h.on.getBool(); b.placed = b.on || h.placed.getBool(); b.type = h.type.getInt(); b.freq = h.freq.get(); b.q = h.q.get(); b.tG = h.tGain.get(); b.nG = h.nGain.get(); b.slope = h.slope.getInt();
             b.dTon = h.dynT.on.getBool(); b.dNon = h.dynN.on.getBool();
             b.rngT = h.dynT.range.get(); b.rngN = h.dynN.range.get(); b.ceilT = h.dynT.ceiling.get(); b.ceilN = h.dynN.ceiling.get();
             b.grT = proc.bandTransGrDb[(size_t) i].load(std::memory_order_relaxed); b.grN = proc.bandTonalGrDb[(size_t) i].load(std::memory_order_relaxed);
@@ -546,7 +565,7 @@ private:
             if (pr.showT) add(dT, transColour(pl), dimT ? 0.02f : 0.045f, dimT ? 0.08f : 0.22f, 1.1f, 0.0f);
         }
         if (pr.anPost && pr.anPeak && specAlive && cleanMain()) add(dPeak, juce::Colours::white, 0.0f, 0.42f, 1.0f, 0.0f);
-        if (pr.anPost && specAlive) add(dO, specOutColour(pl), 0.075f * (1.0f - 0.45f * grabA), 0.52f * (1.0f - 0.45f * grabA), 1.1f, 0.5f);
+        if (pr.anPost && specAlive) add(dO, specOutColour(pl), 0.06f * (1.0f - 0.45f * grabA), 0.42f * (1.0f - 0.45f * grabA), 1.1f, 0.5f);
     }
 public:
     int lastTheme = 0;              // set by the editor when the theme changes
@@ -601,7 +620,7 @@ private:
     }
     std::vector<float> smBuf;
     // output spectrum: a very muted rose-grey (the old coral was too loud and hid the nodes)
-    static juce::Colour specOutColour(const Palette& pl) { return pl.coral.interpolatedWith(pl.text2, 0.55f); }
+    static juce::Colour specOutColour(const Palette& pl) { return pl.coral.interpolatedWith(pl.text2, 0.75f); }
     void fillSpectrum(juce::Graphics& g, const std::vector<float>& arrIn, juce::Colour c, float fillA, float strokeA, float lw = 1.2f, float bottomMul = 0.25f) {
         if (specFade <= 0.003f) return;
         fillA *= specFade; strokeA *= specFade;
@@ -663,7 +682,7 @@ private:
         std::vector<float> yT((size_t) n), yN((size_t) n); std::vector<char> fork((size_t) n, 0);
         for (int i = 0; i < n; ++i) {
             yT[(size_t) i] = yOf(std::clamp((double) curT[(size_t) i], -curRange * 8.0, curRange * 8.0)); yN[(size_t) i] = yOf(std::clamp((double) curN[(size_t) i], -curRange * 8.0, curRange * 8.0));
-            fork[(size_t) i] = std::abs(yT[(size_t) i] - yN[(size_t) i]) > 0.7f ? 1 : 0;
+            fork[(size_t) i] = std::abs(yT[(size_t) i] - yN[(size_t) i]) > 0.3f ? 1 : 0;
         }
         std::vector<char> mark(fork);   // each fork run is extended by one column on both sides so the lines join without a gap
         for (int i = 0; i < n; ++i) if (fork[(size_t) i]) { if (i > 0) mark[(size_t) i - 1] = 1; if (i + 1 < n) mark[(size_t) i + 1] = 1; }
@@ -671,15 +690,22 @@ private:
         auto xAt = [&](int i) { return p.getX() + (float) i * kStep; };
         auto strokeGlow = [&](const juce::Path& pa, juce::Colour c0, juce::Colour c1, float xa, float xb, float lw, float glowA) {
             const float span = xb - xa; const bool grad = span >= 1.0f;
-            auto setFill = [&](float a) {
+            auto setFill = [&](float a, bool glow) {
                 if (!grad) { g.setColour(c1.withAlpha(a)); return; }
-                const float f = std::min(0.5f, 26.0f / span);   // amber -> branch colour over the first / last ~26 px of the fork
-                juce::ColourGradient gr(c0.withAlpha(a), xa, 0.0f, c0.withAlpha(a), xb, 0.0f, false); gr.addColour((double) f, c1.withAlpha(a)); gr.addColour((double) (1.0f - f), c1.withAlpha(a));
+                const float f = std::min(0.5f, 70.0f / span);   // the branch colour (and the glow) eases in over the first / last ~70 px of the fork
+                const float ea = glow ? 0.0f : a;
+                juce::ColourGradient gr(c0.withAlpha(ea), xa, 0.0f, c0.withAlpha(ea), xb, 0.0f, false);
+                gr.addColour((double) (f * 0.35f), c0.interpolatedWith(c1, 0.10f).withAlpha(ea + (a - ea) * 0.10f));
+                gr.addColour((double) (f * 0.70f), c0.interpolatedWith(c1, 0.45f).withAlpha(ea + (a - ea) * 0.50f));
+                gr.addColour((double) f, c1.withAlpha(a));
+                gr.addColour((double) (1.0f - f), c1.withAlpha(a));
+                gr.addColour((double) (1.0f - f * 0.70f), c0.interpolatedWith(c1, 0.45f).withAlpha(ea + (a - ea) * 0.50f));
+                gr.addColour((double) (1.0f - f * 0.35f), c0.interpolatedWith(c1, 0.10f).withAlpha(ea + (a - ea) * 0.10f));
                 g.setGradientFill(gr);
             };
-            if (glowA > 0.0f && !dashed) { setFill(glowA * alpha); g.strokePath(pa, juce::PathStrokeType(lw + 3.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
+            if (glowA > 0.0f && !dashed) { setFill(glowA * alpha, true); g.strokePath(pa, juce::PathStrokeType(lw + 2.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
             if (dashed) { g.setColour(c1.withAlpha(alpha)); juce::Path d; const float dl[2] = { 6.0f, 5.0f }; juce::PathStrokeType(lw).createDashedStroke(d, pa, dl, 2); g.fillPath(d); }
-            else { setFill(alpha); g.strokePath(pa, juce::PathStrokeType(lw, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
+            else { setFill(alpha, false); g.strokePath(pa, juce::PathStrokeType(lw, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
         };
         // forks: one pair of lines per run of marked columns
         for (int i = 0; i < n;) {
@@ -750,19 +776,21 @@ private:
     }
     void drawHandle(juce::Graphics& g, const Handle& h) {
         const auto& pl = pal(); const auto& b = bv[(size_t) h.i]; const bool selected = isMulti(h.i); const auto c = bandColour(h.i);
-        const auto ring = h.s == 0 ? transColour(pl) : (h.s == 1 ? pl.sky : juce::Colours::white);
-        if (selected) { g.setColour(c.withAlpha(0.25f)); g.fillEllipse(h.x - 16, h.y - 16, 32, 32); }
-        const bool dynOn = h.s == 0 ? b.dTon : (h.s == 1 ? b.dNon : false);
+        const bool off = !b.on;   // disabled band: the node stays, greyed out
+        const auto grey = pl.text3.interpolatedWith(pl.text2, 0.3f);
+        const auto ring = off ? pl.text2.withAlpha(0.85f) : (h.s == 0 ? transColour(pl) : (h.s == 1 ? pl.sky : juce::Colours::white));
+        if (selected) { g.setColour((off ? grey : c).withAlpha(0.25f)); g.fillEllipse(h.x - 16, h.y - 16, 32, 32); }
+        const bool dynOn = b.on && (h.s == 0 ? b.dTon : (h.s == 1 ? b.dNon : false));
         if (h.s < 2 && dynOn) {
-            const auto sc = h.s == 0 ? transColour(pl) : pl.sky;
+            const auto sc = pl.green;   // compression / expansion indicators: the same green as the GPU switch (much better contrast against the orange / blue nodes)
             const double grS = h.s == 0 ? b.grT : b.grN, rng = h.s == 0 ? b.rngT : b.rngN, gStat = hasGain(b.type) ? (h.s == 0 ? b.tG : b.nG) : 0.0;
             const float amt = (float) std::clamp(std::abs(grS) / std::max(0.5, rng), 0.0, 1.0);
             // live ball on the dynamic curve (no line to the static node any more)
             const float yBall = yOf(std::clamp(gStat + grS, -curRange * 8.0, curRange * 8.0));
             // gain-reduction arc (2.5 px) around the node, filled proportionally to |reduction| / range
             juce::Path a0; a0.addCentredArc(h.x, h.y, 12, 12, 0, 0, juce::MathConstants<float>::twoPi, true);
-            g.setColour(pl.coral.withAlpha(0.25f)); g.strokePath(a0, juce::PathStrokeType(2.5f));
-            if (amt > 0.002f) { juce::Path a1; a1.addCentredArc(h.x, h.y, 12, 12, 0, 0, amt * juce::MathConstants<float>::twoPi, true); g.setColour(pl.coral); g.strokePath(a1, juce::PathStrokeType(2.5f)); }
+            g.setColour(pl.green.withAlpha(0.25f)); g.strokePath(a0, juce::PathStrokeType(2.5f));
+            if (amt > 0.002f) { juce::Path a1; a1.addCentredArc(h.x, h.y, 12, 12, 0, 0, amt * juce::MathConstants<float>::twoPi, true); g.setColour(pl.green); g.strokePath(a1, juce::PathStrokeType(2.5f)); }
             if (finXY(h.x, yBall)) {
                 g.setColour(sc.withAlpha(0.28f)); g.fillEllipse(h.x - 8.0f, yBall - 8.0f, 16.0f, 16.0f);
                 g.setColour(sc.brighter(0.5f)); g.fillEllipse(h.x - 4.0f, yBall - 4.0f, 8.0f, 8.0f);
@@ -779,8 +807,8 @@ private:
         }
         if (h.s == 0) {   // Transient = diamond (angular, percussive), Tonal = dot (sustain)
             juce::Path d; d.addRectangle(-5.4f, -5.4f, 10.8f, 10.8f); const auto t = juce::AffineTransform::rotation(juce::MathConstants<float>::pi / 4).translated(h.x, h.y);
-            g.setColour(c); g.fillPath(d, t); g.setColour(ring); g.strokePath(d, juce::PathStrokeType(2.0f), t);
-        } else { g.setColour(c); g.fillEllipse(h.x - 6.8f, h.y - 6.8f, 13.6f, 13.6f); g.setColour(ring); g.drawEllipse(h.x - 6.8f, h.y - 6.8f, 13.6f, 13.6f, 2.0f); }
+            g.setColour(off ? grey : c); g.fillPath(d, t); g.setColour(ring); g.strokePath(d, juce::PathStrokeType(2.0f), t);
+        } else { g.setColour(off ? grey : c); g.fillEllipse(h.x - 6.8f, h.y - 6.8f, 13.6f, 13.6f); g.setColour(ring); g.drawEllipse(h.x - 6.8f, h.y - 6.8f, 13.6f, 13.6f, 2.0f); }
         g.setColour(juce::Colour(0xff0b0a10)); g.setFont(mono(9.0f)); g.drawText(juce::String(h.i + 1), juce::Rectangle<float>(h.x - 8, h.y - 6.5f, 16, 14), juce::Justification::centred);
     }
     void drawHandles(juce::Graphics& g) {
@@ -849,10 +877,19 @@ private:
                           && !grab.on && !sketch.on && !hover.h.valid() && piano.hover < 0 && !inBubbleZone();
         if (!want) prev.ready = false; else if (!prev.prevWant) { prev.enterAt = now; prev.ready = false; }
         prev.prevWant = want;
+        {   // split markers: lock the anchor when the cursor rests, release it when the cursor leaves (> 34 px) or something else takes over
+            const bool both = prefs().showT && prefs().showN;
+            if (std::hypot(hover.x - prev.lastHx, hover.y - prev.lastHy) > 2.5f) { prev.stillSince = now; prev.lastHx = hover.x; prev.lastHy = hover.y; }
+            if (!want || !both) prev.lock = false;
+            else if (!prev.lock && prev.ready && prev.alpha > 0.9f && now - prev.stillSince > 220.0 && autoShape(prev.sx, prev.sy).type <= 2) { prev.lock = true; prev.lx = prev.sx; prev.ly = prev.sy; }
+            else if (prev.lock && std::hypot(hover.x - prev.lx, hover.y - prev.ly) > 34.0f) prev.lock = false;
+            prev.markHover = prev.lock ? markerAt({ hover.x, hover.y }) : -1;
+            prev.lockA = std::clamp(prev.lockA + (prev.lock ? dt / 120.0f : -dt / 90.0f), 0.0f, 1.0f);
+        }
         if (want && !prev.ready && now - prev.enterAt >= 120.0) prev.ready = true;
         if (want) {
             if (prev.alpha <= 0.001f && !prev.ready) { prev.sx = hover.x; prev.sy = hover.y; }
-            else { const float k = 1.0f - std::exp(-dt / 25.0f); prev.sx += (hover.x - prev.sx) * k; prev.sy += (hover.y - prev.sy) * k; }
+            else if (prev.markHover < 0) { const float k = 1.0f - std::exp(-dt / 25.0f); prev.sx += (hover.x - prev.sx) * k; prev.sy += (hover.y - prev.sy) * k; }   // frozen while the cursor is on a split marker
         }
         if (!std::isfinite(prev.sx) || !std::isfinite(prev.sy)) { prev.sx = hover.x; prev.sy = hover.y; }
         prev.alpha = std::clamp(prev.alpha + (prev.ready ? dt / 100.0f : -dt / 120.0f), 0.0f, 1.0f);
@@ -905,6 +942,22 @@ private:
             const float k = 1.0f - std::abs(y - cy) / 18.0f;
             g.setColour(juce::Colours::white.withAlpha(0.14f * a * k)); g.fillEllipse(x - 8.0f, cy - 8.0f, 16.0f, 16.0f);
             g.setColour(juce::Colours::white.withAlpha(0.95f * a)); g.fillEllipse(x - 2.5f, cy - 2.5f, 5.0f, 5.0f);
+        }
+        drawSplitMarkers(g);
+    }
+    void drawSplitMarkers(juce::Graphics& g) {
+        const float la = prev.lockA * prev.alpha; if (la <= 0.01f) return; const auto& pl = pal();
+        const float x = prev.lx, y = prev.ly;
+        g.setColour(juce::Colours::white.withAlpha(0.55f * la)); g.drawEllipse(x - 7.0f, y - 7.0f, 14.0f, 14.0f, 1.3f);
+        g.setColour(juce::Colours::black.withAlpha(0.25f * la)); g.fillEllipse(x - 6.0f, y - 6.0f, 12.0f, 12.0f);
+        for (int s = 0; s < 2; ++s) {
+            const float cy = y + (s == 0 ? -kMarkOff : kMarkOff); const bool hot = prev.markHover == s; const float r = hot ? 6.2f : 4.6f;
+            const auto col = s == 0 ? transColour(pl) : pl.sky;
+            g.setColour(juce::Colour(0xff14121a).withAlpha(0.85f * la)); g.fillEllipse(x - 9.0f, cy - 9.0f, 18.0f, 18.0f);
+            g.setColour(col.withAlpha((hot ? 1.0f : 0.8f) * la));
+            if (s == 0) { juce::Path d; d.addRectangle(-r * 0.78f, -r * 0.78f, r * 1.56f, r * 1.56f); g.fillPath(d, juce::AffineTransform::rotation(juce::MathConstants<float>::pi / 4).translated(x, cy)); }
+            else g.fillEllipse(x - r, cy - r, r * 2.0f, r * 2.0f);
+            if (hot) { g.setColour(col.withAlpha(0.55f * la)); g.drawEllipse(x - 9.0f, cy - 9.0f, 18.0f, 18.0f, 1.2f); }
         }
     }
     // ---- Spectrum Grab layer: frozen copy of the peak curve (1024 points), drawn over the live spectrum ----
@@ -982,7 +1035,7 @@ private:
     std::vector<Handle> handles() const {
         std::vector<Handle> out; const auto& pr = prefs();
         for (int i = 0; i < kNumBands; ++i) {
-            const auto& b = bv[(size_t) i]; if (!b.on || b.freq < VF0 * 0.98 || b.freq > VF1 * 1.02) continue; const float x = xOf(b.freq);
+            const auto& b = bv[(size_t) i]; if (!b.placed || b.freq < VF0 * 0.98 || b.freq > VF1 * 1.02) continue; const float x = xOf(b.freq);
             if (hasGain(b.type)) { if (pr.showT) out.push_back({ i, 0, x, yOf(b.tG) }); if (pr.showN) out.push_back({ i, 1, x, yOf(b.nG) }); }
             else out.push_back({ i, 2, x, yOf(0.0) });
         }
@@ -999,8 +1052,8 @@ private:
         return (prefs().showT && std::abs(yOf(std::clamp((double) curT[(size_t) i], -curRange * 1.5, curRange * 1.5)) - pt.y) < 9.0f)
             || (prefs().showN && std::abs(yOf(std::clamp((double) curN[(size_t) i], -curRange * 1.5, curRange * 1.5)) - pt.y) < 9.0f);
     }
-    int bandNear(float x) const { int bi = -1; float bd = 18.0f; for (int i = 0; i < kNumBands; ++i) if (bv[(size_t) i].on) { const float d = std::abs(xOf(bv[(size_t) i].freq) - x); if (d < bd) { bd = d; bi = i; } } return bi; }
-    int freeSlot() const { for (int i = 0; i < kNumBands; ++i) if (!bv[(size_t) i].on) return i; return -1; }
+    int bandNear(float x) const { int bi = -1; float bd = 18.0f; for (int i = 0; i < kNumBands; ++i) if (bv[(size_t) i].placed) { const float d = std::abs(xOf(bv[(size_t) i].freq) - x); if (d < bd) { bd = d; bi = i; } } return bi; }
+    int freeSlot() const { for (int i = 0; i < kNumBands; ++i) if (!bv[(size_t) i].placed) return i; return -1; }
 
     void setHoverPos(juce::Point<float> pt) { const auto p = P(); hover.x = pt.x; hover.y = pt.y; hover.inside = pt.x >= p.getX() && pt.x <= p.getRight() && pt.y >= p.getY() && pt.y <= p.getBottom() + (prefs().piano ? kPianoH : 0.0f); }
     void onMove(const juce::MouseEvent& e) {
@@ -1015,7 +1068,7 @@ private:
         if (pt.y > p.getBottom() + (prefs().piano ? kPianoH : 0.0f)) { setMouseCursor(juce::MouseCursor::UpDownResizeCursor); tip = {}; return; }
         if (prefs().piano && pt.y >= p.getBottom()) { piano.hover = (int) std::round(hz2midi(fOf(pt.x))); tip = noteName(midi2hz(piano.hover)) + "  " + fmtHz(midi2hz(piano.hover)); tipPos = { pt.x, pt.y - 26.0f }; hover.overHandle = false; return; }
         piano.hover = -1; const auto h = hit(pt); hover.h = h; hover.overHandle = h.valid(); hover.curve = !h.valid() && curveHit(pt);
-        setMouseCursor(sketch.on ? juce::MouseCursor::CrosshairCursor : (h.valid() ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor));   // OS arrow everywhere; hand only over band nodes (crosshair only while EQ Sketch is drawing)
+        setMouseCursor(sketch.on ? juce::MouseCursor::CrosshairCursor : (h.valid() || markerAt(pt) >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor));   // OS arrow everywhere; hand only over band nodes (crosshair only while EQ Sketch is drawing)
         if (h.valid()) {
             const auto& b = bv[(size_t) h.i]; tip = fmtHz(b.freq) + "  " + noteName(b.freq) + "  " + typeName(b.type) + (hasGain(b.type) ? "  T " + sgn1(b.tG) + "  N " + sgn1(b.nG) : juce::String());
             tipPos = { h.x, h.y - 22.0f }; if (host.hint) host.hint(h.s >= 2 ? hintText(1) : hintText(1));
@@ -1135,7 +1188,7 @@ private:
         auto res = tgt; struct M { int slot; int type; double f, q, g; int slope; }; std::vector<M> made;
         auto sub = [&](int type, double f0, double q, double g, int sl) { for (int k = 0; k < N; ++k) res[(size_t) k] -= eq::magDb(type, f0, q, g, sl, fs[(size_t) k], hfAnalog(), sr()); };
         auto cross = [&](int from, int dir, double level) { int k = from; while (k > 0 && k < N - 1 && std::abs(res[(size_t) k]) > std::abs(level)) k += dir; return fs[(size_t) std::clamp(k, 0, N - 1)]; };
-        std::vector<int> freeS; for (int i = 0; i < kNumBands; ++i) if (!bv[(size_t) i].on) freeS.push_back(i);
+        std::vector<int> freeS; for (int i = 0; i < kNumBands; ++i) if (!bv[(size_t) i].placed) freeS.push_back(i);
         size_t slot = 0; auto add = [&](M m) { if (slot < freeS.size()) { m.slot = freeS[slot++]; made.push_back(m); return true; } return false; };
         if (res[0] < -9) { const double f = cross(0, 1, res[0] / 2); if (add({ 0, 3, f, 1.0, 0, 1 })) sub(3, f, 1.0, 0, 1); }
         else if (std::abs(res[0]) >= 2.5) { const double gg = res[0], f = cross(0, 1, gg / 2); if (add({ 0, 1, f, 1.0, gg, 1 })) sub(1, f, 1.0, gg, 1); }
@@ -1175,7 +1228,7 @@ private:
         if (host.toast) host.toast(tr("Copied", "Copiat"));
     }
     void pasteBands() {
-        if (clip().empty()) return; std::vector<int> freeS; for (int i = 0; i < kNumBands; ++i) if (!bv[(size_t) i].on) freeS.push_back(i);
+        if (clip().empty()) return; std::vector<int> freeS; for (int i = 0; i < kNumBands; ++i) if (!bv[(size_t) i].placed) freeS.push_back(i);
         if (freeS.empty()) { if (host.toast) host.toast("24 / 24"); return; }
         multi = 0;
         for (size_t k = 0; k < clip().size() && k < freeS.size(); ++k) {
@@ -1215,17 +1268,17 @@ public:
         auto& b = ps.b[(size_t) bi]; const int type = b.type.getInt();
             // Pro-Q style node menu, adapted to Split EQ
             const bool gain = hasGain(type), cut = type == 3 || type == 4; const bool isOn = b.on.getBool();
-            bool freeSlot = false; for (int i = 0; i < kNumBands; ++i) if (!bv[(size_t) i].on) { freeSlot = true; break; }
-            m.addItem(isOn ? tr("Disable", "Dezactiveaz\304\203") : tr("Enable", "Activeaz\304\203"), [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) ps.b[(size_t) i].on.toggle(); if (host.commit) host.commit(); });
+            bool freeSlot = false; for (int i = 0; i < kNumBands; ++i) if (!bv[(size_t) i].placed) { freeSlot = true; break; }
+            m.addItem(isOn ? tr("Disable", "Dezactiveaz\304\203") : tr("Enable", "Activeaz\304\203"), [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) toggleBandOn(ps.b[(size_t) i]); if (host.commit) host.commit(); });
             m.addItem(tr("Invert Gain", "Inverseaz\304\203 c\303\242\310\231tigul"), gain, false, [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && hasGain(ps.b[(size_t) i].type.getInt())) { ps.b[(size_t) i].tGain.commit(-ps.b[(size_t) i].tGain.get()); ps.b[(size_t) i].nGain.commit(-ps.b[(size_t) i].nGain.get()); } if (host.commit) host.commit(); });
             m.addItem(tr("Make Dynamic", "F\304\203 dinamic\304\203"), [this, bi, stream] { const int ch = stream >= 0 ? stream : (host.dynCh ? host.dynCh() : 1); auto& D = ch == 1 ? ps.b[(size_t) bi].dynN : ps.b[(size_t) bi].dynT; D.on.commitBool(true); if (D.range.get() < 1.0f) D.range.commit(6.0f); if (host.setDynCh) host.setDynCh(ch); if (host.openDynamics) host.openDynamics(); if (host.commit) host.commit(); });
             m.addItem(tr("Swap Transient / Tonal", "Schimb\304\203 Transient / Tonal"), gain, false, [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && hasGain(ps.b[(size_t) i].type.getInt())) { const float t = ps.b[(size_t) i].tGain.get(), n = ps.b[(size_t) i].nGain.get(); ps.b[(size_t) i].tGain.commit(n); ps.b[(size_t) i].nGain.commit(t); } if (host.commit) host.commit(); });
             {   // Solo Transient / Tonal / Both (same exclusive behaviour as the node bubble)
                 const bool sT = b.soloT.getBool(), sN = b.soloN.getBool();
                 auto soloSet = [this, bi](bool t, bool n) { for (auto& x : ps.b) { x.soloT.commitBool(false); x.soloN.commitBool(false); } ps.b[(size_t) bi].soloT.commitBool(t); ps.b[(size_t) bi].soloN.commitBool(n); if (host.commit) host.commit(); };
-                m.addItem(tr("Solo Transient", "Solo Transient"), true, sT && !sN, [soloSet, sT, sN] { soloSet(!(sT && !sN), false); });
-                m.addItem(tr("Solo Tonal", "Solo Tonal"), true, sN && !sT, [soloSet, sT, sN] { soloSet(false, !(sN && !sT)); });
-                m.addItem(tr("Solo Both (T + N)", "Solo ambele (T + N)"), true, sT && sN, [soloSet, sT, sN] { soloSet(!(sT && sN), !(sT && sN)); });
+                m.addItem(juce::String::fromUTF8(FIDIU_GLYPH_T " Solo Transient"), true, sT && !sN, [soloSet, sT, sN] { soloSet(!(sT && !sN), false); });
+                m.addItem(juce::String::fromUTF8(FIDIU_GLYPH_N " Solo Tonal"), true, sN && !sT, [soloSet, sT, sN] { soloSet(false, !(sN && !sT)); });
+                m.addItem(juce::String::fromUTF8(FIDIU_GLYPH_T FIDIU_GLYPH_N) + tr(" Solo Both (T + N)", " Solo ambele (T + N)"), true, sT && sN, [soloSet, sT, sN] { soloSet(!(sT && sN), !(sT && sN)); });
             }
             m.addSeparator();
             { juce::PopupMenu sh; for (int t = 0; t < 6; ++t) sh.addItem(typeName(t), true, type == t, [this, t] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { setBandType(ps.b[(size_t) i], t); ps.b[(size_t) i].on.commitBool(true); } if (host.commit) host.commit(); });
@@ -1250,7 +1303,7 @@ public:
             m.addSeparator();
             // Split: the band is divided into a Transient-only band and a Tonal-only band (same frequency / shape)
             m.addItem(tr("Split", "Separ\304\203 T / N"), gain && freeSlot, false, [this, bi] {
-                int fs = -1; for (int i = 0; i < kNumBands; ++i) if (!bv[(size_t) i].on) { fs = i; break; } if (fs < 0) return;
+                int fs = -1; for (int i = 0; i < kNumBands; ++i) if (!bv[(size_t) i].placed) { fs = i; break; } if (fs < 0) return;
                 auto src = allHandles(ps.b[(size_t) bi]), dst = allHandles(ps.b[(size_t) fs]);
                 for (size_t j = 0; j < src.size() && j < dst.size(); ++j) dst[j].commit(src[j].get());
                 ps.b[(size_t) fs].soloT.commitBool(false); ps.b[(size_t) fs].soloN.commitBool(false);

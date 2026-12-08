@@ -25,6 +25,10 @@ struct Palette {
     bool light = false;
 };
 
+// Glyphs used in menus and labels: diamond = Transient, dot = Tonal (UTF-8 as octal escapes)
+#define FIDIU_GLYPH_T "\342\227\206"
+#define FIDIU_GLYPH_N "\342\227\217"
+
 // Transient colour: a warm orange derived from the theme's amber (hue shifted), so it is never mistaken for the yellow main curve. Tonal keeps `sky`.
 inline juce::Colour transColour(const Palette& p) {
     float h = 0, s = 0, b = 0; p.amber.getHSB(h, s, b);

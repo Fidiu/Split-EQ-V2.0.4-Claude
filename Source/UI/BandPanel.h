@@ -24,9 +24,9 @@ public:
         auto mk = [&](FKnob::Cfg c) { auto k = std::make_unique<FKnob>(std::move(c)); addAndMakeVisible(*k); return k; };
         FKnob::Cfg cf; cf.label = "FREQ"; cf.colour = pal().silver; cf.fmt = [](float v) { return fmtHz(v); }; cf.parse = [](const juce::String& s, double& o) { return parseFreq(s, o); };
         cf.onChanged = prop(&BandHandles::freq, true); cf.onCommit = commitFn; kFreq = mk(cf);
-        FKnob::Cfg ct; ct.label = "TRANS"; ct.colour = transColour(pal()); ct.bipolar = true; ct.fmt = [](float v) { return fmtDb(v); };
+        FKnob::Cfg ct; ct.label = juce::String::fromUTF8(FIDIU_GLYPH_T " TRANS"); ct.colour = transColour(pal()); ct.bipolar = true; ct.fmt = [](float v) { return fmtDb(v); };
         ct.enabledFn = [this] { return hasGain(typeNow()); }; ct.onChanged = prop(&BandHandles::tGain, false); ct.onCommit = commitFn; kT = mk(ct);
-        FKnob::Cfg cn; cn.label = "TONAL"; cn.colour = pal().sky; cn.bipolar = true; cn.fmt = [](float v) { return fmtDb(v); };
+        FKnob::Cfg cn; cn.label = juce::String::fromUTF8(FIDIU_GLYPH_N " TONAL"); cn.colour = pal().sky; cn.bipolar = true; cn.fmt = [](float v) { return fmtDb(v); };
         cn.enabledFn = [this] { return hasGain(typeNow()); }; cn.onChanged = prop(&BandHandles::nGain, false); cn.onCommit = commitFn; kN = mk(cn);
         FKnob::Cfg cq; cq.label = "Q"; cq.colour = pal().silver; cq.fmt = [](float v) { return juce::String(v, 2); };
         cq.enabledFn = [this] { const int t = typeNow(); return t < 3 || t == 5; }; cq.onChanged = prop(&BandHandles::q, true); cq.onCommit = commitFn; kQ = mk(cq);
@@ -39,7 +39,7 @@ public:
         dKnobs[3] = mk(dk("RATIO", pal().amber, [](float v) { return juce::String(v, 1) + ":1"; }));
         dKnobs[4] = mk(dk("ATK", pal().silver, [](float v) { return fmtMs(v); })); dKnobs[5] = mk(dk("REL", pal().silver, [](float v) { return fmtMs(v); }));
 
-        addAndMakeVisible(power); power.onClick = [this] { const bool v = !ps.b[(size_t) plot.sel].on.getBool(); for (int i = 0; i < kNumBands; ++i) if (plot.isMulti(i)) ps.b[(size_t) i].on.commitBool(v); if (hooks.commit) hooks.commit(); };
+        addAndMakeVisible(power); power.onClick = [this] { const bool v = !ps.b[(size_t) plot.sel].on.getBool(); for (int i = 0; i < kNumBands; ++i) if (plot.isMulti(i)) setBandOn(ps.b[(size_t) i], v); if (hooks.commit) hooks.commit(); };
         shape.icon([this](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::shape(g, r, c, typeNow()); });
         shape.chevron(); shape.alignLeft(); shape.textFn([this] { return PlotComponent::typeName(typeNow()); });
         addAndMakeVisible(shape); shape.onClick = [this] { showTypeMenu(); };
@@ -60,7 +60,7 @@ public:
         addAndMakeVisible(del); del.onClick = [this] { plot.removeSelected(); };
 
         // dynamics row widgets
-        addChildComponent(dynSeg); dynSeg.setItems({ "Transient", "Tonal" }); dynSeg.setSmall(true); dynSeg.setAccents({ transColour(pal()), pal().sky });
+        addChildComponent(dynSeg); dynSeg.setItems({ juce::String::fromUTF8(FIDIU_GLYPH_T " Transient"), juce::String::fromUTF8(FIDIU_GLYPH_N " Tonal") }); dynSeg.setSmall(true); dynSeg.setAccents({ transColour(pal()), pal().sky });
         dynSeg.onChange = [this](int i) { dynCh = i; rebind(); repaint(); };
         addChildComponent(dynPower); dynPower.onClick = [this] { dynParams().on.toggle(); if (hooks.commit) hooks.commit(); };
         // DYNAMIC SIDECHAIN bar (V1 layout): detector scope Broadband | In-Band, detector source All | Split | External. Same APVTS parameters (scScope / scSource) as before.
@@ -228,7 +228,7 @@ private:
     void repaintDyn() { repaint(); }
 
     void stepBand(int d) {
-        std::vector<int> on; for (int i = 0; i < kNumBands; ++i) if (ps.b[(size_t) i].on.getBool()) on.push_back(i);
+        std::vector<int> on; for (int i = 0; i < kNumBands; ++i) if (plot.isPlaced(i)) on.push_back(i);
         if (on.empty()) return; int k = 0; for (size_t j = 0; j < on.size(); ++j) if (on[j] == plot.sel) k = (int) j;
         k = (k + d + (int) on.size()) % (int) on.size(); plot.selectOnly(on[(size_t) k]);
     }
@@ -289,7 +289,7 @@ private:
         g.setColour(p.coral.withAlpha(0.7f)); g.drawLine(X(thr), xr.getY() + 6, X(thr), xr.getBottom() - 6, 1.0f);
         if (en && std::abs(gr) > 0.05f) {   // live dot: find the input level whose GR matches the measured one
             float best = lo, bd = 1e9f; for (float v = lo; v <= hi; v += 0.5f) { const float d = std::abs(calcGR(expand, rng, ceil, thr, rat, v) - gr); if (d < bd) { bd = d; best = v; } }
-            g.setColour(p.coral); g.fillEllipse(X(best) - 4.5f, Y(best + gr) - 4.5f, 9, 9);
+            g.setColour(p.green); g.fillEllipse(X(best) - 4.5f, Y(best + gr) - 4.5f, 9, 9);
         }
     }
 };

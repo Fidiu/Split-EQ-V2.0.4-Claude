@@ -188,7 +188,7 @@ juce::String FidiuSplitEQAudioProcessorEditor::analyzerLabel() const {
     if (pr.anPre) s << "Pre"; if (pr.anPost) s << (s.isEmpty() ? "" : "+") << "Post"; if (pr.anSC) s << (s.isEmpty() ? "" : "+") << "SC";
     return s.isEmpty() ? tr("Off", "Oprit") : s;
 }
-juce::String FidiuSplitEQAudioProcessorEditor::outLabel() const { const int a = ps.g.audition.getInt(); return a == 1 ? tr("Transient", "Transient") : a == 2 ? tr("Tonal", "Tonal") : tr("Split Mix", "Split Mix"); }
+juce::String FidiuSplitEQAudioProcessorEditor::outLabel() const { const int a = ps.g.audition.getInt(); return a == 1 ? juce::String::fromUTF8(FIDIU_GLYPH_T " Transient") : a == 2 ? juce::String::fromUTF8(FIDIU_GLYPH_N " Tonal") : tr("Split Mix", "Split Mix"); }
 
 // ------------------------------------------------------------------------------------------------ build
 void FidiuSplitEQAudioProcessorEditor::rebuildLater() {
@@ -382,8 +382,8 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
     int tgt = plot->dragBand();
     if (tgt < 0) tgt = plot->bubbleCandidate();
     if (tgt < 0 && plot->createdBand >= 0 && now - plot->createdAt < 2000.0) tgt = plot->createdBand;
-    if (tgt >= 0 && !ps.b[(size_t) tgt].on.getBool()) tgt = -1;
-    if (bubble->band >= 0 && ! ps.b[(size_t) bubble->band].on.getBool()) {   // band deleted: the bubble never lingers on an empty position (Pro-Q 4 closes it at once)
+    if (tgt >= 0 && !plot->isPlaced(tgt)) tgt = -1;
+    if (bubble->band >= 0 && ! plot->isPlaced(bubble->band)) {   // band deleted: the bubble never lingers on an empty position (Pro-Q 4 closes it at once)
         bubble->cancelInteraction(); bubble->band = -1; bubble->wantShown = false; bubbleSeen = 0.0; bubbleBandShown = -1;
         bubble->setAlpha(0.0f); bubble->setVisible(false); plot->bubbleShown = false; plot->bubbleZone = {};
         if (tgt < 0) { bubble->tick(); return; }
