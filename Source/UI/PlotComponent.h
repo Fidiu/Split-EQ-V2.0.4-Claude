@@ -41,6 +41,7 @@ public:
     juce::Rectangle<float> plotRect() const { return P(); }
     // ---- quick-edit bubble support ----
     bool bubbleShown = false;
+    bool suppressHover = false; juce::Point<float> suppressPos;   // set by the editor while / right after a window resize: synthetic mouse moves must not arm hover, Spectrum Grab or the bubble until the mouse really moves
     juce::Rectangle<float> bubbleZone;      // plot-local: bubble + the link between node and bubble (set by the editor); no band preview while the cursor is in it
     bool inBubbleZone() const noexcept { return bubbleShown && hover.inside && bubbleZone.contains(hover.x, hover.y); }
     int createdBand = -1; double createdAt = 0;                       // set when a band is created (double-click / drag / grab / sketch)
@@ -98,6 +99,7 @@ public:
         captureGrabLayer(); grab.on = true; grab.leaveAt = 0; grab.perm = perm; grab.peaks = pk; grab.x0 = hover.x; grab.y0 = hover.y; grab.hov = -1;
         if (host.hint) host.hint(hintText(2)); repaint(); return true;
     }
+    void exitTempGrab() { if (grab.on && !grab.perm) exitGrab(); }
     void exitGrab() { if (!grab.on) return; grab.on = false; grab.perm = false; grab.peaks.clear(); if (host.hint) host.hint(hintText(0)); repaint(); }
     void resetView() { setView(10.0, 20000.0); calcColF(); }
 
@@ -117,6 +119,7 @@ public:
     std::atomic<bool> isShuttingDown{ false };   // set by the editor destructor: tick() stops at once
     void tick() {
         if (isShuttingDown.load(std::memory_order_acquire)) return;
+        if (suppressHover) { hover.inside = false; hover.h = Handle{}; hover.curve = false; hover.overHandle = false; tip = {}; }
         readBands();
         analyzer.read(snapData);
         updateSpectra();
@@ -204,6 +207,7 @@ public:
         if (!drag.active()) { tip = {}; piano.hover = -1; hover.h = Handle{}; hover.curve = false; if (grab.on && !grab.perm && grab.leaveAt == 0) grab.leaveAt = juce::Time::getMillisecondCounterHiRes() + 1600.0; }
     }
     void mouseDown(const juce::MouseEvent& e) override {
+        suppressHover = false;
         // a click that closes a menu ONLY closes it: no Spectrum Grab, no new band, no drag (also covers the click that arrives a few ms after the menu closed itself)
         const bool closesMenu = fidiu::ui::isMenuOpen() || fidiu::ui::menuClosedWithin(300.0);
         juce::PopupMenu::dismissAllActiveMenus();
@@ -241,6 +245,10 @@ public:
         if (p.contains(pt)) { bgPress = { true, false, pt, juce::Time::getMillisecondCounterHiRes(), e.mods.isCtrlDown() || e.mods.isCommandDown() }; }
     }
     void mouseDrag(const juce::MouseEvent& e) override {
+        if (suppressHover) {
+            if (e.getScreenPosition().toFloat().getDistanceFrom(suppressPos) < 4.0f) { hover.inside = false; return; }
+            suppressHover = false;
+        }
         const auto pt = e.position; const auto p = P(); setHoverPos(pt);
         if (drag.kind == Drag::Zoom) {
             const float dy = pt.y - drag.y0, dx = pt.x - drag.x0;

@@ -26,7 +26,9 @@ public:
     void mouseDown(const juce::MouseEvent&) override;
 
     int renderLabelX = 0;
-    static constexpr int kW = 1440, kH = 900, kTop = 52, kBottom = 42, kRail = 60;
+    static constexpr int kW = 1440, kH = 900, kMinW = 1180, kMinH = 700, kTop = 52, kBottom = 42, kRail = 60;   // kW/kH = default size; the window is freely resizable, chrome keeps its pixel size
+    int rootW = kW, rootH = kH;                     // current size of the root (== editor size, scale is always 1)
+    double lastResizeMs = 0.0; juce::Point<float> resizeMouse;   // hover/Grab stay off after a resize until the mouse really moves
 
 private:
     // OpenGLRenderer: delegate to the spectrum renderer

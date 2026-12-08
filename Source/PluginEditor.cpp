@@ -50,12 +50,11 @@ FidiuSplitEQAudioProcessorEditor::FidiuSplitEQAudioProcessorEditor(FidiuSplitEQA
     tipWin = std::make_unique<juce::TooltipWindow>(this, 650); tipWin->setLookAndFeel(&laf);
     pushHistory();
 
-    constrainer.setFixedAspectRatio((double) kW / (double) kH);
-    constrainer.setMinimumSize(kW * 55 / 100, kH * 55 / 100); constrainer.setMaximumSize(kW * 2, kH * 2);
+    constrainer.setMinimumSize(kMinW, kMinH); constrainer.setMaximumSize(5120, 2880);   // free resize (no aspect lock): only the graph area grows, the chrome keeps its pixel size
     setConstrainer(&constrainer); setResizable(true, true);
     int w = proc.savedEditorWidth.load(), h = proc.savedEditorHeight.load();
-    if (w < constrainer.getMinimumWidth() || w > constrainer.getMaximumWidth()) { w = (int) std::round(kW * juce::jlimit(0.55f, 1.3f, proc.uiScale.load())); }
-    setSize(w, (int) std::round((double) w * kH / kW)); juce::ignoreUnused(h);
+    if (w < kMinW || w > 5120 || h < kMinH || h > 2880) { w = kW; h = kH; }
+    setSize(w, h);
 
     updateGl();
     startTimerHz(60);
@@ -328,8 +327,11 @@ void FidiuSplitEQAudioProcessorEditor::resized() {
     resizeUntilMs.store(juce::Time::getMillisecondCounterHiRes() + 500.0, std::memory_order_relaxed);
     if (glContext.isAttached() && !building) detachGl();
     if (!root) return;
-    scale = (float) getWidth() / (float) kW;
-    root->setBounds(0, 0, kW, kH); root->setTransform(juce::AffineTransform::scale(scale));
+    scale = 1.0f; rootW = juce::jmax(1, getWidth()); rootH = juce::jmax(1, getHeight());
+    lastResizeMs = juce::Time::getMillisecondCounterHiRes(); resizeMouse = juce::Desktop::getInstance().getMainMouseSource().getScreenPosition();
+    if (pop) closePop(false);   // popups keep their pixel size and are re-opened by the user (Pro-Q 4 does the same)
+    if (plot) { plot->suppressHover = true; plot->suppressPos = resizeMouse; plot->exitTempGrab(); }
+    root->setBounds(0, 0, rootW, rootH); root->setTransform(juce::AffineTransform());
     saveSize(); layoutRoot();
     {   const juce::SpinLock::ScopedLockType sl(scene.lock); scene.rootScale = scale; scene.editorW = getWidth(); scene.editorH = getHeight(); }
 }
@@ -337,8 +339,8 @@ void FidiuSplitEQAudioProcessorEditor::saveSize() { proc.savedEditorWidth.store(
 
 void FidiuSplitEQAudioProcessorEditor::layoutRoot() {
     if (!plot) return;
-    plot->setBounds(0, kTop, kW - kRail, kH - kTop - kBottom);
-    meters->setBounds(kW - kRail, kTop, kRail, kH - kTop - kBottom);
+    plot->setBounds(0, kTop, rootW - kRail, rootH - kTop - kBottom);
+    meters->setBounds(rootW - kRail, kTop, kRail, rootH - kTop - kBottom);
     layoutTopBottom(); layoutPanel();
     const auto pb = plot->getBounds();
     int x = pb.getX() + 14; const int y = pb.getY() + 6;
@@ -357,14 +359,18 @@ void FidiuSplitEQAudioProcessorEditor::layoutTopBottom() {
     int x = 266;   // brand plate occupies 0..250
     auto put = [&](juce::Component& c, int w) { c.setBounds(x, 12, w, 28); x += w + 6; };
     put(bUndo, 30); put(bRedo, 30); x += 4; put(bA, 30); put(bB, 30); put(bCopy, bCopy.idealWidth() + 8);
-    const int pw = 460; int px = (kW - pw) / 2; pPrev.setBounds(px, 12, 28, 28); pName.setBounds(px + 32, 12, pw - 64, 28); pNext.setBounds(px + pw - 28, 12, 28, 28);
-    int r = kW - 14; auto putR = [&](juce::Component& c, int w) { r -= w; c.setBounds(r, 12, w, 28); r -= 6; };
+        int r = rootW - 14; auto putR = [&](juce::Component& c, int w) { r -= w; c.setBounds(r, 12, w, 28); r -= 6; };
     putR(bHelp, bHelp.idealWidth() + 10); putR(bEN, 34); putR(bRO, 34); r -= 4; putR(bTheme, bTheme.idealWidth() + 8); putR(bDelta, bDelta.idealWidth() + 10); putR(bReset, bReset.idealWidth() + 10);
-    int bx = 12; const int by = kH - kBottom + 6; auto put2 = [&](juce::Component& c, int w) { c.setBounds(bx, by, w, 30); bx += w + 4; };
+    {   // preset selector: centred on the window when there is room, otherwise squeezed between the left and right button groups
+        const int leftEnd = x + 12, rightStart = r - 6 - 12; const int avail = juce::jmax(120, rightStart - leftEnd);
+        const int pw = juce::jmin(460, avail); int px = (rootW - pw) / 2; px = juce::jlimit(leftEnd, juce::jmax(leftEnd, rightStart - pw), px);
+        pPrev.setBounds(px, 12, 28, 28); pName.setBounds(px + 32, 12, pw - 64, 28); pNext.setBounds(px + pw - 28, 12, 28, 28);
+    }
+    int bx = 12; const int by = rootH - kBottom + 6; auto put2 = [&](juce::Component& c, int w) { c.setBounds(bx, by, w, 30); bx += w + 4; };
     put2(bbSrc, bbSrc.idealWidth() + 8); put2(bbHF, bbHF.idealWidth() + 8); put2(bbBands, bbBands.idealWidth() + 8);
-    int rx = kW - 12; auto put3 = [&](juce::Component& c, int w) { rx -= w; c.setBounds(rx, by, w, 30); rx -= 4; };
+    int rx = rootW - 12; auto put3 = [&](juce::Component& c, int w) { rx -= w; c.setBounds(rx, by, w, 30); rx -= 4; };
     put3(bbSize, 34); put3(bbOut, bbOut.idealWidth() + 14); put3(bbTrack, bbTrack.idealWidth() + 8); put3(bbGd, bbGd.idealWidth() + 8); put3(bbAn, juce::jmax(bbAn.idealWidth() + 8, (int) (uiSemi(12.0f).getStringWidthFloat("Pre+Post+SC") + uiSemi(11.0f).getStringWidthFloat(tr("Analyzer", "Analizor")) + 20.0f + 6.0f) + 14));   // always wide enough for the longest label (Pre+Post+SC)
-    const int iw = bbInst.idealWidth() + 14; bbInst.setBounds((kW - iw) / 2, by, iw, 30);
+    const int iw = bbInst.idealWidth() + 14; bbInst.setBounds((rootW - iw) / 2, by, iw, 30);
 }
 
 void FidiuSplitEQAudioProcessorEditor::updateBubble() {
@@ -374,6 +380,11 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
     if (tgt < 0) tgt = plot->bubbleCandidate();
     if (tgt < 0 && plot->createdBand >= 0 && now - plot->createdAt < 2000.0) tgt = plot->createdBand;
     if (tgt >= 0 && !ps.b[(size_t) tgt].on.getBool()) tgt = -1;
+    if (bubble->band >= 0 && ! ps.b[(size_t) bubble->band].on.getBool()) {   // band deleted: the bubble never lingers on an empty position (Pro-Q 4 closes it at once)
+        bubble->cancelInteraction(); bubble->band = -1; bubble->wantShown = false; bubbleSeen = 0.0; bubbleBandShown = -1;
+        bubble->setAlpha(0.0f); bubble->setVisible(false); plot->bubbleShown = false; plot->bubbleZone = {};
+        if (tgt < 0) { bubble->tick(); return; }
+    }
     if (tgt >= 0) { bubble->band = tgt; bubbleSeen = now; }
     else if (bubble->isMouseOver(true) || plot->inBubbleZone() || bubble->busy() || juce::Component::getCurrentlyModalComponent() != nullptr) bubbleSeen = now;
     // never next to the band panel for the same band (Pro-Q style: the panel replaces the bubble for the selected band)
@@ -470,14 +481,14 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
     juce::ColourGradient tg(p.page.withAlpha(0.0f), 0, (float) kTop - 10, p.page.withAlpha(0.0f), 0, (float) kTop, false); juce::ignoreUnused(tg);
     {   // Pro-Q 4 style header and footer strips: slightly lifted, with a fine edge line towards the plot
         const float lift = p.light ? 0.0f : 0.05f;
-        juce::ColourGradient hg(p.panel2.brighter(lift).withAlpha(0.55f), 0, 0, p.page.withAlpha(0.0f), 0, (float) kTop, false); g.setGradientFill(hg); g.fillRect(0, 0, kW, kTop);
-        g.setColour(p.line.withAlpha(0.55f)); g.fillRect(0, kTop - 1, kW, 1);
-        juce::ColourGradient fg(p.page.withAlpha(0.0f), 0, (float) (kH - kBottom), p.panel2.brighter(lift).withAlpha(0.55f), 0, (float) kH, false); g.setGradientFill(fg); g.fillRect(0, kH - kBottom, kW, kBottom);
-        g.setColour(p.line.withAlpha(0.55f)); g.fillRect(0, kH - kBottom, kW, 1);
+        juce::ColourGradient hg(p.panel2.brighter(lift).withAlpha(0.55f), 0, 0, p.page.withAlpha(0.0f), 0, (float) kTop, false); g.setGradientFill(hg); g.fillRect(0, 0, rootW, kTop);
+        g.setColour(p.line.withAlpha(0.55f)); g.fillRect(0, kTop - 1, rootW, 1);
+        juce::ColourGradient fg(p.page.withAlpha(0.0f), 0, (float) (rootH - kBottom), p.panel2.brighter(lift).withAlpha(0.55f), 0, (float) rootH, false); g.setGradientFill(fg); g.fillRect(0, rootH - kBottom, rootW, kBottom);
+        g.setColour(p.line.withAlpha(0.55f)); g.fillRect(0, rootH - kBottom, rootW, 1);
         // thin dividers between the footer groups
         g.setColour(p.line2.withAlpha(0.6f));
         for (auto* c : { (juce::Component*) &bbHF, (juce::Component*) &bbBands, (juce::Component*) &bbAn, (juce::Component*) &bbGd, (juce::Component*) &bbTrack, (juce::Component*) &bbOut })
-            if (c->isVisible()) g.fillRect(c->getX() - 3, kH - kBottom + 13, 1, 16);
+            if (c->isVisible()) g.fillRect(c->getX() - 3, rootH - kBottom + 13, 1, 16);
     }
     {   juce::Path plate; const float x0 = 10.0f, x1 = 250.0f, y1 = (float) kTop - 4.0f; plate.startNewSubPath(x0, -2.0f); plate.lineTo(x1, -2.0f); plate.lineTo(x1, y1 - 16.0f); plate.quadraticTo(x1, y1, x1 - 16.0f, y1); plate.lineTo(x0 + 16.0f, y1); plate.quadraticTo(x0, y1, x0, y1 - 16.0f); plate.closeSubPath();
         juce::DropShadow(juce::Colours::black.withAlpha(0.45f), 12, { 0, 3 }).drawForPath(g, plate);
@@ -504,7 +515,7 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
         if (hx1 > hx0 + 60) { g.setFont(ui(11.0f)); g.drawText(hintText, hx0, pb.getY() + 6, hx1 - hx0, 24, juce::Justification::centredRight, true); }
     }
     if (juce::Time::getMillisecondCounterHiRes() < toastUntil) {
-        const float w = uiSemi(12.0f).getStringWidthFloat(toastText) + 28; auto r = juce::Rectangle<float>(((float) kW - w) / 2, (float) kTop + 10, w, 28);
+        const float w = uiSemi(12.0f).getStringWidthFloat(toastText) + 28; auto r = juce::Rectangle<float>(((float) rootW - w) / 2, (float) kTop + 10, w, 28);
         g.setColour(p.panel2.withAlpha(0.96f)); g.fillRoundedRectangle(r, 14.0f); g.setColour(p.line2); g.drawRoundedRectangle(r, 14.0f, 1.0f); g.setColour(p.text); g.setFont(uiSemi(12.0f)); g.drawText(toastText, r, juce::Justification::centred);
     }
 }
@@ -600,10 +611,10 @@ void FidiuSplitEQAudioProcessorEditor::showPop(int kind, juce::Component& anchor
         default: return;
     }
     const auto ab = root->getLocalArea(&anchor, anchor.getLocalBounds());
-    int x = juce::jlimit(10, kW - w - 10, ab.getCentreX() - w / 2), y;
-    if (ab.getY() > kH / 2) y = ab.getY() - h - 8; else y = ab.getBottom() + 8;
-    if (kind == 5) x = kW - w - 14;
-    y = juce::jlimit(kTop + 4, kH - kBottom - h - 4, y);
+    int x = juce::jlimit(10, rootW - w - 10, ab.getCentreX() - w / 2), y;
+    if (ab.getY() > rootH / 2) y = ab.getY() - h - 8; else y = ab.getBottom() + 8;
+    if (kind == 5) x = rootW - w - 14;
+    y = juce::jlimit(kTop + 4, rootH - kBottom - h - 4, y);
     p->setBounds(x, y, w, h); root->addAndMakeVisible(*p); p->toFront(false);
     pop = std::move(p); popAnchor = &anchor; popKind = kind;
     popFx.attach(pop.get()); popFx.setTarget({ x, y, w, h }); popFx.show(0);   // fade + micro-slide in (~125 ms)
@@ -631,7 +642,8 @@ void FidiuSplitEQAudioProcessorEditor::showThemeMenu() {
     showPop(9, bTheme);   // custom glass popover (same style as the preset browser)
 }
 
-void FidiuSplitEQAudioProcessorEditor::showSizeMenu() {
-    juce::PopupMenu m; for (int pct : { 60, 75, 90, 100, 125, 150, 175 }) m.addItem(juce::String(pct) + " %", true, std::abs(scale * 100.0f - (float) pct) < 2.0f, [sp = juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor>(this), pct] { if (sp != nullptr) sp->setSize(kW * pct / 100, kH * pct / 100); });
+void FidiuSplitEQAudioProcessorEditor::showSizeMenu() {   // window-size presets (the window can also be dragged to any size)
+    juce::PopupMenu m; for (int pct : { 82, 100, 125, 150, 175 }) { const int w = kW * pct / 100, h = kH * pct / 100;
+        m.addItem(juce::String(w) + " x " + juce::String(h), true, getWidth() == w && getHeight() == h, [sp = juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor>(this), w, h] { if (sp != nullptr) sp->setSize(w, h); }); }
     fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&bbSize));
 }

@@ -83,3 +83,19 @@ După fiecare lot de modificări, verifică și actualizează:
 - 2026-12-08 19:10 REMAP VITEZE (cerut): old Slow/Medium/Fast ≈ Pro-Q 4 Medium/Fast/Very Fast (verificat: clip 1 Split Slow vs P-Medium; clip 2 Fast~VeryFast (0-10.7 s), Medium~Fast (12.5-27 s), Slow~Medium (28-35 s), OCR din popup). Nou: Medium = old Slow, Fast = old Medium, Slow = ~1.6x mai lent (Pro-Q Slow vs Medium pe muzică: cădere mediană 0.6x, atac 0.72x, activitate 0.57x). kDecayDbPerSec {11,18.5,34}; kRiseTau {480,300,170}; kFallTau {2400,1500,900}; kPullTau {4200,2600,1600}; atac main curve x1.4 la Slow; speedCompDb Fast 0.6. Old Fast (≈ Very Fast) nu mai există (param analyzerSpeed are 3 valori; al 4-lea ar schimba parametrul).
   * Muzică ours-proq (median dB): Slow~PMedium: LF ±2, 1-2k -2, 8-13k -2.7, >=14k -5..-6.5 (treaptă ~3 dB la 13.5-14k); Fast~PVeryFast și Medium~PFast: mijloc -3..-4.7, >=14k -6..-8 -> music lift pe viteză `musicLiftDb(f,speed)`.
   * Atenție: deficitul pe muzică diferă de la melodie la melodie (clip v6: -4 mijloc/-13 HF; v7: -1.5/-6): profilul e calibrat pe clipurile v7. Nemăsurat: noul Slow (estimat din rapoarte Pro-Q), Pro-Q Very Slow.
+
+## Plan după modificările de interfață (19:34)
+- Păstrăm calibrarea sinusului neschimbată (vârf -16.7 dB, ac, bază).
+- Reluăm: pink noise (nivel/pantă/zimțare pe Slow/Medium/Fast) și test cu SAW (armonice, comportament la frecvențe înalte), totul comparat cu Pro-Q 4 în dB reali (scara px/dB citită din etichetele ferestrei).
+- De verificat atunci: noul Slow (estimat), Medium=vechiul Slow, Fast=vechiul Medium; music lift per melodie.
+
+## Probleme/idei de interfață (colectate, 19:42) — de analizat DOAR când utilizatorul spune "analizează și generează zip"
+- BUG: când Pro-Q 4 e deschis lângă Split EQ și se face resize (probabil al ferestrei Pro-Q), se activează hover și Spectrum Grab în Split EQ. Clip atașat (uploads/20261208-1741-13_0969242.mp4) – neanalizat încă. Ipoteze de verificat: mouse-ul rămâne "nemișcat" deasupra spectrului (Grab pornește la hold-still), mouseExit nu e trimis când altă fereastră preia resize-ul; hover state rămas blocat.
+- UI (19:47, clip 41de0445-...1746-23.mp4, neanalizat): la resize, Pro-Q 4 NU scalează textul/meniurile/popup-urile (rămân la mărime fixă în px, doar zona de grafic crește/scade). La Split EQ se scalează TOT (text inclus) -> text foarte mic, ilizibil la ferestre mici. De făcut (când se cere): UI cu dimensiuni fixe în px pentru text, bară, popup-uri; doar plot-ul se redimensionează; eventual dimensiune minimă a ferestrei.
+- BUG (19:50, clip fb2fc918-...1749-13.mp4, neanalizat): după ștergerea unei benzi apar ferestre (probabil popover/panou de bandă/meniu care rămâne sau se redeschide după delete). De investigat: closePop()/showPop la ștergere, BandPanel/hover după remove, timer care redeschide popup-ul pentru banda ștearsă.
+
+## UI: resize / hover / delete (clipurile 19:42–19:50)
+- Resize liber (min 1180x700, fara aspect lock, fara scalare): chrome (text, header, bara de jos, popup-uri, panou) la marime fixa in px; doar graficul se redimensioneaza. Preset-ul din header se adapteaza la latimea disponibila. Meniul de marime = preseturi de fereastra.
+- Dupa resize: hover/Spectrum Grab/bubble suprimate pana la miscare reala a mouse-ului (>4 px); popup-urile se inchid la resize.
+- Stergere banda: bubble-ul se inchide imediat (nu mai ramane pe pozitia goala).
+- Ramas de verificat in FL: fereastra neagra dupa resize (GL re-attach neschimbat), pozitii popup dupa resize.
