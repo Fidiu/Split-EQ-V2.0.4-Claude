@@ -70,9 +70,9 @@ private:
     // RMS weight of a multi-bin column vs frequency: 1.0 (pure RMS) up to 10 kHz, easing (log-frequency) to kAggRmsWeightHi at 16 kHz and above, where a column spans 25-50 zero-padded bins and a
     // pure power mean dilutes impulsive / sparse content (hi-hats, sizzle) by 10-20 dB compared with Pro-Q 4 (which behaves peak-like there). The extra level that broadband noise gains is taken
     // back in noiseComp (aggBias) so pink noise stays where it is; peaky content (not noise-like) keeps the gain.
-    static constexpr float kAggRmsWeightHi = 0.35f;
+    static constexpr float kAggRmsWeightHi = 0.2f;
     static float aggRmsWeight(float f) noexcept { return 1.0f - (1.0f - kAggRmsWeightHi) * juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, f) / 10000.0f) / 0.678072f); }
-    static float aggBias(float f) noexcept { return (1.0f - aggRmsWeight(f)) * (5.0f + 1.2f * juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, f) / 10000.0f))); }   // dB a Gaussian-noise column gains from the peak share (simulated: 3.1 dB at 10 kHz-ish/w 0.35 ... 3.8 dB at 20 kHz)
+    static float aggBias(float f) noexcept { return (1.0f - aggRmsWeight(f)) * (5.0f + 1.2f * juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, f) / 10000.0f))) * 1.08f; }   // dB a Gaussian-noise column gains from the peak share (simulated: 3.1 dB at 10 kHz-ish/w 0.35 ... 3.8 dB at 20 kHz)
     static constexpr float kAggRmsWeight = 1.0f;   // pure RMS (mean power) when a fine column covers several FFT bins: no max-bias on broadband noise (0.85 = old blend, 0.0 = pure peak)
     static constexpr float kGateTopDb = -94.0f, kGateBottomDb = -100.0f;   // raised by 30 dB in total (was -124 / -130): the Blackman-Nuttall side lobes (-98 dB under a tone = about -100 raw) now sit inside the knee and the needle ends cleanly on the floor
     // Natural decay: the fall speed is proportional to the distance from the floor (one-pole in the dB domain): full speed (kDecayDbPerSec) at the top,
@@ -93,7 +93,18 @@ private:
     // The tent envelope is what made a pure tone ~12-15 px wide (its skirts fell only 2-5 dB per bin), so it is OFF below 3.5 kHz (slope 1000 dB/bin = no effect);
     // above that, where the bins are dense and tones are not resolved anyway, it keeps the full slope.
     static constexpr float kBridgeOnHz = 3500.0f;
-    void buildBridgeSlope() noexcept { for (size_t i = 0; i < kFine; ++i) bridgeSlope[i] = fineF[i] < kBridgeOnHz ? 1000.0f : kBridgeDbPerBinHi; }
+    // Low end: a gentle tent (kBridgeLoDbPerCol per column = ~1 dB/col, a column is 1/93 octave) below 100 Hz, fading out to 'off' at 300 Hz. Peaks keep their exact level; the deep random dips of a few
+    // columns (pink noise at lows) are filled and the skirt of a bass note falls gradually towards the left edge, as in Pro-Q 4. Off between 300 Hz and kBridgeOnHz so mid tones stay needle-thin.
+    static constexpr float kBridgeLoDbPerCol = 1.6f;
+    void buildBridgeSlope() noexcept {
+        for (size_t i = 0; i < kFine; ++i) {
+            const float f = fineF[i];
+            if (f >= kBridgeOnHz) bridgeSlope[i] = kBridgeDbPerBinHi;
+            else if (f <= 100.0f) bridgeSlope[i] = kBridgeLoDbPerCol;
+            else if (f >= 300.0f) bridgeSlope[i] = 1000.0f;
+            else bridgeSlope[i] = kBridgeLoDbPerCol * std::pow(1000.0f / kBridgeLoDbPerCol, std::log2(f / 100.0f) / 1.5849625f);
+        }
+    }
     // Empirical broadband-noise compensation (calibrated against Pro-Q 4 / SPAN with pink noise): columns that are NOT prominent against their neighbourhood (noise-like) are
     // lowered by up to kNoiseCompDb; prominent peaks (tones, harmonics: >= ~10 dB above the local mean power) are untouched. Set to 0 to disable.
     // Amount: kNoiseCompDb (8 dB) up to 200 Hz, easing (log-frequency) to kNoiseCompHiDb (3 dB) from 8 kHz up: Pro-Q 4 shows a slightly steeper noise slope than a flat compensation gives.
@@ -102,7 +113,7 @@ private:
     // level does not move) toward the mean of +-kNoiseSmoothHalf neighbours. Asymmetric (Pro-Q 4 look: a calm baseline with 'bubbles' pushing up): columns under the local dB-average (valleys) are pulled up by kNoiseSmoothValley, columns over it (noise peaks) only by kNoiseSmoothPeak. 0 = off, 1 = full. Tones (prominent columns) are untouched.
     static constexpr float kNoiseSmoothValley = 0.95f, kNoiseSmoothPeak = 0.5f; static constexpr int kNoiseSmoothHalf = 9, kNoiseSmoothMax = 40;
     // Window leakage gate: anything more than kLeakDb below the strongest column within +-kLeakHalf columns is window side-lobe skirt, not signal (Pro-Q 4 shows none): cut to the floor.
-    static constexpr float kLeakDb = 85.0f, kLeakSkirtDbPerCol = 16.0f; static constexpr int kLeakHalf = 48;   // the skirt continues the flank of the peak down to the floor at kLeakSkirtDbPerCol (the needle keeps both flank lines, like Pro-Q 4), instead of stopping
+    static constexpr float kLeakDb = 85.0f, kLeakSkirtDbPerCol = 6.0f; static constexpr int kLeakHalf = 48;   // the skirt continues the flank of the peak down to the floor at kLeakSkirtDbPerCol (the needle keeps both flank lines, like Pro-Q 4), instead of stopping
     void noiseComp(FineArr& a) const noexcept {
         std::array<double, kFine + 1> cs{}; for (size_t i = 0; i < kFine; ++i) cs[i + 1] = cs[i] + std::pow(10.0, (double) juce::jlimit(-160.0f, 30.0f, fin(a[i], -160.0f)) * 0.1);
         std::array<double, kFine + 1> cd{}; for (size_t i = 0; i < kFine; ++i) cd[i + 1] = cd[i] + (double) juce::jlimit(-130.0f, 30.0f, fin(a[i], -130.0f));
@@ -119,7 +130,8 @@ private:
             const float fx = juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, fineF[i]) / 200.0f) / 5.3219281f);   // 0 at 200 Hz ... 1 at 8 kHz (log2(40) = 5.32)
             const float fh = juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, fineF[i]) / 300.0f) / 1.4150375f);   // 0 at <= 300 Hz ... 1 at >= 800 Hz: lows / low-mids keep more detail
             const float fl = juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, fineF[i]) / 150.0f));   // 0 at <= 150 Hz ... 1 at >= 300 Hz
-            const int sh = juce::jlimit((int) (6.0f + 3.0f * fh), 24, (int) (700.0f / std::max(10.0f, fineF[i])));   // ~0.6 FFT bin each side below 200 Hz (rounded but defined: a kick fundamental stays apart from a bass), 6 columns at 200-500 Hz, 9 above 800 Hz
+            const float fhh = juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, fineF[i]) / 6000.0f));   // 0 at <= 6 kHz ... 1 at >= 12 kHz: a little less smoothing at the very top
+            const int sh = juce::jlimit((int) (6.0f + 3.0f * fh - 2.0f * fhh), 24, (int) (700.0f / std::max(10.0f, fineF[i])));   // ~0.6 FFT bin each side below 200 Hz (rounded but defined: a kick fundamental stays apart from a bass), 6 columns at 200-500 Hz, 9 above 800 Hz
             const size_t slo = i > (size_t) sh ? i - (size_t) sh : 0, shi = std::min(kFine, i + (size_t) sh + 1);
             const float avgDb = (float) ((cd[shi] - cd[slo]) / std::max<double>(1.0, (double) (shi - slo)));      // local mean in dB (log-average)
             // Tone test for the smoothing: height over the SAME dB-average the column would be blended toward (a narrow needle has little prominence over a +-8 power mean,
@@ -306,7 +318,9 @@ private:
             // fine (displayed) curve only: fast attack, quicker fall so valleys between harmonics drop promptly (Pro-Q 4-like)
             // Pro-Q 4 style ballistics: near-instant attack, then a LINEAR fall in dB per second (Slow / Medium / Fast = 10 / 20 / 40 dB/s)
             static constexpr float kDecayDbPerSec[3] = { 20.0f, 34.0f, 70.0f };   // Medium = 34 dB/s: the spectrum is gone ~2 s after the signal stops (Pro-Q 4)
-            const float dtSec = (float) (dtMs * 0.001), decDb = kDecayDbPerSec[speed] * dtSec, riseI = coef(30.0);   // attack: one-pole, tau 30 ms (faster than the release: peaks form quickly, then fall slowly): peaks rise quickly but smoothly, no nervous per-frame jumps
+            const float dtSec = (float) (dtMs * 0.001), decDb = kDecayDbPerSec[speed] * dtSec;
+            std::array<float, kFine> riseTab{};   // attack tau per column: 30 ms from 1 kHz up, easing to 70 ms at <= 150 Hz (Pro-Q 4 does not throw thin spikes up at the lows)
+            for (size_t i = 0; i < kFine; ++i) riseTab[i] = coef(30.0 + 40.0 * (double) juce::jlimit(0.0f, 1.0f, std::log2(1000.0f / std::max(10.0f, fineF[i])) / 2.7369656f));   // attack: one-pole, tau 30 ms (faster than the release: peaks form quickly, then fall slowly): peaks rise quickly but smoothly, no nervous per-frame jumps
             constexpr float kPeakHoldSec = 1.8f, kPeakFallDbPerSec = 20.0f;
             const float pull = coef(kPullTau[speed]);   // long, smooth fade towards the floor when the signal stops
             if (!fr) {
@@ -350,7 +364,7 @@ private:
                     }
                     noiseComp(ft); noiseComp(fn); bridgeValleys(ft); bridgeValleys(fn);
                     auto upd = [&](FineArr& w, const FineArr& tg) {
-                        for (size_t i = 0; i < kFine; ++i) { const float t = fin(tg[i], -124.0f), cur = fin(w[i], -124.0f); w[i] = juce::jlimit(-130.0f, 20.0f, t > cur ? cur + (t - cur) * riseI : std::max(t, cur - decDb * decayFactor(cur))); }
+                        for (size_t i = 0; i < kFine; ++i) { const float t = fin(tg[i], -124.0f), cur = fin(w[i], -124.0f); w[i] = juce::jlimit(-130.0f, 20.0f, t > cur ? cur + (t - cur) * riseTab[i] : std::max(t, cur - decDb * decayFactor(cur))); }
                         smoothLow(w);
                     };
                     upd(workFT, ft); upd(workFN, fn);
