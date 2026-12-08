@@ -24,7 +24,7 @@ public:
         auto mk = [&](FKnob::Cfg c) { auto k = std::make_unique<FKnob>(std::move(c)); addAndMakeVisible(*k); return k; };
         FKnob::Cfg cf; cf.label = "FREQ"; cf.colour = pal().silver; cf.fmt = [](float v) { return fmtHz(v); }; cf.parse = [](const juce::String& s, double& o) { return parseFreq(s, o); };
         cf.onChanged = prop(&BandHandles::freq, true); cf.onCommit = commitFn; kFreq = mk(cf);
-        FKnob::Cfg ct; ct.label = juce::String::fromUTF8(FIDIU_GLYPH_T " TRANS"); ct.colour = transColour(pal()); ct.bipolar = true; ct.fmt = [](float v) { return fmtDb(v); };
+        FKnob::Cfg ct; ct.label = juce::String::fromUTF8(FIDIU_GLYPH_T " TRANSIENT"); ct.colour = transColour(pal()); ct.bipolar = true; ct.fmt = [](float v) { return fmtDb(v); };
         ct.enabledFn = [this] { return hasGain(typeNow()); }; ct.onChanged = prop(&BandHandles::tGain, false); ct.onCommit = commitFn; kT = mk(ct);
         FKnob::Cfg cn; cn.label = juce::String::fromUTF8(FIDIU_GLYPH_N " TONAL"); cn.colour = pal().sky; cn.bipolar = true; cn.fmt = [](float v) { return fmtDb(v); };
         cn.enabledFn = [this] { return hasGain(typeNow()); }; cn.onChanged = prop(&BandHandles::nGain, false); cn.onCommit = commitFn; kN = mk(cn);
@@ -35,7 +35,7 @@ public:
         // dynamics knobs (range, ceiling, threshold, ratio, attack, release)
         auto dk = [&](const char* lbl, juce::Colour col, std::function<juce::String(float)> f) { FKnob::Cfg c; c.label = lbl; c.colour = col; c.fmt = std::move(f); c.onCommit = commitFn; c.enabledFn = [this] { return dynEnabled(); }; return c; };
         auto db1 = [](float v) { return juce::String(v, 1) + " dB"; };
-        dKnobs[0] = mk(dk("RANGE", pal().coral, db1)); dKnobs[1] = mk(dk("CEIL", pal().coral, db1)); dKnobs[2] = mk(dk("THRESH", pal().amber, db1));
+        dKnobs[0] = mk(dk("RANGE", pal().green, db1)); dKnobs[1] = mk(dk("CEIL", pal().green, db1)); dKnobs[2] = mk(dk("THRESH", pal().amber, db1));
         dKnobs[3] = mk(dk("RATIO", pal().amber, [](float v) { return juce::String(v, 1) + ":1"; }));
         dKnobs[4] = mk(dk("ATK", pal().silver, [](float v) { return fmtMs(v); })); dKnobs[5] = mk(dk("REL", pal().silver, [](float v) { return fmtMs(v); }));
 
@@ -48,27 +48,31 @@ public:
         prev.setButtonText(juce::String::fromUTF8("\342\200\271")); next.setButtonText(juce::String::fromUTF8("\342\200\272"));
         for (auto* b : { &prev, &next }) { addAndMakeVisible(*b); }
         prev.onClick = [this] { stepBand(-1); }; next.onClick = [this] { stepBand(1); };
-        dynTog.accent(pal().coral); dynTog.textFn([this] { return tr("Dynamics", "Dinamic\304\203") + (dynOpen ? juce::String::fromUTF8(" \342\200\271") : juce::String::fromUTF8(" \342\200\272")); });
-        addAndMakeVisible(dynTog); dynTog.onClick = [this] { setDynOpen(!dynOpen); };
+        dynDetail.accent(pal().green); dynDetail.textFn([this] { return tr("Details", "Detalii") + (dynOpen ? juce::String::fromUTF8(" \342\200\271") : juce::String::fromUTF8(" \342\200\272")); });
+        addAndMakeVisible(dynDetail); dynDetail.onClick = [this] { setDynOpen(!dynOpen); };
+        scTog.accent(pal().amber); scTog.textFn([this] { return tr("Settings", "Set\304\203ri") + (scOpen ? juce::String::fromUTF8(" \342\200\271") : juce::String::fromUTF8(" \342\200\272")); });
+        addAndMakeVisible(scTog); scTog.onClick = [this] { setScOpen(!scOpen); };
+        addAndMakeVisible(legatSeg); legatSeg.setSmall(true); legatSeg.setItems({ "T+N", tr("Separate", "Separat") });
+        legatSeg.onChange = [this](int i) { setLink(i == 0); };
         stereoBtn.textFn([this] { return stereoName(); }); stereoBtn.alignLeft();
         stereoBtn.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { g.setColour(c); g.drawEllipse(r.getX() + 1, r.getCentreY() - 4.5f, 9, 9, 1.6f); g.drawEllipse(r.getRight() - 10, r.getCentreY() - 4.5f, 9, 9, 1.6f); });
         addAndMakeVisible(stereoBtn); stereoBtn.onClick = [this] { if (hooks.toggleStereoPop) hooks.toggleStereoPop(stereoBtn); };
-        soloT.setButtonText("T"); soloN.setButtonText("N"); soloT.accent(transColour(pal())); soloN.accent(pal().sky);
+        soloT.setButtonText(juce::String::fromUTF8(FIDIU_GLYPH_T)); soloN.setButtonText(juce::String::fromUTF8(FIDIU_GLYPH_N)); soloT.accent(transColour(pal())); soloN.accent(pal().sky);
         soloT.onClick = [this] { soloExclusive(true); }; soloN.onClick = [this] { soloExclusive(false); };
         addAndMakeVisible(soloT); addAndMakeVisible(soloN);
         del.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { g.setColour(c); g.drawLine(r.getX() + 3, r.getY() + 3, r.getRight() - 3, r.getBottom() - 3, 1.6f); g.drawLine(r.getRight() - 3, r.getY() + 3, r.getX() + 3, r.getBottom() - 3, 1.6f); });
         addAndMakeVisible(del); del.onClick = [this] { plot.removeSelected(); };
 
         // dynamics row widgets
-        addChildComponent(dynSeg); dynSeg.setItems({ juce::String::fromUTF8(FIDIU_GLYPH_T " Transient"), juce::String::fromUTF8(FIDIU_GLYPH_N " Tonal") }); dynSeg.setSmall(true); dynSeg.setAccents({ transColour(pal()), pal().sky });
+        addAndMakeVisible(dynSeg); dynSeg.setItems({ juce::String::fromUTF8(FIDIU_GLYPH_T " Transient"), juce::String::fromUTF8(FIDIU_GLYPH_N " Tonal") }); dynSeg.setSmall(true); dynSeg.setAccents({ transColour(pal()), pal().sky });
         dynSeg.onChange = [this](int i) { dynCh = i; rebind(); repaint(); };
-        addChildComponent(dynPower); dynPower.onClick = [this] { dynParams().on.toggle(); if (hooks.commit) hooks.commit(); };
+        addAndMakeVisible(dynPower); dynPower.onClick = [this] { dynParams().on.toggle(); if (hooks.commit) hooks.commit(); };
         // DYNAMIC SIDECHAIN bar (V1 layout): detector scope Broadband | In-Band, detector source All | Split | External. Same APVTS parameters (scScope / scSource) as before.
         addChildComponent(scopeSeg); scopeSeg.setItems({ "Broadband", "In-Band" }); scopeSeg.setSmall(true); scopeSeg.setAccents({ pal().amber, pal().amber });
         scopeSeg.onChange = [this](int i) { ps.b[(size_t) plot.sel].scScope.commit((float) i); if (hooks.commit) hooks.commit(); repaint(); };
         addChildComponent(sourceSeg); sourceSeg.setItems({ "All", "Split", "External" }); sourceSeg.setSmall(true); sourceSeg.setAccents({ pal().sky, pal().sky, pal().sky });
         sourceSeg.onChange = [this](int i) { ps.b[(size_t) plot.sel].scSource.commit((float) i); if (hooks.commit) hooks.commit(); repaint(); };
-        addChildComponent(dynMode); dynMode.setSmall(true); dynMode.setItems({ "Compress", "Expand" }); dynMode.setAccents({ pal().coral, pal().coral });
+        addAndMakeVisible(dynMode); dynMode.setSmall(true); dynMode.setItems({ "Compress", "Expand" }); dynMode.setAccents({ pal().green, pal().green });
         dynMode.onChange = [this](int i) { dynParams().mode.commit((float) i); if (hooks.commit) hooks.commit(); };
         applyTips();
         rebind();
@@ -79,7 +83,9 @@ public:
         shape.setTooltip(tr("Filter type of the band (Bell, Shelf, Cut, Notch, Band-pass...).", "Tipul de filtru al benzii (Bell, Shelf, Cut, Notch, Band-pass...)."));
         slopeBtn.setTooltip(tr("Slope of the filter in dB/octave (6 to 96), independent of Q. Steeper = a narrower, more surgical skirt.", "Panta filtrului \303\256n dB/octav\304\203 (6 p\303\242n\304\203 la 96), independent\304\203 de Q. Mai abrupt = poal\304\203 mai \303\256ngust\304\203, mai chirurgical\304\203."));
         prev.setTooltip(tr("Previous band.", "Banda anterioar\304\203.")); next.setTooltip(tr("Next band.", "Banda urm\304\203toare."));
-        dynTog.setTooltip(tr("Opens band dynamics: independent compression or expansion on Transient and Tonal.", "Deschide dinamica benzii: compresie sau expansiune independent\304\203 pe Transient \310\231i Tonal."));
+        dynDetail.setTooltip(tr("Shows or hides the detailed dynamics controls (range, ceiling, threshold, ratio, attack, release).", "Arat\304\203 sau ascunde controalele detaliate ale dinamicii (range, ceiling, threshold, ratio, attack, release)."));
+        scTog.setTooltip(tr("Shows or hides the sidechain detector settings (scope and source).", "Arat\304\203 sau ascunde set\304\203rile detectorului sidechain (domeniu \310\231i surs\304\203)."));
+        legatSeg.setTooltip(tr("T+N: Transient and Tonal share the same stereo placement. Separate: each stream has its own (set it from the Stereo menu).", "T+N: Transient \310\231i Tonal au aceea\310\231i plasare stereo. Separat: fiecare flux are plasarea lui (se seteaz\304\203 din meniul Stereo)."));
         stereoBtn.setTooltip(tr("Stereo placement of this band: Stereo, L, R, Mid, Side, Pan / Width, separate or linked for T and N.", "Plasarea stereo a benzii: Stereo, L, R, Mid, Side, Pan / Width, separat sau legat pentru T \310\231i N."));
         soloT.setTooltip(tr("Solo the Transient part of this band (exclusive across all bands).", "Solo doar pentru partea Transient a benzii (exclusiv pe toate benzile)."));
         soloN.setTooltip(tr("Solo the Tonal part of this band (exclusive across all bands).", "Solo doar pentru partea Tonal\304\203 a benzii (exclusiv pe toate benzile)."));
@@ -98,8 +104,10 @@ public:
     void setDynOpen(bool o) { dynOpen = o; if (onLayoutChange) onLayoutChange(); layoutNow(); repaint(); if (onLayoutChange) onLayoutChange(); }   // laid out again after the controls moved: an extended panel that would cover the node jumps above it
     std::function<void()> onLayoutChange;
 
-    static constexpr int kW = 654, kArrow = 8, kMainH = 90, kDynExtra = 131;   // +34 px: the DYNAMIC SIDECHAIN bar under the dynamics controls
-    int wantedHeight() const { return kArrow + kMainH + (dynOpen ? kDynExtra : 0); }
+    static constexpr int kW = 790, kArrow = 8, kMainH = 200, kDetailH = 104;   // always: band row, knob row, compact DYN row, SIDECHAIN summary row; "Details" adds kDetailH (the six dynamics knobs + transfer curve)
+    int wantedHeight() const { return kArrow + kMainH + (dynOpen ? kDetailH : 0); }
+    bool scOpen = false;
+    void setScOpen(bool o) { scOpen = o; layoutNow(); repaint(); }
     void setArrowX(int x) { arrowX = x; repaint(); }
 
     void cancelInteraction() { for (auto& k : dKnobs) if (k) k->cancelInteraction(); }
@@ -110,7 +118,7 @@ public:
         slopeBtn.setVisible(true);   // the slope (6 .. 96 dB/oct) belongs to EVERY filter shape now: Bell, shelves, notch and cuts
         kS->setVisible(false); kQ->setVisible(true);   // the slope menu replaces the old slope knob (its stored indices are not in dB order)
         soloT.setOn(h.soloT.getBool()); soloN.setOn(h.soloN.getBool());
-        dynTog.setOn(h.dynT.on.getBool() || h.dynN.on.getBool());
+        legatSeg.setSelected(h.link.getBool() ? 0 : 1);
         scopeSeg.setSelected(ps.b[(size_t) plot.sel].scScope.getInt()); sourceSeg.setSelected(ps.b[(size_t) plot.sel].scSource.getInt());
         dynSeg.setSelected(dynCh); dynMode.setSelected(dynParams().mode.getInt()); dynPower.setOn(dynParams().on.getBool());
         const float gr = (float) (dynCh == 0 ? proc.bandTransGrDb[(size_t) plot.sel].load() : proc.bandTonalGrDb[(size_t) plot.sel].load());
@@ -175,39 +183,47 @@ public:
             g.setColour(frostedBase(p.light, p.panel2).withAlpha(0xEB / 255.0f)); g.fillPath(a); g.setColour(edge); g.strokePath(a, juce::PathStrokeType(1.0f));
             g.setColour(p.panel2.brighter(p.light ? 0.0f : 0.14f)); g.fillRect(ax - 6.0f, (float) kArrow + 0.5f, 12.0f, 2.0f);
         }
-        const int y0 = dynOpen ? kDynExtra : 0;
-        // main row: band number dot + multi count
+        // header row: labels next to the power buttons, band number dot + multi count
         const auto bc = bandColour(plot.sel);
-        auto nav = navArea(y0); g.setColour(bc); g.fillEllipse(nav.getCentreX() - 10.0f, nav.getY() + 0.0f, 20.0f, 20.0f);
+        g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("BAND", 44, kArrow + 8, 36, 28, juce::Justification::centredLeft);
+        auto nav = navArea(); g.setColour(bc); g.fillEllipse(nav.getCentreX() - 10.0f, nav.getY() + 0.0f, 20.0f, 20.0f);
         g.setColour(juce::Colour(0xff0a0a10)); g.setFont(mono(10.5f)); g.drawText(juce::String(plot.sel + 1), juce::Rectangle<float>(nav.getCentreX() - 10.0f, nav.getY(), 20.0f, 20.0f), juce::Justification::centred);
-        if (plot.multiCount() > 1) { g.setColour(p.text3); g.setFont(ui(10.5f)); g.drawText("(" + juce::String(plot.multiCount()) + " " + tr("bands", "benzi") + ")", juce::Rectangle<float>(nav.getX() - 10, nav.getBottom() + 30.0f, nav.getWidth() + 20, 14), juce::Justification::centred); }
-        if (dynOpen) paintDynRow(g);
+        if (plot.multiCount() > 1) { g.setColour(p.text3); g.setFont(ui(10.5f)); g.drawText("(" + juce::String(plot.multiCount()) + " " + tr("bands", "benzi") + ")", juce::Rectangle<float>(nav.getX() - 10, nav.getBottom() + 2.0f, nav.getWidth() + 20, 14), juce::Justification::centred); }
+        // knob row: thin rule between the common knobs (FREQ, Q) and the per-stream gains (T, N); SOLO and LINK captions
+        const float ry = (float) (kArrow + 8 + 32);
+        g.setColour(p.line.withAlpha(0.7f)); g.fillRect(158.0f, ry + 6.0f, 1.0f, 62.0f);
+        g.setColour(p.text3); g.setFont(uiSemi(9.5f));
+        g.drawText("SOLO", 352, (int) ry, 100, 12, juce::Justification::centredLeft);
+        g.drawText(tr("LINK", "LEGAT"), 352, (int) ry + 40, 100, 12, juce::Justification::centredLeft);
+        g.setColour(p.line.withAlpha(0.8f)); g.fillRect(12.0f, ry + 80.0f, (float) kW - 24.0f, 1.0f);
+        paintDynRow(g);
     }
 
     void resized() override { layoutNow(); }
     void layoutNow() {
-        const int y0 = kArrow + 8 + (dynOpen ? kDynExtra : 0);   // top of main row content
-        power.setBounds(12, y0 + 8, 28, 28);   // Bypass: top-left
-        shape.setBounds(48, y0 + 8, 112, 26); slopeBtn.setBounds(48, y0 + 8 + 30, 112, 22);
-        int x = 168;
-        auto place = [&](FKnob& k) { k.setBounds(x, y0 + 1, 58, 74); };
-        place(*kFreq); x += 58; place(*kT); x += 58; place(*kN); x += 58; place(*kQ); kS->setBounds(x, y0 + 1, 58, 74);
-        x += 58 + 8;
-        const int navX = x; navAreaX = navX;
-        prev.setBounds(navX, y0 + 6, 18, 20); next.setBounds(navX + 66, y0 + 6, 18, 20);
-        dynTog.setBounds(navX, y0 + 32, 84, 22);
-        const int stX = navX + 84 + 8;
-        stereoBtn.setBounds(stX, y0 + 6, 108, 26); soloT.setBounds(stX, y0 + 36, 52, 22); soloN.setBounds(stX + 56, y0 + 36, 52, 22);
-        del.setBounds(kW - 12 - 26, y0 + 8, 26, 26);   // x: top-right
-        // dynamics row
-        const int dy = kArrow + 8;
-        dynSeg.setVisible(dynOpen); dynPower.setVisible(dynOpen); dynMode.setVisible(dynOpen);
-        dynSeg.setBounds(12, dy, 150, 24); dynPower.setBounds(12, dy + 28, 28, 28); dynMode.setBounds(46, dy + 30, 116, 24);
-        // secondary controls in two groups of three (Range / Ceiling / Threshold | Ratio / Attack / Release) split by a thin vertical rule
+        const int ext = dynOpen ? kDetailH : 0;
+        const int ya = kArrow + 8;                    // header row
+        power.setBounds(12, ya, 28, 28);
+        shape.setBounds(82, ya + 1, 112, 26); slopeBtn.setBounds(200, ya + 1, 112, 26); stereoBtn.setBounds(318, ya + 1, 108, 26);
+        const int navX = kW - 12 - 26 - 8 - 84; navAreaX = navX;
+        prev.setBounds(navX, ya + 4, 18, 20); next.setBounds(navX + 66, ya + 4, 18, 20);
+        del.setBounds(kW - 12 - 26, ya + 1, 26, 26);
+        const int yb = ya + 32;                       // knob row
+        kFreq->setBounds(12, yb, 70, 74); kQ->setBounds(82, yb, 70, 74); kT->setBounds(168, yb, 80, 74); kN->setBounds(248, yb, 80, 74); kS->setBounds(0, 0, 0, 0);
+        soloT.setBounds(352, yb + 14, 40, 24); soloN.setBounds(396, yb + 14, 40, 24); legatSeg.setBounds(352, yb + 52, 112, 22);
+        // compact DYN row (always visible)
+        const int yc = yb + 74 + 12 + 14 - 12;        // = 134
+        dynPower.setBounds(12, yc, 28, 28); dynSeg.setBounds(80, yc + 2, 150, 24); dynMode.setBounds(238, yc + 2, 116, 24);
+        dynDetail.setBounds(kW - 12 - 78, yc + 2, 78, 24);
+        // detail block (Details): six knobs in two groups + transfer curve
+        const int dy = yc + 32;
         int kx = 12 + 150 + 6 + 92 + 6; dynGroupX = kx;
         for (size_t i = 0; i < dKnobs.size(); ++i) { auto& k = dKnobs[i]; if (i == 3) kx += 14; k->setVisible(dynOpen); k->setBounds(kx, dy, 60, 92); kx += 60; }
-        scopeSeg.setVisible(dynOpen); sourceSeg.setVisible(dynOpen);
-        { const int sy = dy + 102, srcW = 196, scW = 160; const int srcX = kW - 12 - srcW; sourceSeg.setBounds(srcX, sy, srcW, 24); scopeSeg.setBounds(srcX - 8 - scW, sy, scW, 24); }
+        // sidechain summary row (always visible); the two detector selectors only when "Settings" is open
+        const int ys = dy + 4 + ext + 4;
+        scTog.setBounds(232, ys, 80, 24);
+        scopeSeg.setVisible(scOpen); sourceSeg.setVisible(scOpen);
+        { const int srcW = 196, scW = 160; const int srcX = kW - 12 - srcW; sourceSeg.setBounds(srcX, ys, srcW, 24); scopeSeg.setBounds(srcX - 8 - scW, ys, scW, 24); }
         repaint();
     }
     // hit-testing: the transparent arrow margin must not eat clicks on the plot
@@ -217,14 +233,22 @@ private:
     FidiuSplitEQAudioProcessor& proc; ParamSet& ps; PlotComponent& plot; Hooks hooks;
     std::unique_ptr<FKnob> kFreq, kT, kN, kQ, kS; std::array<std::unique_ptr<FKnob>, 6> dKnobs;
     FButton power{ "", FButton::Power }, shape{ "", FButton::Flat }, slopeBtn{ "", FButton::Mini }, prev{ "", FButton::Icon }, next{ "", FButton::Icon },
-            dynTog{ "", FButton::Mini }, stereoBtn{ "", FButton::Flat }, soloT{ "T", FButton::Mini }, soloN{ "N", FButton::Mini }, del{ "", FButton::Icon }, dynPower{ "", FButton::Power };
-    FSeg dynSeg, dynMode, scopeSeg, sourceSeg; int arrowX = -1; int dynGroupX = 0; float lastGr = 0; int navAreaX = 0;
+            dynDetail{ "", FButton::Mini }, scTog{ "", FButton::Mini }, stereoBtn{ "", FButton::Flat }, soloT{ "T", FButton::Mini }, soloN{ "N", FButton::Mini }, del{ "", FButton::Icon }, dynPower{ "", FButton::Power };
+    FSeg dynSeg, dynMode, scopeSeg, sourceSeg, legatSeg; int arrowX = -1; int dynGroupX = 0; float lastGr = 0; int navAreaX = 0;
 
     int typeNow() const { return ps.b[(size_t) plot.sel].type.getInt(); }
     BandHandles::Dyn& dynParams() { return dynCh == 0 ? ps.b[(size_t) plot.sel].dynT : ps.b[(size_t) plot.sel].dynN; }
     bool dynEnabled() { return dynParams().on.getBool() && ps.b[(size_t) plot.sel].on.getBool(); }
     std::vector<FKnob*> allKnobs() { std::vector<FKnob*> v { kFreq.get(), kT.get(), kN.get(), kQ.get(), kS.get() }; for (auto& k : dKnobs) v.push_back(k.get()); return v; }
-    juce::Rectangle<float> navArea(int y0) const { return { (float) navAreaX + 12.0f, (float) (kArrow + 8 + y0 + 8), 60.0f, 20.0f }; }
+    juce::Rectangle<float> navArea() const { return { (float) navAreaX + 12.0f, (float) (kArrow + 8 + 4), 60.0f, 20.0f }; }
+    void setLink(bool on) {   // LINK T+N / Separate: same data moves as the Stereo menu items
+        for (int i = 0; i < kNumBands; ++i) if (plot.isMulti(i)) {
+            auto& x = ps.b[(size_t) i];
+            if (on) { x.link.commitBool(true); x.nStereo.commit((float) x.stereo.getInt()); x.nPan.commit(x.pan.get()); x.nWidth.commit(x.width.get()); }
+            else { if (x.link.getBool()) { x.nStereo.commit((float) x.stereo.getInt()); x.nPan.commit(x.pan.get()); x.nWidth.commit(x.width.get()); } x.link.commitBool(false); }
+        }
+        if (hooks.commit) hooks.commit(); repaint();
+    }
     void repaintDyn() { repaint(); }
 
     void stepBand(int d) {
@@ -257,40 +281,53 @@ private:
         else { const float u = thresh - lev; if (u > 0) gr = -u * (ratio - 1.0f) * 0.5f; }
         return std::max(-maxGr, gr);
     }
-    void paintDynRow(juce::Graphics& g) {
-        const auto& p = pal(); const int dy = kArrow + 8; auto& D = dynParams(); const bool en = dynEnabled();
-        {   // DYNAMIC SIDECHAIN bar: separator, label + current state (e.g. "In-Band - Split"); the two segmented groups are child components on the right
-            g.setColour(p.line.withAlpha(0.8f)); g.fillRect(12.0f, (float) dy + 97.0f, (float) kW - 24.0f, 1.0f);
-            const auto& b = ps.b[(size_t) plot.sel]; const int sc = juce::jlimit(0, 1, b.scScope.getInt()), so = juce::jlimit(0, 2, b.scSource.getInt());
-            g.setColour(p.text); g.setFont(uiBold(10.5f)); g.drawText(tr("DYNAMIC SIDECHAIN", "SIDECHAIN DINAMIC"), 12, dy + 102, 150, 24, juce::Justification::centredLeft);
-            static const char* scN[2] = { "Broadband", "In-Band" }; static const char* soN[3] = { "All", "Split", "External" };
-            const bool noExt = so == 2 && !proc.externalSidechainBusEnabled.load();
-            g.setFont(mono(10.5f)); g.setColour(noExt ? p.coral : p.amber);
-            g.drawText(juce::String(scN[sc]) + juce::String::fromUTF8(" \342\200\242 ") + soN[so] + (noExt ? juce::String(" (no input)") : juce::String()), 150 + (prefs().ro ? 20 : 0), dy + 102, 124, 24, juce::Justification::centredLeft, true);
-        }
-        {   // thin vertical rule between the two knob groups (no headings)
-            g.setColour(p.line.withAlpha(0.7f)); g.fillRect((float) (dynGroupX + 3 * 58 + 6), (float) dy + 6.0f, 1.0f, 66.0f);
-        }
-        // GR bar + readout
-        const float gr = lastGr; const float mx = std::max(1.0f, std::min(D.range.get(), D.ceiling.get()));
-        auto bar = juce::Rectangle<float>(12.0f, (float) dy + 60.0f, 150.0f, 6.0f);
-        g.setColour(juce::Colours::black.withAlpha(0.3f)); g.fillRoundedRectangle(bar, 3.0f);
-        g.setColour(p.coral); g.fillRoundedRectangle(bar.withWidth(bar.getWidth() * std::clamp(std::abs(gr) / mx, 0.0f, 1.0f)), 3.0f);
-        g.setColour(p.text2); g.setFont(mono(10.5f)); g.drawText(fmtDb(gr), juce::Rectangle<float>(12.0f, (float) dy + 67.0f, 150.0f, 14.0f), juce::Justification::centredLeft);
-        // transfer curve 92x92
-        const auto xr = juce::Rectangle<float>(168.0f, (float) dy, 92.0f, 80.0f); const float lo = -60, hi = 0; const float W = 92, H = 80;
-        auto X = [&](float v) { return xr.getX() + (6 + (v - lo) / (hi - lo) * (W - 12)); }; auto Y = [&](float v) { return xr.getY() + (H - 6 - (v - lo) / (hi - lo) * (H - 12)); };
-        g.setColour(juce::Colours::black.withAlpha(0.28f)); g.fillRoundedRectangle(xr, 8.0f);
-        g.setColour(p.line2.withAlpha(0.7f)); for (float v = -60; v <= 0; v += 20) { g.drawLine(X(v), Y(lo), X(v), Y(hi), 1.0f); g.drawLine(X(lo), Y(v), X(hi), Y(v), 1.0f); }
+    void paintCurve(juce::Graphics& g, juce::Rectangle<float> xr, float pad, bool grid) {
+        const auto& p = pal(); auto& D = dynParams(); const bool en = dynEnabled(); const float gr = lastGr; const float lo = -60, hi = 0; const float W = xr.getWidth(), H = xr.getHeight();
+        auto X = [&](float v) { return xr.getX() + (pad + (v - lo) / (hi - lo) * (W - 2 * pad)); }; auto Y = [&](float v) { return xr.getY() + (H - pad - (v - lo) / (hi - lo) * (H - 2 * pad)); };
+        g.setColour(juce::Colours::black.withAlpha(0.28f)); g.fillRoundedRectangle(xr, grid ? 8.0f : 5.0f);
+        if (grid) { g.setColour(p.line2.withAlpha(0.7f)); for (float v = -60; v <= 0; v += 20) { g.drawLine(X(v), Y(lo), X(v), Y(hi), 1.0f); g.drawLine(X(lo), Y(v), X(hi), Y(v), 1.0f); } }
         { juce::Path d; d.startNewSubPath(X(lo), Y(lo)); d.lineTo(X(hi), Y(hi)); juce::Path dd; const float dl[2] = { 3, 3 }; juce::PathStrokeType(1.0f).createDashedStroke(dd, d, dl, 2); g.setColour(p.text3); g.fillPath(dd); }
         const bool expand = D.mode.getInt() == 1; const float thr = D.thresh.get(), rat = D.ratio.get(), rng = D.range.get(), ceil = D.ceiling.get();
         juce::Path c; for (float v = lo; v <= hi; v += 1.0f) { const float o = v + (en ? calcGR(expand, rng, ceil, thr, rat, v) : 0.0f); v == lo ? c.startNewSubPath(X(v), Y(o)) : c.lineTo(X(v), Y(o)); }
-        g.setColour(en ? (dynCh == 0 ? transColour(p) : p.sky) : p.text3); g.strokePath(c, juce::PathStrokeType(2.2f));
-        g.setColour(p.coral.withAlpha(0.7f)); g.drawLine(X(thr), xr.getY() + 6, X(thr), xr.getBottom() - 6, 1.0f);
+        g.setColour(en ? p.green : p.text3); g.strokePath(c, juce::PathStrokeType(grid ? 2.2f : 1.8f));
+        g.setColour(p.green.withAlpha(0.55f)); g.drawLine(X(thr), xr.getY() + pad, X(thr), xr.getBottom() - pad, 1.0f);
         if (en && std::abs(gr) > 0.05f) {   // live dot: find the input level whose GR matches the measured one
             float best = lo, bd = 1e9f; for (float v = lo; v <= hi; v += 0.5f) { const float d = std::abs(calcGR(expand, rng, ceil, thr, rat, v) - gr); if (d < bd) { bd = d; best = v; } }
-            g.setColour(p.green); g.fillEllipse(X(best) - 4.5f, Y(best + gr) - 4.5f, 9, 9);
+            const float r = grid ? 4.5f : 3.0f; g.setColour(p.green.brighter(0.3f)); g.fillEllipse(X(best) - r, Y(best + gr) - r, 2 * r, 2 * r);
         }
+    }
+    void paintDynRow(juce::Graphics& g) {
+        const auto& p = pal(); auto& D = dynParams(); const bool en = dynEnabled(); const float gr = lastGr;
+        const int yc = kArrow + 8 + 32 + 74 + 12 + 14 - 12;      // compact DYN row (see layoutNow)
+        const int dy = yc + 32; const int ext = dynOpen ? kDetailH : 0;
+        // ---- compact DYN row: caption, GR readout, mini transfer curve, summary
+        g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("DYN", 44, yc, 34, 28, juce::Justification::centredLeft);
+        {   const auto pill = juce::Rectangle<float>(362.0f, (float) yc + 2.0f, 84.0f, 24.0f);
+            g.setColour(juce::Colours::black.withAlpha(0.22f)); g.fillRoundedRectangle(pill, 12.0f); g.setColour(p.line2); g.drawRoundedRectangle(pill.reduced(0.5f), 12.0f, 1.0f);
+            g.setColour(en && std::abs(gr) > 0.05f ? p.green : p.text3); g.setFont(mono(10.5f)); g.drawText("GR " + fmtDb(gr), pill, juce::Justification::centred); }
+        paintCurve(g, juce::Rectangle<float>(454.0f, (float) yc, 60.0f, 28.0f), 3.0f, false);
+        {   g.setColour(en ? p.green : p.text3); g.setFont(mono(10.5f));
+            g.drawText(juce::String(D.thresh.get(), 1) + " dB  " + juce::String::fromUTF8("\302\267") + "  " + juce::String(D.ratio.get(), 1) + ":1", 522, yc + 2, kW - 12 - 78 - 6 - 522, 24, juce::Justification::centredLeft, true); }
+        // ---- detail block (Details): GR bar, large transfer curve, two knob groups
+        if (dynOpen) {
+            g.setColour(p.line.withAlpha(0.7f)); g.fillRect((float) (dynGroupX + 3 * 58 + 6), (float) dy + 6.0f, 1.0f, 66.0f);
+            const float mx = std::max(1.0f, std::min(D.range.get(), D.ceiling.get()));
+            g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText(tr("GAIN REDUCTION", "REDUCERE GAIN"), 12, dy + 40, 150, 12, juce::Justification::centredLeft);
+            auto bar = juce::Rectangle<float>(12.0f, (float) dy + 56.0f, 150.0f, 6.0f);
+            g.setColour(juce::Colours::black.withAlpha(0.3f)); g.fillRoundedRectangle(bar, 3.0f);
+            g.setColour(p.green); g.fillRoundedRectangle(bar.withWidth(bar.getWidth() * std::clamp(std::abs(gr) / mx, 0.0f, 1.0f)), 3.0f);
+            g.setColour(p.text2); g.setFont(mono(10.5f)); g.drawText(fmtDb(gr), juce::Rectangle<float>(12.0f, (float) dy + 64.0f, 150.0f, 14.0f), juce::Justification::centredLeft);
+            paintCurve(g, juce::Rectangle<float>(168.0f, (float) dy, 92.0f, 80.0f), 6.0f, true);
+        }
+        // ---- sidechain summary row
+        const int ys = dy + 4 + ext + 4;
+        g.setColour(p.line.withAlpha(0.8f)); g.fillRect(12.0f, (float) ys - 5.0f, (float) kW - 24.0f, 1.0f);
+        {   const auto& b = ps.b[(size_t) plot.sel]; const int sc = juce::jlimit(0, 1, b.scScope.getInt()), so = juce::jlimit(0, 2, b.scSource.getInt());
+            g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("SIDECHAIN", 12, ys, 80, 24, juce::Justification::centredLeft);
+            static const char* scN[2] = { "Broadband", "In-Band" }; static const char* soN[3] = { "All", "Split", "External" };
+            const bool noExt = so == 2 && !proc.externalSidechainBusEnabled.load();
+            g.setFont(mono(10.5f)); g.setColour(noExt ? p.coral : p.amber);
+            g.drawText(juce::String(scN[sc]) + juce::String::fromUTF8(" \342\200\242 ") + soN[so] + (noExt ? juce::String(" (no input)") : juce::String()), 92, ys, 138, 24, juce::Justification::centredLeft, true); }
     }
 };
 

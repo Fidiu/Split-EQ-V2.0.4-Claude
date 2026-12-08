@@ -501,7 +501,7 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
     drawSplitLogo(g, { 24.0f, 7.0f, 34.0f, 34.0f });
     g.setColour(p.text); g.setFont(uiBold(16.5f)); g.drawText("Split EQ", 68, 6, 100, 22, juce::Justification::centredLeft);
     g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("by Fidiu Audio", 68, 27, 110, 14, juce::Justification::centredLeft);
-    { const auto vb = juce::Rectangle<float>(190.0f, 12.0f, 46.0f, 17.0f); g.setColour(p.amber.withAlpha(0.14f)); g.fillRoundedRectangle(vb, 8.5f); g.setColour(p.amber); g.setFont(mono(9.5f)); g.drawText("V2.0.4", vb, juce::Justification::centred); }
+    g.setColour(p.text3.withAlpha(0.8f)); g.setFont(mono(9.5f)); g.drawText("v2.0.4", 68 + 82, 27, 44, 14, juce::Justification::centredLeft);   // plain text, not a pill: it must not look like a button
     if (plot && renderLabelX > 0) {
         const auto pb = plot->getBounds(); const bool gpuOn = plot->glActive.load();
         g.setColour(p.text3); g.setFont(uiSemi(10.0f)); g.drawText(tr("Render", "Randare"), renderLabelX, pb.getY() + 6, 50, 24, juce::Justification::centredRight);
