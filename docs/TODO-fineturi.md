@@ -47,3 +47,7 @@ După fiecare lot de modificări, verifică și actualizează:
 - Fără schimbări la ID-urile de parametri, cele 24 de benzi, cele 301 preset-uri; DSP neatins fără comandă explicită.
 - Fără avertismente noi la C++20/MSVC.
 - **Help la zi (regulă permanentă, 2026-12-08):** de fiecare dată când implementez o schimbare care afectează comportamentul, butoanele, gesturile sau setările, actualizez automat și textul din Help (EN + RO) în același lot și menționez în raport ce s-a schimbat în Help. Dacă schimbarea nu afectează Help-ul, nu-l modific. Dacă textul Help se află într-un fișier din lista înghețată, modific doar conținutul textului de Help, nimic altceva din acel fișier, și spun asta explicit în raport.
+
+## Jurnal 2026-12-08 (după-amiază)
+- [x] GPU: linia roșie la podea pe toată lățimea (sinus) — `PlotComponent.h`, lambda `add`: strat doar-umplere + straturi doar-contur pe porțiunile deasupra podelei (ca pe CPU). `SpectrumGL.h` neatins. De verificat în FL: sinus pe GPU fără linie jos; pink noise/muzică pe GPU arată ca înainte.
+- [x] Analyzer: `kNoiseSmooth` 0.95→0.8, prag ton `dev-8/8` (≥16 dB = ton), fereastră joase `3000/f` (max ±40) pentru adânciturile de ~200 Hz.

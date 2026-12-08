@@ -94,7 +94,7 @@ private:
     static constexpr float kNoiseCompDb = 8.0f, kNoiseCompHiDb = 0.0f; static constexpr int kNoiseCompHalf = 8;
     // Noise-only smoothing (Pro-Q 4 stays 'creamy' on pink noise even at Resolution = Maximum while its tones stay 3 px sharp): noise-like columns are blended (dB domain, so the calibrated
     // level does not move) toward the mean of +-kNoiseSmoothHalf neighbours. Strength kNoiseSmooth: 0 = off, 1 = full. Tones (prominent columns) are untouched.
-    static constexpr float kNoiseSmooth = 0.95f; static constexpr int kNoiseSmoothHalf = 9, kNoiseSmoothMax = 28;
+    static constexpr float kNoiseSmooth = 0.8f; static constexpr int kNoiseSmoothHalf = 9, kNoiseSmoothMax = 40;
     // Window leakage gate: anything more than kLeakDb below the strongest column within +-kLeakHalf columns is window side-lobe skirt, not signal (Pro-Q 4 shows none): cut to the floor.
     static constexpr float kLeakDb = 85.0f; static constexpr int kLeakHalf = 48;
     void noiseComp(FineArr& a) const noexcept {
@@ -111,12 +111,12 @@ private:
             const float prom = v - (float) (10.0 * std::log10(mean + 1e-16));
             const float t = juce::jlimit(0.0f, 1.0f, (prom - 3.0f) / 6.0f), tone = t * t * (3.0f - 2.0f * t);   // 0 = noise-like (prom <= 3 dB), 1 = tone (prom >= 9 dB)
             const float fx = juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, fineF[i]) / 200.0f) / 5.3219281f);   // 0 at 200 Hz ... 1 at 8 kHz (log2(40) = 5.32)
-            const int sh = juce::jlimit(kNoiseSmoothHalf, kNoiseSmoothMax, (int) (900.0f / std::max(10.0f, fineF[i])));   // wider where one FFT bin spans many columns (lows)
+            const int sh = juce::jlimit(kNoiseSmoothHalf, kNoiseSmoothMax, (int) (3000.0f / std::max(10.0f, fineF[i])));   // wider where one FFT bin spans many columns (lows)
             const size_t slo = i > (size_t) sh ? i - (size_t) sh : 0, shi = std::min(kFine, i + (size_t) sh + 1);
             const float avgDb = (float) ((cd[shi] - cd[slo]) / std::max<double>(1.0, (double) (shi - slo)));      // local mean in dB (log-average)
             // Tone test for the smoothing: height over the SAME dB-average the column would be blended toward (a narrow needle has little prominence over a +-8 power mean,
-            // but sits tens of dB over its dB-average). Noise peaks stay under ~10-12 dB; >= 20 dB = tone, untouched.
-            const float dev = v - avgDb, t2 = juce::jlimit(0.0f, 1.0f, (dev - 10.0f) / 10.0f), tone2 = t2 * t2 * (3.0f - 2.0f * t2);
+            // but sits tens of dB over its dB-average). Noise peaks stay under ~8-12 dB; >= 16 dB = tone, untouched (lower threshold = more detail kept on music).
+            const float dev = v - avgDb, t2 = juce::jlimit(0.0f, 1.0f, (dev - 8.0f) / 8.0f), tone2 = t2 * t2 * (3.0f - 2.0f * t2);
             const float vs = v + (avgDb - v) * kNoiseSmooth * (1.0f - tone2);                                       // only noise-like columns move
             // Slope shaping measured against Pro-Q 4 on pink noise (Tilt 4.5, Maximum, Slow); raise (dB, negative = more compensation) of noise-like columns at anchors 10 Hz..20 kHz, linear in log-frequency.
             static constexpr float ax[7] = { 3.3219f, 6.6439f, 9.9658f, 10.9658f, 12.2877f, 13.2877f, 14.2877f }, ay[7] = { 0.0f, -0.5f, -0.5f, -0.6f, -3.0f, -3.0f, -2.5f };   // log2(10, 100, 1k, 2k, 5k, 10k, 20k)

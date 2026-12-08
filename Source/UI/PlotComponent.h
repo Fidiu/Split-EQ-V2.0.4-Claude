@@ -506,7 +506,22 @@ private:
             GLLayer L; L.colour = c; L.fillAlpha = fa; L.lineAlpha = la; L.lineWidth = lw; L.baseline = (float) getY() + p.getBottom(); L.fillBottomMul = bottomMul; L.gradTop = (float) getY() + p.getY();
             L.pts.reserve((size_t) cols);
             for (int i = 0; i < cols; ++i) { const float px = (float) getX() + p.getX() + (float) i * kStep; float py = (float) getY() + yS(arr[(size_t) i]); if (!finXY(px, py)) py = L.baseline; L.pts.push_back({ px, py }); }
-            scene.layers.push_back(std::move(L));
+            // The CPU path cuts the contour wherever the curve sits at the floor (fillSpectrum). The GL strip is continuous, so a curve that is mostly at the floor (a lone sine needle)
+            // would draw a line along the bottom edge. When any point is at the floor: one fill-only layer (all points, unchanged area) + line-only layers, one per run above the floor.
+            const float floorY = (float) getY() + p.getBottom() - 1.0f;
+            bool anyFloor = false; for (const auto& q : L.pts) if (q.y >= floorY) { anyFloor = true; break; }
+            if (!anyFloor) { scene.layers.push_back(std::move(L)); return; }
+            { GLLayer F = L; F.lineAlpha = 0.0f; scene.layers.push_back(std::move(F)); }
+            const size_t np = L.pts.size(); size_t i0 = 0; int madeRuns = 0;
+            while (i0 < np && madeRuns < 48) {
+                if (L.pts[i0].y >= floorY) { ++i0; continue; }
+                size_t j0 = i0; while (j0 < np && L.pts[j0].y < floorY) ++j0;
+                if (j0 - i0 >= 2) {
+                    GLLayer R; R.colour = L.colour; R.fillAlpha = 0.0f; R.lineAlpha = L.lineAlpha; R.lineWidth = L.lineWidth; R.baseline = L.baseline; R.fillBottomMul = L.fillBottomMul; R.gradTop = L.gradTop;
+                    R.pts.assign(L.pts.begin() + (std::ptrdiff_t) i0, L.pts.begin() + (std::ptrdiff_t) j0); scene.layers.push_back(std::move(R)); ++madeRuns;
+                }
+                i0 = j0;
+            }
         };
         if (pr.anPre && specAlive && cleanMain()) add(dPre, juce::Colours::white, 0.0f, 0.30f, 1.1f, 0.0f);
         else if (pr.anPre && specAlive) {
