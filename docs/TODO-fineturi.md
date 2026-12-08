@@ -99,3 +99,12 @@ După fiecare lot de modificări, verifică și actualizează:
 - Dupa resize: hover/Spectrum Grab/bubble suprimate pana la miscare reala a mouse-ului (>4 px); popup-urile se inchid la resize.
 - Stergere banda: bubble-ul se inchide imediat (nu mai ramane pe pozitia goala).
 - Ramas de verificat in FL: fereastra neagra dupa resize (GL re-attach neschimbat), pozitii popup dupa resize.
+
+## Topic colectat (20:36): vizualizarea split-ului Transient / Tonal (referinta: Eventide SplitEQ 2, clip 46a357d9…1817-18)
+- Clip = Eventide SplitEQ 2: curba neutra (alb/gri), nodul are 2 culori (transient verde / tonal turcoaz), banda selectata = coloana verticala umbrita pe domeniul ei.
+- Cerinte user (fara schimbarea temei/culorilor generale): (1) nod Transient = ROMB, Tonal = BULINA (si in toate meniurile/etichetele unde apar T/N); (2) fara linia care uneste nodurile T si N; (3) culoare Transient diferita de galbenul curbei totale; (4) liniile T/N mai subtiri, eventual cu glow slab ca la linia galbena; (5) curba totala mai bine definita ca Pro-Q 4 (mai putin glow, nu mai groasa); (6) curba nu mai urmareste Transient-ul.
+- Stare: doar colectat, neimplementat (asteapta "implementeaza").
+- Punct 6 precizat (20:42): ca la Eventide — curba principala se desparte in doua curbe (Transient si Tonal) exact de unde incepe shape-ul (ex. Bell) si se reuneste unde se termina; in afara shape-ului ramane o singura curba. Coloana umbrita a benzii: raspuns user inca nelamurit.
+- Coloana umbrita a benzii: NU (20:44, user: aglomereaza graficul).
+- IMPLEMENTAT (20:5x): Theme.h `transColour()` (portocaliu derivat din amber, folosit pentru Transient in curbe/noduri/spectru/chip/bubble/panou/popup-uri); Transient=romb, Tonal=bulina (noduri + chip); linia dintre noduri scoasa; `strokeSplit()` = curba principala (amber 2.0 px, glow 0.08) se desparte in T/N (1.5 px, glow 0.06-0.07) doar unde |T-N|>0.7 px; glow curba redus; Help EN+RO. Widgets.h: `diamondDot()`. De verificat in FL: nuanta portocalie pe teme, tranzitia la capetele shape-ului.
+- METRE (21:1x): axa analizor/metre in pixeli (0 dB la 34 px de sus, -120 jos, uniform; bare pana la 4 px de jos), valoarea de varf pe rand propriu deasupra (font 11.5), selector range galben (Widgets.h fgColour) mutat in varf; Help EN+RO.

@@ -197,6 +197,8 @@ public:
     FButton& accentFn(std::function<juce::Colour()> f) { accFn = std::move(f); repaint(); return *this; }
     FButton& icon(IconFn f) { iconFn = std::move(f); return *this; }
     FButton& dot(std::function<juce::Colour()> f) { dotFn = std::move(f); return *this; }
+    FButton& fgColour(std::function<juce::Colour()> f) { fgFn = std::move(f); return *this; }   // fixed text colour (e.g. the yellow range selector)
+    FButton& diamondDot() { dotDiamond = true; return *this; }   // Transient marker: a diamond instead of a dot
     FButton& leading(const juce::String& s) { lead = s; return *this; }
     FButton& trailing(std::function<juce::String()> f) { trailFn = std::move(f); return *this; }
     FButton& chevron(bool b = true) { hasChevron = b; return *this; }
@@ -220,6 +222,7 @@ public:
         if (style == Power) { fg = on ? ac : p.text3; if (warn) fg = p.coral; bg = on ? ac.withAlpha(0.14f) : juce::Colours::black.withAlpha(0.25f); border = on ? ac.withAlpha(0.55f) : border; }
         if (over || down) { bg = bg.interpolatedWith(juce::Colours::white, p.light ? 0.0f : 0.07f); if (!on) fg = p.text; }
         if (down) bg = bg.brighter(0.05f);
+        if (fgFn) fg = fgFn();
         if (!isEnabled()) { fg = fg.withAlpha(0.4f); }
         if (ghost && !on && style != Power) { border = juce::Colours::transparentBlack; if (!(over || down)) bg = juce::Colours::transparentBlack; else border = p.line; }
         if (bg.getAlpha() > 0) { g.setColour(bg); g.fillRoundedRectangle(r, rad); }
@@ -235,7 +238,7 @@ public:
             else { g.setColour(fg); g.setFont(uiSemi(13)); g.drawText(getButtonText(), getLocalBounds(), juce::Justification::centred); }
             return;
         }
-        if (dotFn) { const auto dc = dotFn(); g.setColour(dc); const float d = 8.0f; g.fillEllipse(area.getX(), r.getCentreY() - d / 2, d, d); area.removeFromLeft(d + 7); }
+        if (dotFn) { const auto dc = dotFn(); g.setColour(dc); const float d = 8.0f; if (dotDiamond) { juce::Path dm; const float cx = area.getX() + d / 2, cy = r.getCentreY(), q = d / 2 + 1.5f; dm.startNewSubPath(cx, cy - q); dm.lineTo(cx + q, cy); dm.lineTo(cx, cy + q); dm.lineTo(cx - q, cy); dm.closeSubPath(); g.fillPath(dm); } else g.fillEllipse(area.getX(), r.getCentreY() - d / 2, d, d); area.removeFromLeft(d + 7); }
         if (iconFn) { auto ir = area.removeFromLeft(18.0f).withSizeKeepingCentre(16.0f, 16.0f); iconFn(g, ir, fg); area.removeFromLeft(5); }
         juce::String t = txtFn ? txtFn() : getButtonText();
         const float fs = style == Mini ? 11.0f : (style == Chip ? 12.0f : 12.0f);
@@ -262,7 +265,7 @@ public:
     }
 private:
     Style style; juce::Colour acc; bool useAcc = false; std::function<juce::Colour()> accFn; IconFn iconFn;
-    std::function<juce::Colour()> dotFn; juce::String lead; std::function<juce::String()> trailFn, txtFn; bool hasChevron = false, leftAlign = false, on = false, warn = false, ghost = false;
+    std::function<juce::Colour()> fgFn; bool dotDiamond = false; std::function<juce::Colour()> dotFn; juce::String lead; std::function<juce::String()> trailFn, txtFn; bool hasChevron = false, leftAlign = false, on = false, warn = false, ghost = false;
 };
 
 // ----------------------------------------------------------------------------------------------

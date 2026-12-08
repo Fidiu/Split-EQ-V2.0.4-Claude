@@ -24,7 +24,7 @@ public:
         auto mk = [&](FKnob::Cfg c) { auto k = std::make_unique<FKnob>(std::move(c)); addAndMakeVisible(*k); return k; };
         FKnob::Cfg cf; cf.label = "FREQ"; cf.colour = pal().silver; cf.fmt = [](float v) { return fmtHz(v); }; cf.parse = [](const juce::String& s, double& o) { return parseFreq(s, o); };
         cf.onChanged = prop(&BandHandles::freq, true); cf.onCommit = commitFn; kFreq = mk(cf);
-        FKnob::Cfg ct; ct.label = "TRANS"; ct.colour = pal().amber; ct.bipolar = true; ct.fmt = [](float v) { return fmtDb(v); };
+        FKnob::Cfg ct; ct.label = "TRANS"; ct.colour = transColour(pal()); ct.bipolar = true; ct.fmt = [](float v) { return fmtDb(v); };
         ct.enabledFn = [this] { return hasGain(typeNow()); }; ct.onChanged = prop(&BandHandles::tGain, false); ct.onCommit = commitFn; kT = mk(ct);
         FKnob::Cfg cn; cn.label = "TONAL"; cn.colour = pal().sky; cn.bipolar = true; cn.fmt = [](float v) { return fmtDb(v); };
         cn.enabledFn = [this] { return hasGain(typeNow()); }; cn.onChanged = prop(&BandHandles::nGain, false); cn.onCommit = commitFn; kN = mk(cn);
@@ -53,14 +53,14 @@ public:
         stereoBtn.textFn([this] { return stereoName(); }); stereoBtn.alignLeft();
         stereoBtn.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { g.setColour(c); g.drawEllipse(r.getX() + 1, r.getCentreY() - 4.5f, 9, 9, 1.6f); g.drawEllipse(r.getRight() - 10, r.getCentreY() - 4.5f, 9, 9, 1.6f); });
         addAndMakeVisible(stereoBtn); stereoBtn.onClick = [this] { if (hooks.toggleStereoPop) hooks.toggleStereoPop(stereoBtn); };
-        soloT.setButtonText("T"); soloN.setButtonText("N"); soloT.accent(pal().amber); soloN.accent(pal().sky);
+        soloT.setButtonText("T"); soloN.setButtonText("N"); soloT.accent(transColour(pal())); soloN.accent(pal().sky);
         soloT.onClick = [this] { soloExclusive(true); }; soloN.onClick = [this] { soloExclusive(false); };
         addAndMakeVisible(soloT); addAndMakeVisible(soloN);
         del.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { g.setColour(c); g.drawLine(r.getX() + 3, r.getY() + 3, r.getRight() - 3, r.getBottom() - 3, 1.6f); g.drawLine(r.getRight() - 3, r.getY() + 3, r.getX() + 3, r.getBottom() - 3, 1.6f); });
         addAndMakeVisible(del); del.onClick = [this] { plot.removeSelected(); };
 
         // dynamics row widgets
-        addChildComponent(dynSeg); dynSeg.setItems({ "Transient", "Tonal" }); dynSeg.setSmall(true); dynSeg.setAccents({ pal().amber, pal().sky });
+        addChildComponent(dynSeg); dynSeg.setItems({ "Transient", "Tonal" }); dynSeg.setSmall(true); dynSeg.setAccents({ transColour(pal()), pal().sky });
         dynSeg.onChange = [this](int i) { dynCh = i; rebind(); repaint(); };
         addChildComponent(dynPower); dynPower.onClick = [this] { dynParams().on.toggle(); if (hooks.commit) hooks.commit(); };
         // DYNAMIC SIDECHAIN bar (V1 layout): detector scope Broadband | In-Band, detector source All | Split | External. Same APVTS parameters (scScope / scSource) as before.
@@ -285,7 +285,7 @@ private:
         { juce::Path d; d.startNewSubPath(X(lo), Y(lo)); d.lineTo(X(hi), Y(hi)); juce::Path dd; const float dl[2] = { 3, 3 }; juce::PathStrokeType(1.0f).createDashedStroke(dd, d, dl, 2); g.setColour(p.text3); g.fillPath(dd); }
         const bool expand = D.mode.getInt() == 1; const float thr = D.thresh.get(), rat = D.ratio.get(), rng = D.range.get(), ceil = D.ceiling.get();
         juce::Path c; for (float v = lo; v <= hi; v += 1.0f) { const float o = v + (en ? calcGR(expand, rng, ceil, thr, rat, v) : 0.0f); v == lo ? c.startNewSubPath(X(v), Y(o)) : c.lineTo(X(v), Y(o)); }
-        g.setColour(en ? (dynCh == 0 ? p.amber : p.sky) : p.text3); g.strokePath(c, juce::PathStrokeType(2.2f));
+        g.setColour(en ? (dynCh == 0 ? transColour(p) : p.sky) : p.text3); g.strokePath(c, juce::PathStrokeType(2.2f));
         g.setColour(p.coral.withAlpha(0.7f)); g.drawLine(X(thr), xr.getY() + 6, X(thr), xr.getBottom() - 6, 1.0f);
         if (en && std::abs(gr) > 0.05f) {   // live dot: find the input level whose GR matches the measured one
             float best = lo, bd = 1e9f; for (float v = lo; v <= hi; v += 0.5f) { const float d = std::abs(calcGR(expand, rng, ceil, thr, rat, v) - gr); if (d < bd) { bd = d; best = v; } }

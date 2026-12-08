@@ -49,14 +49,14 @@ public:
         hl(pw(), 20); icons::power(g, pw().toFloat().reduced(6.0f), on ? p.green : p.coral, 1.8f);
         hl(fq(), 0); g.setColour(p.text); g.setFont(mono(13.5f)); g.drawText(fmtHz(b.freq), fq(), juce::Justification::centred);
         { auto hr = hp().toFloat(); if (both) { g.setColour(p.green); g.fillRoundedRectangle(hr, 6.0f); } else hl(hp(), 24); headphones(g, hr.reduced(5.5f), both ? p.bg : p.text); }
-        solo(g, st().toFloat(), "T", h.soloT.getBool() && !both, p.amber, both ? h.soloT.getBool() : false); solo(g, sn().toFloat(), "N", h.soloN.getBool() && !both, p.sky, both ? h.soloN.getBool() : false);
+        solo(g, st().toFloat(), "T", h.soloT.getBool() && !both, transColour(p), both ? h.soloT.getBool() : false); solo(g, sn().toFloat(), "N", h.soloN.getBool() && !both, p.sky, both ? h.soloN.getBool() : false);
         hl(tp(), 10); g.setColour(p.text2); g.setFont(uiBold(15.0f)); g.drawText(juce::String::fromUTF8("\342\213\257"), tp(), juce::Justification::centred);   // "..." opens the full band menu
         g.setColour(hot == 23 ? p.coral : p.text2); g.setFont(uiBold(16.0f)); g.drawText(juce::String::fromUTF8("\303\227"), cl(), juce::Justification::centred);
         // row 2: [T gain | N gain | Q] - plain values, no boxes
         const bool gain = hasGain(b.type);
         hl(gt(), 1); hl(gn(), 2); hl(fqq(), 3);
         g.setFont(mono(13.0f));
-        g.setColour(gain ? p.amber : p.text3); g.drawText(gain ? "T " + fmtDb(b.tG) : juce::String("T --"), gt(), juce::Justification::centred);
+        g.setColour(gain ? transColour(p) : p.text3); g.drawText(gain ? "T " + fmtDb(b.tG) : juce::String("T --"), gt(), juce::Justification::centred);
         g.setColour(gain ? p.sky : p.text3); g.drawText(gain ? "N " + fmtDb(b.nG) : juce::String("N --"), gn(), juce::Justification::centred);
         g.setColour(p.text); g.drawText("Q " + juce::String(b.q, 2), fqq(), juce::Justification::centred);
     }

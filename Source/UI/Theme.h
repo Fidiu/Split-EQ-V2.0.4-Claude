@@ -25,6 +25,13 @@ struct Palette {
     bool light = false;
 };
 
+// Transient colour: a warm orange derived from the theme's amber (hue shifted), so it is never mistaken for the yellow main curve. Tonal keeps `sky`.
+inline juce::Colour transColour(const Palette& p) {
+    float h = 0, s = 0, b = 0; p.amber.getHSB(h, s, b);
+    h = std::fmod(h - 0.082f + 1.0f, 1.0f);
+    return juce::Colour::fromHSV(h, juce::jmin(1.0f, s * 1.04f), juce::jmin(1.0f, b * 1.02f), 1.0f);
+}
+
 inline Palette makePalette(int idx) {
     using C = juce::Colour;
     Palette p;

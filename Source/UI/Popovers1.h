@@ -22,7 +22,7 @@ public:
     StereoPop(Ctx c, int& stereoChRef) : cx(c), stereoCh(stereoChRef) {
         link.accent(pal().amber); link.setButtonText(tr("Link", "Leag\304\203")); addAndMakeVisible(link);
         link.onClick = [this] { auto& h = band(); const bool v = !h.link.getBool(); h.link.commitBool(v); if (v) copyTtoN(); cx.commit(); };
-        seg.setItems({ "Transient", "Tonal" }); seg.setSmall(true); seg.setAccents({ pal().amber, pal().sky }); addAndMakeVisible(seg);
+        seg.setItems({ "Transient", "Tonal" }); seg.setSmall(true); seg.setAccents({ transColour(pal()), pal().sky }); addAndMakeVisible(seg);
         seg.onChange = [this](int i) { stereoCh = i; };
         static const char* en[6] = { "Stereo", "Left", "Right", "Mid", "Side", "Pan / Width" };
         for (int i = 0; i < 6; ++i) { modes[(size_t) i].setButtonText(en[i]); modes[(size_t) i].accent(pal().sky); addAndMakeVisible(modes[(size_t) i]); modes[(size_t) i].onClick = [this, i] { writeStereo(i); }; }
@@ -190,9 +190,9 @@ public:
         auto& g = cx.ps.g;
         auto mkK = [&](const char* l, PH p, juce::Colour col, std::function<juce::String(float)> f) { FKnob::Cfg k; k.label = l; k.param = p; k.colour = col; k.fmt = std::move(f); k.onCommit = cx.commit; auto kn = std::make_unique<FKnob>(k); addAndMakeVisible(*kn); return kn; };
         auto db = [](float v) { return juce::String(v, 1) + " dB"; }; auto rt = [](float v) { return juce::String(v, 1) + ":1"; };
-        kT[0] = mkK("THRESH", g.gTransThresh, pal().amber, db); kT[1] = mkK("RATIO", g.gTransRatio, pal().amber, rt); kT[2] = mkK("RANGE", g.gTransRange, pal().coral, db);
+        kT[0] = mkK("THRESH", g.gTransThresh, transColour(pal()), db); kT[1] = mkK("RATIO", g.gTransRatio, transColour(pal()), rt); kT[2] = mkK("RANGE", g.gTransRange, pal().coral, db);
         kN[0] = mkK("THRESH", g.gTonalThresh, pal().sky, db); kN[1] = mkK("RATIO", g.gTonalRatio, pal().sky, rt); kN[2] = mkK("RANGE", g.gTonalRange, pal().coral, db);
-        onT.accent(pal().amber); onN.accent(pal().sky); expT.accent(pal().coral); expN.accent(pal().coral);
+        onT.accent(transColour(pal())); onN.accent(pal().sky); expT.accent(pal().coral); expN.accent(pal().coral);
         onT.setButtonText("On"); onN.setButtonText("On"); expT.setButtonText("Expand"); expN.setButtonText("Expand");
         for (auto* b : { &onT, &onN, &expT, &expN }) addAndMakeVisible(*b);
         onT.onClick = [this] { cx.ps.g.gTransOn.toggle(); cx.commit(); }; onN.onClick = [this] { cx.ps.g.gTonalOn.toggle(); cx.commit(); };
@@ -203,7 +203,7 @@ public:
         for (auto& k : kT) k->refresh(); for (auto& k : kN) k->refresh(); repaint(); }
     void paint(juce::Graphics& g) override {
         PopCard::paint(g); drawSection(g, tr("Global Dynamics", "Dinamic\304\203 global\304\203"), { 14, 12, 200, 16 });
-        g.setColour(pal().amber); g.setFont(uiBold(11.0f)); g.drawText("TRANSIENT", juce::Rectangle<int>(14, 74, 90, 20), juce::Justification::centredLeft);
+        g.setColour(transColour(pal())); g.setFont(uiBold(11.0f)); g.drawText("TRANSIENT", juce::Rectangle<int>(14, 74, 90, 20), juce::Justification::centredLeft);
         g.setColour(pal().sky); g.drawText("TONAL", juce::Rectangle<int>(14, 182, 90, 20), juce::Justification::centredLeft);
         auto gr = [&](float v, int y) { const float a = std::abs(v); g.setColour(juce::Colours::black.withAlpha(0.3f)); g.fillRoundedRectangle(14, (float) y, (float) getWidth() - 28, 4, 2.0f); g.setColour(pal().coral); g.fillRoundedRectangle(14, (float) y, ((float) getWidth() - 28) * std::clamp(a / 18.0f, 0.0f, 1.0f), 4, 2.0f); };
         gr(cx.proc.globalTransGrDb.load(), 98); gr(cx.proc.globalTonalGrDb.load(), 206);
@@ -221,9 +221,9 @@ private:
 class OutputPop : public PopCard {
 public:
     explicit OutputPop(Ctx c) : cx(c) {
-        aud.setItems({ "Split Mix", "Transient", "Tonal" }); aud.setAccents({ pal().silver, pal().amber, pal().sky }); addAndMakeVisible(aud); aud.onChange = [this](int i) { cx.ps.g.audition.commit((float) i); };
+        aud.setItems({ "Split Mix", "Transient", "Tonal" }); aud.setAccents({ pal().silver, transColour(pal()), pal().sky }); addAndMakeVisible(aud); aud.onChange = [this](int i) { cx.ps.g.audition.commit((float) i); };
         auto mkK = [&](const char* l, PH p, juce::Colour col) { FKnob::Cfg k; k.label = l; k.param = p; k.colour = col; k.bipolar = true; k.fmt = [](float v) { return fmtDb(v); }; k.onCommit = cx.commit; auto kn = std::make_unique<FKnob>(k); addAndMakeVisible(*kn); return kn; };
-        kT = mkK("TRANSIENT", cx.ps.g.transOut, pal().amber); kN = mkK("TONAL", cx.ps.g.tonalOut, pal().sky); kO = mkK("OUTPUT", cx.ps.g.outGain, pal().silver);
+        kT = mkK("TRANSIENT", cx.ps.g.transOut, transColour(pal())); kN = mkK("TONAL", cx.ps.g.tonalOut, pal().sky); kO = mkK("OUTPUT", cx.ps.g.outGain, pal().silver);
         lm.accent(pal().green); lm.setButtonText(tr("Level Match", "Egalizare volum")); addAndMakeVisible(lm); lm.onClick = [this] { cx.ps.g.levelMatch.toggle(); };
         lm.trailing([this] { return fmtDb(cx.proc.levelMatchDb.load()); });
     }

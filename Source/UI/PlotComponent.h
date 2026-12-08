@@ -71,7 +71,8 @@ public:
     const std::array<BV, kNumBands>& bands() const noexcept { return bv; }
     bool isMulti(int i) const noexcept { return (multi >> i) & 1u; }
     // y (plot-local) of the analyzer 0 dB line, used to align the range selector with the "0" label
-    float specZeroY() const { const auto p = P(); return p.getY() + kSpecTop * p.getHeight(); }
+    float specZeroY() const { return P().getY() + kSpecTopPx; }
+    static float specAxisOffset(float H, double db) { return specOffset(H, db); }   // for the level meters (same pixel axis)
     int multiCount() const noexcept { int n = 0; for (int i = 0; i < kNumBands; ++i) n += (int) isMulti(i); return n; }
     juce::Point<float> handlePosition(int band) const { return { xOf(bv[(size_t) band].freq), yOf(bv[(size_t) band].type <= 2 ? bv[(size_t) band].tG : 0.0) }; }
     float xCentre(int band) const { return xOf(bv[(size_t) band].freq); }
@@ -164,7 +165,7 @@ public:
         if (!gl && pr.anPre && specAlive && cleanMain()) fillSpectrum(g, dPre, juce::Colours::white, 0.0f, 0.30f, 1.1f, 0.0f);
         else if (!gl && pr.anPre && specAlive) {
             if (pr.showN) fillSpectrum(g, dN, pl.sky, dimN ? 0.02f : 0.045f, dimN ? 0.08f : 0.22f, 1.1f, 0.0f);
-            if (pr.showT) fillSpectrum(g, dT, pl.amber, dimT ? 0.02f : 0.045f, dimT ? 0.08f : 0.22f, 1.1f, 0.0f);
+            if (pr.showT) fillSpectrum(g, dT, transColour(pl), dimT ? 0.02f : 0.045f, dimT ? 0.08f : 0.22f, 1.1f, 0.0f);
         }
         if (grabA > 0.003f) { juce::Graphics::ScopedSaveState ss(g); g.setColour(juce::Colours::black.withAlpha(0.16f * grabA)); g.fillRect(p); }   // Grab: discreetly darken the area behind the spectrum
         if (ps.g.maskingOn.getBool() && pr.anSC) drawMasking(g);
@@ -176,12 +177,13 @@ public:
         for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && bv[(size_t) i].on) fillBand(g, i);
         const bool bypass = fidiu::GlobalTrackingBypassBus::state().load(std::memory_order_relaxed);
         const float bp = bypass ? 0.25f : 1.0f;
-        if (pr.showN) strokeCurve(g, curN, pl.sky, 2.2f, bp * dimAll, bypass, false);
-        if (pr.showT) strokeCurve(g, curT, pl.amber, 2.8f, bp * dimAll, bypass, !bypass);
+        if (pr.showN && pr.showT) strokeSplit(g, pl, bp * dimAll, bypass);   // one main curve that splits into Transient / Tonal only where the shape lives
+        else if (pr.showN) strokeCurve(g, curN, pl.sky, 1.7f, bp * dimAll, bypass, !bypass, 0.06f);
+        else if (pr.showT) strokeCurve(g, curT, transColour(pl), 1.7f, bp * dimAll, bypass, !bypass, 0.07f);
         // Dynamic Ribbon: the area between the static EQ curve and the live, dynamically modulated curve (no dashed line any more)
         bool liveT_ = false, liveN_ = false;
         for (auto& b : bv) if (b.on) { if (b.dTon && std::abs(b.grT) > 0.05) liveT_ = true; if (b.dNon && std::abs(b.grN) > 0.05) liveN_ = true; }
-        if (!bypass) { if (pr.showN && liveN_) drawRibbon(g, curN, liveN, pl.sky, dimAll); if (pr.showT && liveT_) drawRibbon(g, curT, liveT, pl.amber, dimAll); }
+        if (!bypass) { if (pr.showN && liveN_) drawRibbon(g, curN, liveN, pl.sky, dimAll); if (pr.showT && liveT_) drawRibbon(g, curT, liveT, transColour(pl), dimAll); }
         g.setOpacity(1.0f);
         drawPreview(g);
         g.restoreState();
@@ -371,9 +373,14 @@ private:
     // runs 0 dB (2%) .. -120 dB (93.6%) and is shared with the level meters.
     static constexpr float kStep = 1.0f;           // analyzer / curve column spacing in px (fine peaks)
     static constexpr float kGainTop = 0.03f, kGainSpan = 0.68f, kSpecTop = 0.02f, kSpecSpan = 0.916f;
+    // Analyzer / level-meter axis in PIXELS (shared with the meters): 0 dB sits kSpecTopPx below the top (room above it for the peak value), -120 dB near the bottom, uniform in between;
+    // the bars run on to a hair above the bottom edge (a few dB below -120).
+    static constexpr float kSpecTopPx = 34.0f, kSpecBotPx = 24.0f, kSpecEndPx = 4.0f;
+    static float specFrac(float H, double db) { const float span = juce::jmax(1.0f, H - kSpecTopPx - kSpecBotPx); const float fmax = (H - kSpecEndPx - kSpecTopPx) / span; return (float) std::clamp(-db / 120.0, 0.0, (double) fmax); }
+    static float specOffset(float H, double db) { return kSpecTopPx + specFrac(H, db) * juce::jmax(1.0f, H - kSpecTopPx - kSpecBotPx); }
     float yOf(double db, double R = -1) const { if (R < 0) R = curRange; const auto p = P(); return p.getY() + (kGainTop + (float) ((R - db) / (2 * R)) * kGainSpan) * p.getHeight(); }
     float dbOf(float y) const { const auto p = P(); return (float) (curRange - ((y - p.getY()) / p.getHeight() - kGainTop) / kGainSpan * 2.0 * curRange); }
-    float yS(double db) const { const auto p = P(); return p.getY() + (kSpecTop + (float) std::clamp(-db / 120.0, 0.0, 1.075) * kSpecSpan) * p.getHeight(); }
+    float yS(double db) const { const auto p = P(); return p.getY() + specOffset(p.getHeight(), db); }
     void setView(double a, double b) { VF0 = a; VF1 = b; LR = std::log(VF1 / VF0); }
     int edgeZone(float x) const { const auto p = P(); const float w = p.getWidth(); return x < p.getX() + 0.06f * w ? -1 : (x > p.getRight() - 0.06f * w ? 1 : 0); }
 
@@ -535,7 +542,7 @@ private:
         if (pr.anPre && specAlive && cleanMain()) add(dPre, juce::Colours::white, 0.0f, 0.30f, 1.1f, 0.0f);
         else if (pr.anPre && specAlive) {
             if (pr.showN) add(dN, pl.sky, dimN ? 0.02f : 0.045f, dimN ? 0.08f : 0.22f, 1.1f, 0.0f);
-            if (pr.showT) add(dT, pl.amber, dimT ? 0.02f : 0.045f, dimT ? 0.08f : 0.22f, 1.1f, 0.0f);
+            if (pr.showT) add(dT, transColour(pl), dimT ? 0.02f : 0.045f, dimT ? 0.08f : 0.22f, 1.1f, 0.0f);
         }
         if (pr.anPost && pr.anPeak && specAlive && cleanMain()) add(dPeak, juce::Colours::white, 0.0f, 0.42f, 1.0f, 0.0f);
         if (pr.anPost && specAlive) add(dO, pl.coral.interpolatedWith(juce::Colours::white, 0.12f), 0.16f * (1.0f - 0.45f * grabA), 0.90f * (1.0f - 0.45f * grabA), 1.1f, 0.5f);
@@ -647,11 +654,42 @@ private:
         g.fillPath(rib);
         g.setColour(c.withAlpha(0.85f * alpha)); g.strokePath(line, juce::PathStrokeType(1.25f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
-    void strokeCurve(juce::Graphics& g, const std::vector<float>& arr, juce::Colour c, float lw, float alpha, bool dashed, bool glow) {
+    // Eventide-style split: the merged parts (T == N) are ONE main curve (theme amber, fine, little glow); where Transient and Tonal differ, the curve forks into two thinner lines.
+    void strokeSplit(juce::Graphics& g, const Palette& pl, float alpha, bool dashed) {
+        const auto p = P(); const int n = std::min({ cols, (int) curT.size(), (int) curN.size() }); if (n < 2) return;
+        std::vector<float> yT((size_t) n), yN((size_t) n); std::vector<char> fork((size_t) n, 0);
+        for (int i = 0; i < n; ++i) {
+            yT[(size_t) i] = yOf(std::clamp((double) curT[(size_t) i], -curRange * 8.0, curRange * 8.0)); yN[(size_t) i] = yOf(std::clamp((double) curN[(size_t) i], -curRange * 8.0, curRange * 8.0));
+            fork[(size_t) i] = std::abs(yT[(size_t) i] - yN[(size_t) i]) > 0.7f ? 1 : 0;
+        }
+        std::vector<char> mark(fork);   // each fork run is extended by one column on both sides so the lines join without a gap
+        for (int i = 0; i < n; ++i) if (fork[(size_t) i]) { if (i > 0) mark[(size_t) i - 1] = 1; if (i + 1 < n) mark[(size_t) i + 1] = 1; }
+        SPath mp, tP, nP; bool inT = false, inM = false;
+        auto xAt = [&](int i) { return p.getX() + (float) i * kStep; };
+        for (int i = 0; i < n; ++i) {
+            const float x = xAt(i);
+            if (mark[(size_t) i] && finXY(x, yT[(size_t) i]) && finXY(x, yN[(size_t) i])) {   // fork: two lines
+                if (!inT) { tP.path.startNewSubPath(x, yT[(size_t) i]); nP.path.startNewSubPath(x, yN[(size_t) i]); inT = true; tP.started = nP.started = true; }
+                else { tP.path.lineTo(x, yT[(size_t) i]); nP.path.lineTo(x, yN[(size_t) i]); }
+            } else inT = false;
+            if (!fork[(size_t) i] && finXY(x, yT[(size_t) i])) {   // merged: one main curve
+                if (!inM) { mp.path.startNewSubPath(x, yT[(size_t) i]); inM = true; mp.started = true; } else mp.path.lineTo(x, yT[(size_t) i]);
+            } else inM = false;
+        }
+        auto stroke = [&](const SPath& sp, juce::Colour c, float lw, float glowA) {
+            if (!sp.started) return;
+            if (glowA > 0.0f && !dashed) { g.setColour(c.withAlpha(glowA * alpha)); g.strokePath(sp.path, juce::PathStrokeType(lw + 3.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
+            g.setColour(c.withAlpha(alpha));
+            if (dashed) { juce::Path d; const float dl[2] = { 6.0f, 5.0f }; juce::PathStrokeType(lw).createDashedStroke(d, sp.path, dl, 2); g.fillPath(d); }
+            else g.strokePath(sp.path, juce::PathStrokeType(lw, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        };
+        stroke(nP, pl.sky, 1.5f, 0.06f); stroke(tP, transColour(pl), 1.5f, 0.07f); stroke(mp, pl.amber, 2.0f, 0.08f);
+    }
+    void strokeCurve(juce::Graphics& g, const std::vector<float>& arr, juce::Colour c, float lw, float alpha, bool dashed, bool glow, float glowA = 0.16f) {
         const auto p = P(); SPath path;
         for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * kStep, y = yOf(std::clamp((double) arr[(size_t) i], -curRange * 8.0, curRange * 8.0)); pLine(path, x, y); }
         if (!path.started) return;
-        if (glow) { g.setColour(c.withAlpha(0.16f * alpha)); g.strokePath(path, juce::PathStrokeType(lw + 6.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
+        if (glow) { g.setColour(c.withAlpha(glowA * alpha)); g.strokePath(path, juce::PathStrokeType(lw + 3.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
         g.setColour(c.withAlpha(alpha));
         if (dashed) { juce::Path d; const float dl[2] = { 6.0f, 5.0f }; juce::PathStrokeType(lw).createDashedStroke(d, path, dl, 2); g.fillPath(d); }
         else g.strokePath(path, juce::PathStrokeType(lw, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
@@ -695,11 +733,11 @@ private:
     }
     void drawHandle(juce::Graphics& g, const Handle& h) {
         const auto& pl = pal(); const auto& b = bv[(size_t) h.i]; const bool selected = isMulti(h.i); const auto c = bandColour(h.i);
-        const auto ring = h.s == 0 ? pl.amber : (h.s == 1 ? pl.sky : juce::Colours::white);
+        const auto ring = h.s == 0 ? transColour(pl) : (h.s == 1 ? pl.sky : juce::Colours::white);
         if (selected) { g.setColour(c.withAlpha(0.25f)); g.fillEllipse(h.x - 16, h.y - 16, 32, 32); }
         const bool dynOn = h.s == 0 ? b.dTon : (h.s == 1 ? b.dNon : false);
         if (h.s < 2 && dynOn) {
-            const auto sc = h.s == 0 ? pl.amber : pl.sky;
+            const auto sc = h.s == 0 ? transColour(pl) : pl.sky;
             const double grS = h.s == 0 ? b.grT : b.grN, rng = h.s == 0 ? b.rngT : b.rngN, gStat = hasGain(b.type) ? (h.s == 0 ? b.tG : b.nG) : 0.0;
             const float amt = (float) std::clamp(std::abs(grS) / std::max(0.5, rng), 0.0, 1.0);
             // live ball on the dynamic curve, tied to the static node by a thin gradient line
@@ -727,19 +765,15 @@ private:
                 }
             }
         }
-        if (h.s == 1) {
-            juce::Path d; d.addRectangle(-5.2f, -5.2f, 10.4f, 10.4f); const auto t = juce::AffineTransform::rotation(juce::MathConstants<float>::pi / 4).translated(h.x, h.y);
+        if (h.s == 0) {   // Transient = diamond (angular, percussive), Tonal = dot (sustain)
+            juce::Path d; d.addRectangle(-5.4f, -5.4f, 10.8f, 10.8f); const auto t = juce::AffineTransform::rotation(juce::MathConstants<float>::pi / 4).translated(h.x, h.y);
             g.setColour(c); g.fillPath(d, t); g.setColour(ring); g.strokePath(d, juce::PathStrokeType(2.0f), t);
         } else { g.setColour(c); g.fillEllipse(h.x - 6.8f, h.y - 6.8f, 13.6f, 13.6f); g.setColour(ring); g.drawEllipse(h.x - 6.8f, h.y - 6.8f, 13.6f, 13.6f, 2.0f); }
         g.setColour(juce::Colour(0xff0b0a10)); g.setFont(mono(9.0f)); g.drawText(juce::String(h.i + 1), juce::Rectangle<float>(h.x - 8, h.y - 6.5f, 16, 14), juce::Justification::centred);
     }
     void drawHandles(juce::Graphics& g) {
         auto hs = handles();
-        for (int i = 0; i < kNumBands; ++i) {
-            const auto& b = bv[(size_t) i]; if (!b.on || !hasGain(b.type) || !prefs().showT || !prefs().showN) continue;
-            const float x = xOf(b.freq), y1 = yOf(b.tG), y2 = yOf(b.nG);
-            if (std::abs(y1 - y2) > 3.0f) { g.setColour(bandColour(i).withAlpha(isMulti(i) ? 0.75f : 0.35f)); g.drawLine(x, y1, x, y2, 1.5f); }
-        }
+        // (no line between the Transient and Tonal nodes any more: the split of the curve already shows it)
         for (auto& h : hs) if (!isMulti(h.i)) drawHandle(g, h);
         for (auto& h : hs) if (isMulti(h.i) && h.i != sel) drawHandle(g, h);
         std::vector<Handle> top; for (auto& h : hs) if (h.i == sel) top.push_back(h);

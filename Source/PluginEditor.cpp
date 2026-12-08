@@ -20,9 +20,10 @@ void FidiuSplitEQAudioProcessorEditor::Meters::paint(juce::Graphics& g) {
     // same dB axis as the analyzer (0 dB at 2% .. -120 dB at 93.6% of the plot area, like Pro-Q)
     // Same mapping as PlotComponent::yS (0 dB at 2%, 0.916 of the height per 120 dB) but the bars run on to the very bottom of the plot area
     // (~ -128 dB, a hair below -120 and the -130 floor), i.e. just above the bottom bar with the resize button.
-    const auto& pl = pal(); const float w = (float) getWidth(); const float top = mapY + 0.02f * mapH, bot = (float) getHeight() - 4.0f, y120 = mapY + (0.02f + 0.916f) * mapH;
+    const auto& pl = pal(); const float w = (float) getWidth();
+    auto yOf = [&](float db) { return mapY + PlotComponent::specAxisOffset(mapH, db); };   // the SAME pixel axis as the grey analyzer scale (0 dB lower than the top: room for the value above)
+    const float top = yOf(0.0f), bot = yOf(-200.0f);
     // 0 .. -120 dB: exactly the analyzer axis; -120 .. -130 dB: the last stretch down to the bottom of the column
-    auto yOf = [&](float db) { db = juce::jlimit(-130.0f, 0.0f, db); return db >= -120.0f ? mapY + (0.02f + (-db / 120.0f) * 0.916f) * mapH : y120 + (-120.0f - db) / 10.0f * (bot - y120); };
     for (int i = 0; i < 4; ++i) {
         const bool outM = i >= 2; const float bw = 7.0f; const float x = 4.0f + (float) i * 8.0f + (outM ? 6.0f : 0.0f); /* 2+2 equal bars, full analyzer height */ auto tr = juce::Rectangle<float>(x, top, bw, bot - top);
         g.setColour(juce::Colours::black.withAlpha(pl.light ? 0.08f : 0.35f)); g.fillRoundedRectangle(tr, 2.0f);
@@ -30,8 +31,9 @@ void FidiuSplitEQAudioProcessorEditor::Meters::paint(juce::Graphics& g) {
         g.setGradientFill(gr); g.fillRoundedRectangle(juce::Rectangle<float>(x, y, bw, bot - y), 2.0f);
         g.setColour(pl.text); g.fillRect(x, yOf(hold[i]), bw, 1.5f);
     }
-    const float pk = juce::jmax(hold[2], hold[3]); g.setFont(mono(9.5f)); g.setColour(pk > -0.1f ? pl.coral : pl.text2);
-    g.drawText(pk <= -100.0f ? "-INF" : juce::String(pk, 1), 0, (int) mapY + 6, (int) w, 14, juce::Justification::centred);
+    // peak value: its own row ABOVE the bars (the hold marks sit on the 0 dB line and never touch it), a little larger
+    const float pk = juce::jmax(hold[2], hold[3]); g.setFont(mono(11.5f)); g.setColour(pk > -0.1f ? pl.coral : pl.text);
+    g.drawText(pk <= -100.0f ? "-INF" : juce::String(pk, 1), 0, (int) mapY + 6, (int) w, 18, juce::Justification::centred);
 }
 
 // ------------------------------------------------------------------------------------------------ ctor / dtor
@@ -227,7 +229,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     meters = std::make_unique<Meters>(proc); root->addAndMakeVisible(*meters);
 
     // chips over the plot
-    chT.setButtonText(tr("Transient", "Transient")); chT.accent(pal().amber); chT.dot([] { return pal().amber; });
+    chT.setButtonText(tr("Transient", "Transient")); chT.accent(transColour(pal())); chT.dot([] { return transColour(pal()); }); chT.diamondDot();
     chN.setButtonText(tr("Tonal", "Tonal")); chN.accent(pal().sky); chN.dot([] { return pal().sky; });
     chMask.setButtonText(tr("Masking", "Mascare")); chMask.accent(pal().violet);
     chGpu.accent(pal().green); chGpu.setTooltip(tr("Render the analyzer on the GPU (OpenGL). Lowest CPU load; switches off automatically if the driver or another plug-in has problems.", "Randare analizor pe GPU (OpenGL). Consum CPU minim; se opre\310\231te automat dac\304\203 driverul sau alt plug-in are probleme."));
@@ -237,7 +239,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     chMask.textFn([this] { auto id = proc.getSelectedMaskingPeerId(); auto n = id ? fidiu::InstanceRegistry::getInstance().getDisplayNameForId(id) : juce::String(); return (ps.g.maskingOn.getBool() && n.isNotEmpty()) ? tr("Masking", "Mascare") + "  vs " + n : tr("Masking", "Mascare"); }); chMask.onClick = [this] { showPop(8, chMask); };
     chGpu.onClick = [this] { prefs().gpu = true; prefs().save(); updateGl(); toast(tr("Rendering: GPU (OpenGL)", "Randare: GPU (OpenGL)")); };
     static const int rangeModes[5] = { 0, 1, 2, 3, 4 }; juce::ignoreUnused(rangeModes);
-    bRange.chevron(); bRange.textFn([this] { static const char* n[5] = { "Auto", "3 dB", "6 dB", "12 dB", "30 dB" }; static const float pr[5] = { 0, 3, 6, 12, 30 }; const int m = prefs().rangeMode;
+    bRange.chevron(); bRange.fgColour([] { return pal().amber; }); bRange.textFn([this] { static const char* n[5] = { "Auto", "3 dB", "6 dB", "12 dB", "30 dB" }; static const float pr[5] = { 0, 3, 6, 12, 30 }; const int m = prefs().rangeMode;
         const int cur = plot ? (int) std::lround(plot->currentRange()) : 0;   // effective range: shows the real scale while it is auto-expanded (e.g. "30 dB" when a band went past +12)
         if (m == 0) return cur > 0 ? juce::String("Auto ") + juce::String(cur) : juce::String("Auto");
         return cur > (int) pr[m] ? juce::String(cur) + " dB" : juce::String(n[m]); });
@@ -349,7 +351,7 @@ void FidiuSplitEQAudioProcessorEditor::layoutRoot() {
     x += 18; renderLabelX = x; x += 52;
     chCpu.setBounds(x, y, 52, 24); x += 54; chGpu.setBounds(x, y, 52, 24);
     // the range selector sits LEFT of the dB scale column and is centred on the analyzer "0 dB" line, so the "0" label reads right next to "12 dB"
-    { const int zeroY = pb.getY() + (int) std::round(plot->specZeroY()); bRange.setBounds(pb.getRight() - 26 - 62, zeroY - 12, 62, 24); }
+    { const int zeroY = pb.getY() + (int) std::round(plot->specZeroY()); bRange.setBounds(pb.getRight() - 26 - 62, pb.getY() + 3, 62, 24); juce::ignoreUnused(zeroY); }
     const int iconBase = pb.getBottom() - 26 - (prefs().piano ? (int) PlotComponent::kPianoH : 0);
     bSketch.setBounds(pb.getX() + 6, iconBase - 58, 28, 26); bPiano.setBounds(pb.getX() + 6, iconBase - 28, 28, 26);
     if (instOverlay) instOverlay->setBounds(pb.getX() + 14, pb.getBottom() - InstanceOverlay::kH - 12, pb.getWidth() - 28, InstanceOverlay::kH);
