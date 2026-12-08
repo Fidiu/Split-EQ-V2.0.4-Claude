@@ -33,7 +33,7 @@ void FidiuSplitEQAudioProcessorEditor::Meters::paint(juce::Graphics& g) {
     }
     // peak value: its own row ABOVE the bars (the hold marks sit on the 0 dB line and never touch it), a little larger
     const float pk = juce::jmax(hold[2], hold[3]); g.setFont(mono(11.5f)); g.setColour(pk > -0.1f ? pl.coral : pl.text);
-    g.drawText(pk <= -100.0f ? "-INF" : juce::String(pk, 1), 0, (int) mapY + 6, (int) w, 18, juce::Justification::centred);
+    g.drawText(pk <= -100.0f ? "-INF" : juce::String(pk, 1), 0, (int) mapY + 3, (int) w, 15, juce::Justification::centred);
 }
 
 // ------------------------------------------------------------------------------------------------ ctor / dtor
@@ -210,6 +210,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     host.toast = [this](const juce::String& s) { toast(s); };
     host.hint = [this](const juce::String& s) { hintText = s; repaint(); };
     host.dynCh = [this] { return panelPtr ? panelPtr->dynCh : 1; };
+    host.setDynCh = [this](int c) { if (panelPtr) panelPtr->dynCh = c; };
     plot = std::make_unique<PlotComponent>(proc, ps, analyzer, scene, host);
     plot->setThemeIndex(fidiu::ui::sanitizeThemeIndex(proc.uiTheme.load()));
     root->addAndMakeVisible(*plot);
@@ -239,7 +240,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     chMask.textFn([this] { auto id = proc.getSelectedMaskingPeerId(); auto n = id ? fidiu::InstanceRegistry::getInstance().getDisplayNameForId(id) : juce::String(); return (ps.g.maskingOn.getBool() && n.isNotEmpty()) ? tr("Masking", "Mascare") + "  vs " + n : tr("Masking", "Mascare"); }); chMask.onClick = [this] { showPop(8, chMask); };
     chGpu.onClick = [this] { prefs().gpu = true; prefs().save(); updateGl(); toast(tr("Rendering: GPU (OpenGL)", "Randare: GPU (OpenGL)")); };
     static const int rangeModes[5] = { 0, 1, 2, 3, 4 }; juce::ignoreUnused(rangeModes);
-    bRange.chevron(); bRange.fgColour([] { return pal().amber; }); bRange.textFn([this] { static const char* n[5] = { "Auto", "3 dB", "6 dB", "12 dB", "30 dB" }; static const float pr[5] = { 0, 3, 6, 12, 30 }; const int m = prefs().rangeMode;
+    bRange.fgColour([] { return pal().amber; }); bRange.textFn([this] { static const char* n[5] = { "Auto", "3 dB", "6 dB", "12 dB", "30 dB" }; static const float pr[5] = { 0, 3, 6, 12, 30 }; const int m = prefs().rangeMode;
         const int cur = plot ? (int) std::lround(plot->currentRange()) : 0;   // effective range: shows the real scale while it is auto-expanded (e.g. "30 dB" when a band went past +12)
         if (m == 0) return cur > 0 ? juce::String("Auto ") + juce::String(cur) : juce::String("Auto");
         return cur > (int) pr[m] ? juce::String(cur) + " dB" : juce::String(n[m]); });
@@ -351,7 +352,7 @@ void FidiuSplitEQAudioProcessorEditor::layoutRoot() {
     x += 18; renderLabelX = x; x += 52;
     chCpu.setBounds(x, y, 52, 24); x += 54; chGpu.setBounds(x, y, 52, 24);
     // the range selector sits LEFT of the dB scale column and is centred on the analyzer "0 dB" line, so the "0" label reads right next to "12 dB"
-    { const int zeroY = pb.getY() + (int) std::round(plot->specZeroY()); bRange.setBounds(pb.getRight() - 26 - 62, pb.getY() + 3, 62, 24); juce::ignoreUnused(zeroY); }
+    { const int zeroY = pb.getY() + (int) std::round(plot->specZeroY()); bRange.setBounds(pb.getRight() - 46 - 58, pb.getY() + 4, 58, 22); juce::ignoreUnused(zeroY); }
     const int iconBase = pb.getBottom() - 26 - (prefs().piano ? (int) PlotComponent::kPianoH : 0);
     bSketch.setBounds(pb.getX() + 6, iconBase - 58, 28, 26); bPiano.setBounds(pb.getX() + 6, iconBase - 28, 28, 26);
     if (instOverlay) instOverlay->setBounds(pb.getX() + 14, pb.getBottom() - InstanceOverlay::kH - 12, pb.getWidth() - 28, InstanceOverlay::kH);

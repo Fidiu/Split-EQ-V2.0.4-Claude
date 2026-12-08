@@ -29,7 +29,7 @@ struct BandSpec {
     double thresholdDb;
     double ratio;
     double rangeDb;
-    int slopeIndex = 1; // 0=6, 1=12, 2=18, 3=24, 4=36, 5=48 dB/oct
+    int slopeIndex = 1; // 0=6, 1=12, 2=18, 3=24, 4=36, 5=48, 6=30, 7=72, 8=96 dB/oct (6..8 appended: stored indices of older states keep their meaning)
     bool separateTonalStereo = false;
     StereoMode tonalStereoMode = StereoMode::Stereo;
     double tonalPan = 0.0;
@@ -300,7 +300,7 @@ public:
 
     void update(FilterType type, double freqHz, double qVal, double gainDb, int slopeIndex,
                 double sr, bool analogMatchedHF) noexcept {
-        const int sIdx = std::clamp(slopeIndex, 0, 5);
+        const int sIdx = std::clamp(slopeIndex, 0, 8);
         useOnePole = false;
         numBiquads = 1;
 
@@ -333,25 +333,38 @@ public:
                     biquads[1].update(type, freqHz, 0.70710678, 0.0, sr, analogMatchedHF);
                     biquads[2].update(type, freqHz, 0.70710678, 0.0, sr, analogMatchedHF);
                     break;
-                default: // 48 dB/oct
+                case 5: // 48 dB/oct
                     numBiquads = 4;
-                    biquads[0].update(type, freqHz, qVal, 0.0, sr, analogMatchedHF);
-                    biquads[1].update(type, freqHz, 0.70710678, 0.0, sr, analogMatchedHF);
-                    biquads[2].update(type, freqHz, 0.70710678, 0.0, sr, analogMatchedHF);
-                    biquads[3].update(type, freqHz, 0.70710678, 0.0, sr, analogMatchedHF);
+                    for (int k = 0; k < 4; ++k) biquads[(size_t) k].update(type, freqHz, k == 0 ? qVal : 0.70710678, 0.0, sr, analogMatchedHF);
+                    break;
+                case 6: // 30 dB/oct = 5 poles (one-pole + two biquads)
+                    useOnePole = true;
+                    numBiquads = 2;
+                    onePole.update(isHP, freqHz, sr, analogMatchedHF);
+                    for (int k = 0; k < 2; ++k) biquads[(size_t) k].update(type, freqHz, k == 0 ? qVal : 0.70710678, 0.0, sr, analogMatchedHF);
+                    break;
+                case 7: // 72 dB/oct = 12 poles
+                    numBiquads = 6;
+                    for (int k = 0; k < 6; ++k) biquads[(size_t) k].update(type, freqHz, k == 0 ? qVal : 0.70710678, 0.0, sr, analogMatchedHF);
+                    break;
+                default: // 96 dB/oct = 16 poles
+                    numBiquads = 8;
+                    for (int k = 0; k < 8; ++k) biquads[(size_t) k].update(type, freqHz, k == 0 ? qVal : 0.70710678, 0.0, sr, analogMatchedHF);
                     break;
             }
             return;
         }
 
         if (type == FilterType::LowShelf || type == FilterType::HighShelf) {
-            static constexpr double shelfScale[6] = { 0.65, 1.0, 1.35, 1.75, 2.25, 2.80 };
-            if (sIdx >= 3) {
-                numBiquads = 2;
+            //                                   6     12   18    24    36    48    30    72    96
+            static constexpr double shelfScale[9] = { 0.65, 1.0, 1.35, 1.75, 2.25, 2.80, 2.00, 3.50, 4.20 };
+            static constexpr int shelfStages[9]   = { 1,    1,   1,    2,    2,    2,    2,    3,    4 };
+            const int ns = shelfStages[sIdx];
+            if (ns >= 2) {
+                numBiquads = ns;
                 const double stageQ = std::clamp(qVal * shelfScale[sIdx] * 0.65, 0.2, 18.0);
-                const double stageGain = gainDb * 0.5;
-                biquads[0].update(type, freqHz, stageQ, stageGain, sr, analogMatchedHF);
-                biquads[1].update(type, freqHz, stageQ, stageGain, sr, analogMatchedHF);
+                const double stageGain = gainDb / static_cast<double>(ns);
+                for (int k = 0; k < ns; ++k) biquads[(size_t) k].update(type, freqHz, stageQ, stageGain, sr, analogMatchedHF);
             } else {
                 numBiquads = 1;
                 const double effQ = std::clamp(qVal * shelfScale[sIdx], 0.2, 18.0);
@@ -361,18 +374,16 @@ public:
         }
 
         // Bell / Notch: independent Q + Slope skirt steepness
-        if (sIdx <= 2) {
-            static constexpr double bellScale[3] = { 0.74, 1.0, 1.24 };
-            numBiquads = 1;
-            const double effQ = std::clamp(qVal * bellScale[sIdx], 0.2, 18.0);
+        //                                    6     12   18    24    36    48    30    72    96
+        static constexpr int    bellStages[9] = { 1,    1,   1,    2,    3,    4,    3,    6,    8 };
+        static constexpr double bellQScale[9] = { 0.74, 1.0, 1.24, 1.14, 1.28, 1.42, 1.21, 1.70, 1.98 };
+        numBiquads = bellStages[sIdx];
+        const double effQ = std::clamp(qVal * bellQScale[sIdx], 0.2, 18.0);
+        if (numBiquads == 1) {
             biquads[0].update(type, freqHz, effQ, gainDb, sr, analogMatchedHF);
         } else {
-            numBiquads = (sIdx == 3) ? 2 : (sIdx == 4 ? 3 : 4);
             const double stageGain = (type == FilterType::Bell) ? (gainDb / static_cast<double>(numBiquads)) : 0.0;
-            const double effQ = std::clamp(qVal * (1.0 + 0.14 * static_cast<double>(sIdx - 2)), 0.2, 18.0);
-            for (int k = 0; k < numBiquads; ++k) {
-                biquads[static_cast<size_t>(k)].update(type, freqHz, effQ, stageGain, sr, analogMatchedHF);
-            }
+            for (int k = 0; k < numBiquads; ++k) biquads[static_cast<size_t>(k)].update(type, freqHz, effQ, stageGain, sr, analogMatchedHF);
         }
     }
 
@@ -396,7 +407,7 @@ private:
     bool useOnePole = false;
     int numBiquads = 1;
     FirstOrder64 onePole;
-    std::array<Biquad64, 4> biquads;
+    std::array<Biquad64, 8> biquads;
 };
 
 /**
@@ -605,7 +616,7 @@ public:
 
         if (!initialized) {
             activeType = s.type;
-            activeSlope = std::clamp(s.slopeIndex, 0, 5);
+            activeSlope = std::clamp(s.slopeIndex, 0, 8);
             activeTransStereoMode = targetTransStereoMode;
             activeTonalStereoMode = targetTonalStereoMode;
             smoothEnable = s.enabled ? 1.0 : 0.0;
@@ -625,7 +636,7 @@ public:
             // Keep disabled bands' smoothed freq/Q/topology and solo isolation filters synced
             // so activating Band Solo (T, N, or T+N) on an OFF band isolates the exact frequency immediately.
             activeType = s.type;
-            activeSlope = std::clamp(s.slopeIndex, 0, 5);
+            activeSlope = std::clamp(s.slopeIndex, 0, 8);
             activeTransStereoMode = targetTransStereoMode;
             activeTonalStereoMode = targetTonalStereoMode;
             smoothLogFreq = targetLogFreq;
@@ -657,11 +668,11 @@ public:
             lastTonalGainDeltaDb = smoothTonalDynDb;
             // Snap topology silently while completely faded out
             if (activeType != spec.type
-                || activeSlope != std::clamp(spec.slopeIndex, 0, 5)
+                || activeSlope != std::clamp(spec.slopeIndex, 0, 8)
                 || activeTransStereoMode != targetTransStereoMode
                 || activeTonalStereoMode != targetTonalStereoMode) {
                 activeType = spec.type;
-                activeSlope = std::clamp(spec.slopeIndex, 0, 5);
+                activeSlope = std::clamp(spec.slopeIndex, 0, 8);
                 activeTransStereoMode = targetTransStereoMode;
                 activeTonalStereoMode = targetTonalStereoMode;
                 transFilter[0].reset(); transFilter[1].reset();
@@ -686,7 +697,7 @@ public:
 
         // Click-free discrete topology swap (FilterType / Slope / Transient or Tonal StereoMode):
         // Fade wet contribution to 0 over 3.5 ms, reset & swap filter state silently, fade back in over 3.5 ms.
-        const int targetSlope = std::clamp(spec.slopeIndex, 0, 5);
+        const int targetSlope = std::clamp(spec.slopeIndex, 0, 8);
         const bool topologyChanged = (activeType != spec.type)
             || (activeSlope != targetSlope)
             || (activeTransStereoMode != targetTransStereoMode)

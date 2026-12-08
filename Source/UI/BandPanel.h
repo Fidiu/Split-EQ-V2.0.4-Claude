@@ -30,7 +30,7 @@ public:
         cn.enabledFn = [this] { return hasGain(typeNow()); }; cn.onChanged = prop(&BandHandles::nGain, false); cn.onCommit = commitFn; kN = mk(cn);
         FKnob::Cfg cq; cq.label = "Q"; cq.colour = pal().silver; cq.fmt = [](float v) { return juce::String(v, 2); };
         cq.enabledFn = [this] { const int t = typeNow(); return t < 3 || t == 5; }; cq.onChanged = prop(&BandHandles::q, true); cq.onCommit = commitFn; kQ = mk(cq);
-        FKnob::Cfg cs; cs.label = "SLOPE"; cs.colour = pal().green; cs.fmt = [](float v) { return juce::String(eq::kSlopeDb[std::clamp((int) std::round(v), 0, 5)]) + " dB/oct"; }; cs.onCommit = commitFn; kS = mk(cs);
+        FKnob::Cfg cs; cs.label = "SLOPE"; cs.colour = pal().green; cs.fmt = [](float v) { return juce::String(eq::kSlopeDb[std::clamp((int) std::round(v), 0, 8)]) + " dB/oct"; }; cs.onCommit = commitFn; kS = mk(cs);
 
         // dynamics knobs (range, ceiling, threshold, ratio, attack, release)
         auto dk = [&](const char* lbl, juce::Colour col, std::function<juce::String(float)> f) { FKnob::Cfg c; c.label = lbl; c.colour = col; c.fmt = std::move(f); c.onCommit = commitFn; c.enabledFn = [this] { return dynEnabled(); }; return c; };
@@ -43,7 +43,7 @@ public:
         shape.icon([this](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::shape(g, r, c, typeNow()); });
         shape.chevron(); shape.alignLeft(); shape.textFn([this] { return PlotComponent::typeName(typeNow()); });
         addAndMakeVisible(shape); shape.onClick = [this] { showTypeMenu(); };
-        slopeBtn.chevron(); slopeBtn.textFn([this] { return juce::String(eq::kSlopeDb[std::clamp(ps.b[(size_t) plot.sel].slope.getInt(), 0, 5)]) + " dB/oct"; });
+        slopeBtn.chevron(); slopeBtn.textFn([this] { return juce::String(eq::kSlopeDb[std::clamp(ps.b[(size_t) plot.sel].slope.getInt(), 0, 8)]) + " dB/oct"; });
         addAndMakeVisible(slopeBtn); slopeBtn.onClick = [this] { showSlopeMenu(); };
         prev.setButtonText(juce::String::fromUTF8("\342\200\271")); next.setButtonText(juce::String::fromUTF8("\342\200\272"));
         for (auto* b : { &prev, &next }) { addAndMakeVisible(*b); }
@@ -77,7 +77,7 @@ public:
     void applyTips() {
         power.setTooltip(tr("Turns this band on or off.", "Porne\310\231te sau opre\310\231te aceast\304\203 band\304\203."));
         shape.setTooltip(tr("Filter type of the band (Bell, Shelf, Cut, Notch, Band-pass...).", "Tipul de filtru al benzii (Bell, Shelf, Cut, Notch, Band-pass...)."));
-        slopeBtn.setTooltip(tr("Slope of the cut filter in dB/octave, independent of Q.", "Panta filtrului cut \303\256n dB/octav\304\203, independent\304\203 de Q."));
+        slopeBtn.setTooltip(tr("Slope of the filter in dB/octave (6 to 96), independent of Q. Steeper = a narrower, more surgical skirt.", "Panta filtrului \303\256n dB/octav\304\203 (6 p\303\242n\304\203 la 96), independent\304\203 de Q. Mai abrupt = poal\304\203 mai \303\256ngust\304\203, mai chirurgical\304\203."));
         prev.setTooltip(tr("Previous band.", "Banda anterioar\304\203.")); next.setTooltip(tr("Next band.", "Banda urm\304\203toare."));
         dynTog.setTooltip(tr("Opens band dynamics: independent compression or expansion on Transient and Tonal.", "Deschide dinamica benzii: compresie sau expansiune independent\304\203 pe Transient \310\231i Tonal."));
         stereoBtn.setTooltip(tr("Stereo placement of this band: Stereo, L, R, Mid, Side, Pan / Width, separate or linked for T and N.", "Plasarea stereo a benzii: Stereo, L, R, Mid, Side, Pan / Width, separat sau legat pentru T \310\231i N."));
@@ -107,8 +107,8 @@ public:
         for (auto* k : allKnobs()) k->refresh();
         const auto& h = ps.b[(size_t) plot.sel];
         power.setOn(h.on.getBool()); power.setWarn(!h.on.getBool());
-        slopeBtn.setVisible(typeNow() == 3 || typeNow() == 4);
-        const bool cut = typeNow() == 3 || typeNow() == 4; kS->setVisible(cut); kQ->setVisible(!cut);
+        slopeBtn.setVisible(true);   // the slope (6 .. 96 dB/oct) belongs to EVERY filter shape now: Bell, shelves, notch and cuts
+        kS->setVisible(false); kQ->setVisible(true);   // the slope menu replaces the old slope knob (its stored indices are not in dB order)
         soloT.setOn(h.soloT.getBool()); soloN.setOn(h.soloN.getBool());
         dynTog.setOn(h.dynT.on.getBool() || h.dynN.on.getBool());
         scopeSeg.setSelected(ps.b[(size_t) plot.sel].scScope.getInt()); sourceSeg.setSelected(ps.b[(size_t) plot.sel].scSource.getInt());
@@ -246,7 +246,7 @@ private:
     void showSlopeMenu() {
         juce::PopupMenu m; const int cur = ps.b[(size_t) plot.sel].slope.getInt();
         juce::Component::SafePointer<BandPanel> sp(this);
-        for (int t = 0; t < 6; ++t) m.addItem(juce::String(eq::kSlopeDb[t]) + " dB/oct", true, cur == t, [sp, t] { if (sp == nullptr) return; sp->ps.b[(size_t) sp->plot.sel].slope.commit((float) t); if (sp->hooks.commit) sp->hooks.commit(); });
+        for (int r = 0; r < eq::kNumSlopes; ++r) { const int t = eq::kSlopeOrder[r]; m.addItem(juce::String(eq::kSlopeDb[t]) + " dB/oct", true, cur == t, [sp, t] { if (sp == nullptr) return; sp->ps.b[(size_t) sp->plot.sel].slope.commit((float) t); if (sp->hooks.commit) sp->hooks.commit(); }); }
         fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&slopeBtn));
     }
 

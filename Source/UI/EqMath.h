@@ -7,8 +7,12 @@
 
 namespace fidiu::ui::eq {
 
-inline constexpr int kPoles[6] = { 1, 2, 3, 4, 6, 8 };            // slope index -> 6/12/18/24/36/48 dB/oct
-inline constexpr int kSlopeDb[6] = { 6, 12, 18, 24, 36, 48 };
+inline constexpr int kNumSlopes = 9;
+inline constexpr int kPoles[9] = { 1, 2, 3, 4, 6, 8, 5, 12, 16 };            // slope index -> 6/12/18/24/36/48/30/72/96 dB/oct (30, 72, 96 are appended indices)
+inline constexpr int kSlopeDb[9] = { 6, 12, 18, 24, 36, 48, 30, 72, 96 };
+inline constexpr int kSlopeOrder[9] = { 0, 1, 2, 3, 6, 4, 5, 7, 8 };         // display order (ascending dB/oct) -> stored index
+inline int slopeRank(int idx) { for (int r = 0; r < kNumSlopes; ++r) if (kSlopeOrder[r] == idx) return r; return 1; }
+inline int slopeStep(int idx, int dir) { return kSlopeOrder[std::clamp(slopeRank(std::clamp(idx, 0, 8)) + dir, 0, kNumSlopes - 1)]; }
 
 inline double warp(double f, double f0, bool hfAnalog, double sr) {
     if (hfAnalog) return f / f0;
@@ -23,8 +27,8 @@ inline double magDbAnalytic(int type, double f0, double q, double g, int slope, 
         case 0: { const double A = std::pow(10.0, g / 40.0); return 20.0 * std::log10(std::hypot(1 - x * x, x * A / q) / std::hypot(1 - x * x, x / (A * q))); }
         case 1: { const double A = std::pow(10.0, g / 40.0), r = std::sqrt(A) / q; return 20.0 * std::log10(A * std::hypot(A - x * x, r * x) / std::hypot(1 - A * x * x, r * x)); }
         case 2: { const double A = std::pow(10.0, g / 40.0), r = std::sqrt(A) / q; return 20.0 * std::log10(A * std::hypot(1 - A * x * x, r * x) / std::hypot(A - x * x, r * x)); }
-        case 3: return -10.0 * std::log10(1.0 + std::pow(1.0 / x, 2.0 * kPoles[std::clamp(slope, 0, 5)]));
-        case 4: return -10.0 * std::log10(1.0 + std::pow(x, 2.0 * kPoles[std::clamp(slope, 0, 5)]));
+        case 3: return -10.0 * std::log10(1.0 + std::pow(1.0 / x, 2.0 * kPoles[std::clamp(slope, 0, 8)]));
+        case 4: return -10.0 * std::log10(1.0 + std::pow(x, 2.0 * kPoles[std::clamp(slope, 0, 8)]));
         default: return 20.0 * std::log10(std::abs(1 - x * x) / std::hypot(1 - x * x, x / q) + 1e-9);
     }
 }
