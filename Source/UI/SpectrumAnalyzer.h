@@ -113,11 +113,38 @@ private:
     // level does not move) toward the mean of +-kNoiseSmoothHalf neighbours. Asymmetric (Pro-Q 4 look: a calm baseline with 'bubbles' pushing up): columns under the local dB-average (valleys) are pulled up by kNoiseSmoothValley, columns over it (noise peaks) only by kNoiseSmoothPeak. 0 = off, 1 = full. Tones (prominent columns) are untouched.
     static constexpr float kNoiseSmoothValley = 0.95f, kNoiseSmoothValleyBig = 0.7f, kNoiseSmoothGrain = 0.92f, kNoiseSmoothPeak = 0.35f;   // grain (< 2 dB off the local average): removed almost fully; bubbles (>= 5 dB): peaks keep 65 %, valleys 30 % static constexpr int kNoiseSmoothHalf = 9, kNoiseSmoothMax = 40;
     // Window leakage gate: anything more than kLeakDb below the strongest column within +-kLeakHalf columns is window side-lobe skirt, not signal (Pro-Q 4 shows none): cut to the floor.
-    static constexpr float kLeakDb = 76.0f, kLeakSkirtDbPerCol = 6.0f; static constexpr int kLeakHalf = 48;   // the skirt continues the flank of the peak down to the floor at kLeakSkirtDbPerCol (the needle keeps both flank lines, like Pro-Q 4), instead of stopping
+    static constexpr float kLeakDb = 76.0f, kLeakSkirtDbPerCol = 12.0f; static constexpr int kLeakHalf = 48;   // the skirt continues the flank of the peak down to the floor at kLeakSkirtDbPerCol (the needle keeps both flank lines, like Pro-Q 4), instead of stopping
+    // Pure-tone calibration (video measurement vs Pro-Q 4, 1 kHz sine at -16.4 dBFS: Pro-Q 4 peak -16.7 dB, ours -8.7 dB): a column that stands far over the dB-average of +-kLeakHalf columns is an isolated
+    // tone (music never gets there: p99 of the same measure is ~7 dB, max ~18 dB) and is lowered by kPureToneDb; ramp 28 -> 40 dB. The same columns are 'fattened': their neighbours are lifted to (flank - kNeedleFatDb)
+    // between 200 Hz and 3.5 kHz, because Pro-Q 4's needle body is ~1.2 columns wider than the bare window main lobe (measured at -5 ... -70 dB under the peak).
+    static constexpr float kPureToneDb = 8.0f, kPureStartDb = 28.0f, kPureRampDb = 12.0f, kNeedleFatDb = 10.0f, kFatLoHz = 200.0f, kFatHiHz = 3500.0f;
+    // HF grain: Pro-Q 4 pink noise is ~2x rougher than ours above 5 kHz (measured: first-difference deviation 0.29 vs 0.13 at 12-19 kHz), so the smoothing strength fades from 100 % at 4 kHz to (1 - kHfSmoothRelax) at 10 kHz and above.
+    static constexpr float kHfSmoothRelax = 0.35f;
+    // Music lift (video measurement, same music in both analysers: Pro-Q 4 reads 3-4 dB higher in the mids, 6-12 dB higher above 5 kHz, uniformly over peaks AND valleys, while pink noise matches):
+    // broadband noise is the only thing the 8 dB noise compensation was calibrated for. Programme material is told from stationary noise by the slow modulation of its broadband level (pink noise: std ~0.2 dB,
+    // music: 2-4 dB over a few seconds). musF = 0..1 (smoothstep of that std, 0.8 -> 3.3 dB) scales a frequency profile (dB, anchors log2 of Hz below) added to every non-floor column.
+    static constexpr float kMusicModStartDb = 0.8f, kMusicModRangeDb = 2.5f;
+    static float musicLiftDb(float f) noexcept {
+        static constexpr float mx[11] = { 3.3219f, 6.6439f, 8.2288f, 9.6439f, 11.5507f, 12.2877f, 12.9658f, 13.4252f, 13.6662f, 13.8727f, 14.2877f };   // 10 100 300 800 3k 5k 8k 11k 13k 15k 20k
+        static constexpr float my[11] = { 2.8f, 2.9f, 3.0f, 4.0f, 3.9f, 3.8f, 5.8f, 7.5f, 8.9f, 11.0f, 12.0f };
+        const float lf = juce::jlimit(mx[0], mx[10], std::log2(std::max(10.0f, f)));
+        for (int k = 0; k < 10; ++k) if (lf <= mx[k + 1]) return my[k] + (my[k + 1] - my[k]) * (lf - mx[k]) / (mx[k + 1] - mx[k]);
+        return my[10];
+    }
+    double lbMean = 0.0, lbVar = 0.0; bool lbInit = false; float musF = 0.0f;
+    void updateMusicMod(const FineArr& pre, double dtMs) noexcept {
+        double p = 0.0; for (size_t i = 0; i < kFine; ++i) p += std::pow(10.0, (double) juce::jlimit(-130.0f, 20.0f, fin(pre[i], -130.0f)) * 0.1);
+        const double lb = 10.0 * std::log10(p + 1e-13);
+        if (lb < -85.0) return;   // silence: keep the last value
+        if (! lbInit) { lbMean = lb; lbVar = 0.0; lbInit = true; return; }
+        const double a = 1.0 - std::exp(-dtMs / 2000.0), d = lb - lbMean; lbMean += d * a; lbVar += (d * d - lbVar) * a;
+        const float m = (float) std::sqrt(std::max(0.0, lbVar)), t = juce::jlimit(0.0f, 1.0f, (m - kMusicModStartDb) / kMusicModRangeDb), tgt = t * t * (3.0f - 2.0f * t);
+        musF += (tgt - musF) * (float) (1.0 - std::exp(-dtMs / 600.0));
+    }
     void noiseComp(FineArr& a) const noexcept {
         std::array<double, kFine + 1> cs{}; for (size_t i = 0; i < kFine; ++i) cs[i + 1] = cs[i] + std::pow(10.0, (double) juce::jlimit(-160.0f, 30.0f, fin(a[i], -160.0f)) * 0.1);
         std::array<double, kFine + 1> cd{}; for (size_t i = 0; i < kFine; ++i) cd[i + 1] = cd[i] + (double) juce::jlimit(-130.0f, 30.0f, fin(a[i], -130.0f));
-        std::array<float, kFine> lmx{}; std::array<bool, kFine> cut{};
+        std::array<float, kFine> lmx{}; std::array<bool, kFine> cut{}; std::array<float, kFine> pk{};
         for (size_t i = 0; i < kFine; ++i) { const size_t l = i > (size_t) kLeakHalf ? i - (size_t) kLeakHalf : 0, h = std::min(kFine, i + (size_t) kLeakHalf + 1); float m = -200.0f; for (size_t k = l; k < h; ++k) m = std::max(m, fin(a[k], -200.0f)); lmx[i] = m; }
         for (size_t i = 0; i < kFine; ++i) {
             const float v = fin(a[i], -160.0f);
@@ -139,19 +166,36 @@ private:
             const float dev = v - avgDb, t2 = juce::jlimit(0.0f, 1.0f, (dev - 8.0f) / 8.0f), tone2 = t2 * t2 * (3.0f - 2.0f * t2);
             const float sg = juce::jlimit(0.0f, 1.0f, (std::fabs(dev) - 2.0f) / 3.0f), sgs = sg * sg * (3.0f - 2.0f * sg);   // 0 = pixel grain, 1 = a real bubble / dip
             const float str = dev < 0.0f ? kNoiseSmoothValley + (kNoiseSmoothValleyBig - kNoiseSmoothValley) * sgs : kNoiseSmoothGrain + (kNoiseSmoothPeak - kNoiseSmoothGrain) * sgs;
-            const float vs = v + (avgDb - v) * str * (0.55f + 0.25f * fl + 0.2f * fh) * (1.0f - tone2);   // 55 % strength at <= 150 Hz, 80 % at 300 Hz, full from 800 Hz                                       // only noise-like columns move
+            const float hfRelax = 1.0f - kHfSmoothRelax * juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, fineF[i]) / 4000.0f) / 1.3219281f);
+            const size_t plo = i > (size_t) kLeakHalf ? i - (size_t) kLeakHalf : 0, phi = std::min(kFine, i + (size_t) kLeakHalf + 1);
+            const float dev48 = v - (float) ((cd[phi] - cd[plo]) / std::max<double>(1.0, (double) (phi - plo)));
+            const float tp = juce::jlimit(0.0f, 1.0f, (dev48 - kPureStartDb) / kPureRampDb), pure = tp * tp * (3.0f - 2.0f * tp); pk[i] = pure;
+            const float vs = v + (avgDb - v) * str * hfRelax * (0.55f + 0.25f * fl + 0.2f * fh) * (1.0f - tone2);   // 55 % strength at <= 150 Hz, 80 % at 300 Hz, full from 800 Hz                                       // only noise-like columns move
             // Slope shaping measured against Pro-Q 4 on pink noise (Tilt 4.5, Maximum, Slow); raise (dB, negative = more compensation) of noise-like columns at anchors 10 Hz..20 kHz, linear in log-frequency.
             static constexpr float ax[7] = { 3.3219f, 6.6439f, 9.9658f, 10.9658f, 12.2877f, 13.2877f, 14.2877f }, ay[7] = { 0.0f, -0.5f, -0.5f, -0.6f, -3.0f, -3.0f, -2.5f };   // log2(10, 100, 1k, 2k, 5k, 10k, 20k)
             const float lf = juce::jlimit(ax[0], ax[6], std::log2(std::max(10.0f, fineF[i])));
             float raise = ay[6]; for (int k = 0; k < 6; ++k) if (lf <= ax[k + 1]) { raise = ay[k] + (ay[k + 1] - ay[k]) * (lf - ax[k]) / (ax[k + 1] - ax[k]); break; }
             a[i] = vs - ((kNoiseCompDb + (kNoiseCompHiDb - kNoiseCompDb) * fx) - raise + aggBias(fineF[i])) * (1.0f - tone);
         }
+        // pure-tone calibration: the whole needle (flank columns have a smaller dev48 than the peak, so the flag is spread over +-8 columns) drops by kPureToneDb as one piece, no step on the flanks
+        { std::array<float, kFine> pm{}; for (size_t i = 0; i < kFine; ++i) if (pk[i] > 0.0f) { const size_t l = i > 8 ? i - 8 : 0, h = std::min(kFine, i + 9); for (size_t k = l; k < h; ++k) pm[k] = std::max(pm[k], pk[i]); }
+          for (size_t i = 0; i < kFine; ++i) if (! cut[i] && pm[i] > 0.0f && a[i] > -100.0f) a[i] -= kPureToneDb * pm[i];
+          if (musF > 0.001f) for (size_t i = 0; i < kFine; ++i) if (! cut[i] && pm[i] <= 0.0f && a[i] > -100.0f) a[i] += musF * musicLiftDb(fineF[i]); }
         // Side-lobe skirt: replace the cut columns by the flank of the nearest kept column, falling kLeakSkirtDbPerCol per column (from both sides, the higher wins), floor -130.
         std::array<float, kFine> fw{}, bw{}; float c = -1000.0f;
         for (size_t i = 0; i < kFine; ++i) { c = cut[i] ? c - kLeakSkirtDbPerCol : fin(a[i], -130.0f); fw[i] = c; }
         c = -1000.0f;
         for (size_t i = kFine; i-- > 0;) { c = cut[i] ? c - kLeakSkirtDbPerCol : fin(a[i], -130.0f); bw[i] = c; }
         for (size_t i = 0; i < kFine; ++i) if (cut[i]) a[i] = juce::jlimit(-130.0f, 20.0f, std::max(fw[i], bw[i]));
+        // needle fattening (see kNeedleFatDb): lift the immediate neighbours of an isolated tone to flank - kNeedleFatDb
+        const FineArr b = a;
+        for (size_t i = 1; i + 1 < kFine; ++i) {
+            if (fineF[i] < kFatLoHz || fineF[i] > kFatHiHz) continue;
+            float m = fin(a[i], -130.0f);
+            if (pk[i - 1] > 0.5f) m = std::max(m, fin(b[i - 1], -130.0f) - kNeedleFatDb);
+            if (pk[i + 1] > 0.5f) m = std::max(m, fin(b[i + 1], -130.0f) - kNeedleFatDb);
+            a[i] = m;
+        }
     }
     void bridgeValleys(FineArr& a) const noexcept {
         std::array<float, kFine> e{};
@@ -375,7 +419,7 @@ private:
                         proc.copyAnalyzerRings(histPre.data(), histPost.data(), kFftWin);
                         FineArr fp{}, fq{};
                         fineSpectrumHi(histPre, fp, self.sampleRate); fineSpectrumHi(histPost, fq, self.sampleRate);
-                        noiseComp(fp); noiseComp(fq); bridgeValleys(fp); bridgeValleys(fq);
+                        updateMusicMod(fp, dtMs); noiseComp(fp); noiseComp(fq); bridgeValleys(fp); bridgeValleys(fq);
                         // temporal smoothing in the POWER domain, tau ~50 ms (attack of the main curve; no jitter from the FFT window phase). The release is not touched here:
                         // the dB-domain fall (34 dB/s) in upd() is far slower than this filter, so it alone sets the decay.
                         {
