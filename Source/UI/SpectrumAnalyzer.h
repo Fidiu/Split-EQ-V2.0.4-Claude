@@ -114,12 +114,14 @@ private:
             const int sh = juce::jlimit(kNoiseSmoothHalf, kNoiseSmoothMax, (int) (900.0f / std::max(10.0f, fineF[i])));   // wider where one FFT bin spans many columns (lows)
             const size_t slo = i > (size_t) sh ? i - (size_t) sh : 0, shi = std::min(kFine, i + (size_t) sh + 1);
             const float avgDb = (float) ((cd[shi] - cd[slo]) / std::max<double>(1.0, (double) (shi - slo)));      // local mean in dB (log-average)
-            const float t2 = juce::jlimit(0.0f, 1.0f, (prom - 9.0f) / 9.0f), tone2 = t2 * t2 * (3.0f - 2.0f * t2);   // smoothing treats only >= ~18 dB peaks as tones (noise peaks reach 10 dB)
+            // Tone test for the smoothing: height over the SAME dB-average the column would be blended toward (a narrow needle has little prominence over a +-8 power mean,
+            // but sits tens of dB over its dB-average). Noise peaks stay under ~10-12 dB; >= 20 dB = tone, untouched.
+            const float dev = v - avgDb, t2 = juce::jlimit(0.0f, 1.0f, (dev - 10.0f) / 10.0f), tone2 = t2 * t2 * (3.0f - 2.0f * t2);
             const float vs = v + (avgDb - v) * kNoiseSmooth * (1.0f - tone2);                                       // only noise-like columns move
-            // Slope shaping measured against Pro-Q 4 on pink noise (Tilt 4.5, Maximum, Slow): raise (dB) of noise-like columns at anchors 10 Hz..20 kHz, linear in log-frequency.
-            static constexpr float ax[6] = { 3.3219f, 6.6439f, 9.9658f, 12.2877f, 13.2877f, 14.2877f }, ay[6] = { 0.0f, 1.0f, 0.0f, 2.0f, 4.0f, 7.0f };   // log2(10, 100, 1k, 5k, 10k, 20k)
-            const float lf = juce::jlimit(ax[0], ax[5], std::log2(std::max(10.0f, fineF[i])));
-            float raise = ay[5]; for (int k = 0; k < 5; ++k) if (lf <= ax[k + 1]) { raise = ay[k] + (ay[k + 1] - ay[k]) * (lf - ax[k]) / (ax[k + 1] - ax[k]); break; }
+            // Slope shaping measured against Pro-Q 4 on pink noise (Tilt 4.5, Maximum, Slow); raise (dB, negative = more compensation) of noise-like columns at anchors 10 Hz..20 kHz, linear in log-frequency.
+            static constexpr float ax[7] = { 3.3219f, 6.6439f, 9.9658f, 10.9658f, 12.2877f, 13.2877f, 14.2877f }, ay[7] = { 0.0f, -0.5f, -0.5f, -0.6f, -3.0f, -3.0f, -2.5f };   // log2(10, 100, 1k, 2k, 5k, 10k, 20k)
+            const float lf = juce::jlimit(ax[0], ax[6], std::log2(std::max(10.0f, fineF[i])));
+            float raise = ay[6]; for (int k = 0; k < 6; ++k) if (lf <= ax[k + 1]) { raise = ay[k] + (ay[k + 1] - ay[k]) * (lf - ax[k]) / (ax[k + 1] - ax[k]); break; }
             a[i] = vs - ((kNoiseCompDb + (kNoiseCompHiDb - kNoiseCompDb) * fx) - raise) * (1.0f - tone);
         }
     }
