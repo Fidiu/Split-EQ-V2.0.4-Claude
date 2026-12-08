@@ -1,0 +1,49 @@
+# Fidiu Split EQ V2.0.4 — listă de fineturi și teste rămase
+(salvată 2026-12-08; la momentul asta codul e verificat doar sintactic, fără build MSVC/test în DAW de partea mea)
+
+## 1. Analyzer — fineturi vizuale (doar `SpectrumAnalyzer.h`, constantele sunt în clasă)
+- [ ] Verificat în FL: acul de 1 kHz fără „piciorușe" la −100…−120 dB după mutarea porții de scurgere (`kLeakDb` 85; dacă rămân urme → 80).
+- [ ] Zgomot roz vs Pro-Q 4: netezire acum `kNoiseSmoothHalf=9`, `kNoiseSmooth=0.95` (prea lin → 7; mai lin → 12).
+- [ ] Nivel zgomot la înalte: `kNoiseCompHiDb=-4` (prea sus → −2). Compară la 5k / 10k / 20k.
+- [ ] Salt/vârf la marginea dreaptă (20 kHz) pe curba de zgomot — de verificat dacă mai apare.
+- [ ] Comparație cu Speed = Slow la ambele (Pro-Q 4 era pe Slow în teste; decay `{20,34,70}` dB/s).
+- [ ] Opțional: `kBridgeOnHz` / pantă mai abruptă pentru valea dintre armonici fără a lărgi acele.
+- [ ] Opțional: Pre/Post EMA mai lung (încetinește atacul de 50 ms).
+
+## 2. Interfață — mici rectificări
+- [ ] Revizuit textele de ajutor din bara de sus (ex. „Hold still on the spectrum: Grab") — poziție/lungime la ferestre mici.
+- [ ] Panoul Analyzer (Pre/Post/SC, Speed, Tilt, Freeze, Peak hold, Spectrum Grab): aliniere, text trunchiat („Spectru…"), spațiere pe scale mici.
+- [ ] Bubble-ul nodului și BandPanel: verificat pe toate cele 24 de benzi, la margini (10 Hz / 20 kHz) și cu Dynamics extins.
+- [ ] Meniuri pe GPU: confirmat după fiecare schimbare de randare (CPU↔GPU) și după Resize.
+- [ ] Previzualizare bandă (Bell/Notch) pe scale mici (3/6 dB) — zona Notch din ultimele ~10 % din înălțime.
+- [ ] Auto-range: comportament la preset-uri cu câștig mare, apoi revenire.
+
+## 3. Funcții netestate încă (de testat în FL)
+- [ ] **Analyzer Pre / Post / SC-Ext**: comutare, nivel și culoare corecte pentru fiecare.
+- [ ] **Sidechain / „vs Choose track…" / „Open instance"**: rutare în FL, listarea pistelor, comportament când instanța țintă dispare.
+- [ ] **Masking**: afișare și comportament cu sursă SC; coerență cu curba Pre/Post.
+- [ ] **Freeze** și **Peak hold**: oprirea/reluarea corectă, interacțiunea cu Speed.
+- [ ] **Spectrum Grab**: hold ~420 ms, deformarea live, fără activare accidentală lângă meniuri.
+- [ ] **Tilt** (reglaj 0…): corespondența cu Pro-Q 4 la valori ≠ 4,5 dB/oct.
+- [ ] **Transient / Tonal split** cu Linear / Natural / Zero latency: curbe T/N în analyzer.
+- [ ] Salvare/încărcare proiect cu analyzer setat (Speed, Tilt, Pre/Post) — se restaurează?
+- [ ] Stabilitate: două instanțe + Pro-Q 4, schimbare rată de eșantionare, închidere/deschidere editor repetată.
+
+## 3b. Help (pop-up „Help" din bara de sus) — de actualizat la fiecare schimbare
+Pop-up-ul se deschide din `PluginEditor.cpp` (`bHelp` → `showPop(5)` → `HelpPop`); conținutul e în definiția `HelpPop` (regăsește-o cu `grep -rn "struct HelpPop" Source`). Textele sunt bilingve (`tr("EN", "RO")`) — ține ambele limbi la zi.
+După fiecare lot de modificări, verifică și actualizează:
+- [ ] Analyzer: Pre / Post / SC-Ext, Speed (Slow / Medium / Fast), Tilt, Freeze, Peak hold, „Spectrum Grab".
+- [ ] Gesturi pe grafic: dublu-click = adaugă bandă, ține apăsat pe spectru = Grab, scroll = Q, click dreapta = meniu.
+- [ ] Masking și sidechain: ce face, cum se alege sursa („vs Choose track…", „Open instance").
+- [ ] Randare CPU / GPU și mesajul „GPU active".
+- [ ] Moduri de latență (Linear / Natural / Zero) și split-ul Transient / Tonal.
+- [ ] Intervalul (Auto / 3 / 6 / 12 / 30 / 36 dB) și previzualizarea benzii.
+- [ ] Orice scurtătură sau buton nou adăugat; scoate din Help ce a dispărut.
+- [ ] Număr versiune în Help / titlu (V2.0.4) la următoarea versiune.
+- [ ] Verificat că textul încape în pop-up pe ambele limbi (fără trunchiere).
+
+## 4. Reguli permanente (de ținut minte)
+- Nu se modifică: `PluginEditor.cpp/.h`, `Widgets.h`, `BandPanel.h`, `SpectrumGL.h`, `CMakeLists.txt`, `forceSoftwareRenderer()`, `detachGl()`, `serviceGl()`, `fidiuMenuHost`, meniuri, debounce la Resize.
+- Fără schimbări la ID-urile de parametri, cele 24 de benzi, cele 301 preset-uri; DSP neatins fără comandă explicită.
+- Fără avertismente noi la C++20/MSVC.
+- **Help la zi (regulă permanentă, 2026-12-08):** de fiecare dată când implementez o schimbare care afectează comportamentul, butoanele, gesturile sau setările, actualizez automat și textul din Help (EN + RO) în același lot și menționez în raport ce s-a schimbat în Help. Dacă schimbarea nu afectează Help-ul, nu-l modific. Dacă textul Help se află într-un fișier din lista înghețată, modific doar conținutul textului de Help, nimic altceva din acel fișier, și spun asta explicit în raport.

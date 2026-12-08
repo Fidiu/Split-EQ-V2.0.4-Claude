@@ -68,7 +68,7 @@ private:
     static constexpr float kLevelOffsetDb = 16.0f;   // +5.5 dB after the side-by-side test with Pro-Q 4 (peaks sat ~5.5 dB lower)
     // soft-knee noise gate on the raw (pre-tilt) level. The thresholds moved down by the same 3 dB as the calibration, so the gate still acts at the same physical level.
     static constexpr float kAggRmsWeight = 1.0f;   // pure RMS (mean power) when a fine column covers several FFT bins: no max-bias on broadband noise (0.85 = old blend, 0.0 = pure peak)
-    static constexpr float kGateTopDb = -100.0f, kGateBottomDb = -106.0f;   // raised by 24 dB (was -124 / -130): the Blackman-Nuttall side lobes (-98 dB under a tone = about -100 raw) fall under the gate and the needle ends cleanly on the floor
+    static constexpr float kGateTopDb = -94.0f, kGateBottomDb = -100.0f;   // raised by 30 dB in total (was -124 / -130): the Blackman-Nuttall side lobes (-98 dB under a tone = about -100 raw) now sit inside the knee and the needle ends cleanly on the floor
     // Natural decay: the fall speed is proportional to the distance from the floor (one-pole in the dB domain): full speed (kDecayDbPerSec) at the top,
     // slowing smoothly towards -120 dB (never below 25 % of the nominal speed so the curve still reaches the floor).
     static float decayFactor(float cur) noexcept { return cur >= -80.0f ? 1.0f : std::max(0.7f, 0.7f + 0.3f * (cur + 130.0f) / 50.0f); }   // full speed down to -80 dB, then eases to 70 %
@@ -90,16 +90,37 @@ private:
     void buildBridgeSlope() noexcept { for (size_t i = 0; i < kFine; ++i) bridgeSlope[i] = fineF[i] < kBridgeOnHz ? 1000.0f : kBridgeDbPerBinHi; }
     // Empirical broadband-noise compensation (calibrated against Pro-Q 4 / SPAN with pink noise): columns that are NOT prominent against their neighbourhood (noise-like) are
     // lowered by up to kNoiseCompDb; prominent peaks (tones, harmonics: >= ~10 dB above the local mean power) are untouched. Set to 0 to disable.
-    static constexpr float kNoiseCompDb = 8.0f; static constexpr int kNoiseCompHalf = 8;
-    static void noiseComp(FineArr& a) noexcept {
+    // Amount: kNoiseCompDb (8 dB) up to 200 Hz, easing (log-frequency) to kNoiseCompHiDb (3 dB) from 8 kHz up: Pro-Q 4 shows a slightly steeper noise slope than a flat compensation gives.
+    static constexpr float kNoiseCompDb = 8.0f, kNoiseCompHiDb = 0.0f; static constexpr int kNoiseCompHalf = 8;
+    // Noise-only smoothing (Pro-Q 4 stays 'creamy' on pink noise even at Resolution = Maximum while its tones stay 3 px sharp): noise-like columns are blended (dB domain, so the calibrated
+    // level does not move) toward the mean of +-kNoiseSmoothHalf neighbours. Strength kNoiseSmooth: 0 = off, 1 = full. Tones (prominent columns) are untouched.
+    static constexpr float kNoiseSmooth = 0.95f; static constexpr int kNoiseSmoothHalf = 9, kNoiseSmoothMax = 28;
+    // Window leakage gate: anything more than kLeakDb below the strongest column within +-kLeakHalf columns is window side-lobe skirt, not signal (Pro-Q 4 shows none): cut to the floor.
+    static constexpr float kLeakDb = 85.0f; static constexpr int kLeakHalf = 48;
+    void noiseComp(FineArr& a) const noexcept {
         std::array<double, kFine + 1> cs{}; for (size_t i = 0; i < kFine; ++i) cs[i + 1] = cs[i] + std::pow(10.0, (double) juce::jlimit(-160.0f, 30.0f, fin(a[i], -160.0f)) * 0.1);
+        std::array<double, kFine + 1> cd{}; for (size_t i = 0; i < kFine; ++i) cd[i + 1] = cd[i] + (double) juce::jlimit(-130.0f, 30.0f, fin(a[i], -130.0f));
+        std::array<float, kFine> lmx{};
+        for (size_t i = 0; i < kFine; ++i) { const size_t l = i > (size_t) kLeakHalf ? i - (size_t) kLeakHalf : 0, h = std::min(kFine, i + (size_t) kLeakHalf + 1); float m = -200.0f; for (size_t k = l; k < h; ++k) m = std::max(m, fin(a[k], -200.0f)); lmx[i] = m; }
         for (size_t i = 0; i < kFine; ++i) {
-            const float v = fin(a[i], -160.0f); if (v < -100.0f) continue;                                   // the floor / gate region is left alone
+            const float v = fin(a[i], -160.0f);
+            if (v < lmx[i] - kLeakDb) { a[i] = -130.0f; continue; }                                          // side-lobe skirt of a strong peak (checked first: the skirt lives below -100 dB)
+            if (v < -100.0f) continue;                                                                       // the floor / gate region is left alone
             const size_t lo = i > (size_t) kNoiseCompHalf ? i - (size_t) kNoiseCompHalf : 0, hi = std::min(kFine, i + (size_t) kNoiseCompHalf + 1);
             const double n = (double) (hi - lo), mean = (cs[hi] - cs[lo]) / std::max(1.0, n);                  // local mean power (includes the column itself)
             const float prom = v - (float) (10.0 * std::log10(mean + 1e-16));
             const float t = juce::jlimit(0.0f, 1.0f, (prom - 3.0f) / 6.0f), tone = t * t * (3.0f - 2.0f * t);   // 0 = noise-like (prom <= 3 dB), 1 = tone (prom >= 9 dB)
-            a[i] = v - kNoiseCompDb * (1.0f - tone);
+            const float fx = juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, fineF[i]) / 200.0f) / 5.3219281f);   // 0 at 200 Hz ... 1 at 8 kHz (log2(40) = 5.32)
+            const int sh = juce::jlimit(kNoiseSmoothHalf, kNoiseSmoothMax, (int) (900.0f / std::max(10.0f, fineF[i])));   // wider where one FFT bin spans many columns (lows)
+            const size_t slo = i > (size_t) sh ? i - (size_t) sh : 0, shi = std::min(kFine, i + (size_t) sh + 1);
+            const float avgDb = (float) ((cd[shi] - cd[slo]) / std::max<double>(1.0, (double) (shi - slo)));      // local mean in dB (log-average)
+            const float t2 = juce::jlimit(0.0f, 1.0f, (prom - 9.0f) / 9.0f), tone2 = t2 * t2 * (3.0f - 2.0f * t2);   // smoothing treats only >= ~18 dB peaks as tones (noise peaks reach 10 dB)
+            const float vs = v + (avgDb - v) * kNoiseSmooth * (1.0f - tone2);                                       // only noise-like columns move
+            // Slope shaping measured against Pro-Q 4 on pink noise (Tilt 4.5, Maximum, Slow): raise (dB) of noise-like columns at anchors 10 Hz..20 kHz, linear in log-frequency.
+            static constexpr float ax[6] = { 3.3219f, 6.6439f, 9.9658f, 12.2877f, 13.2877f, 14.2877f }, ay[6] = { 0.0f, 1.0f, 0.0f, 2.0f, 4.0f, 7.0f };   // log2(10, 100, 1k, 5k, 10k, 20k)
+            const float lf = juce::jlimit(ax[0], ax[5], std::log2(std::max(10.0f, fineF[i])));
+            float raise = ay[5]; for (int k = 0; k < 5; ++k) if (lf <= ax[k + 1]) { raise = ay[k] + (ay[k + 1] - ay[k]) * (lf - ax[k]) / (ax[k + 1] - ax[k]); break; }
+            a[i] = vs - ((kNoiseCompDb + (kNoiseCompHiDb - kNoiseCompDb) * fx) - raise) * (1.0f - tone);
         }
     }
     void bridgeValleys(FineArr& a) const noexcept {
