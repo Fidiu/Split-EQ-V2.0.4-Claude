@@ -67,6 +67,12 @@ private:
     // Level calibration of the fine (displayed) spectrum: 3 dB lower than before so peaks sit at the same height as Pro-Q 4 (was +18; -3, -2.5 and -2 dB after three comparisons with Pro-Q 4).
     static constexpr float kLevelOffsetDb = 16.0f;   // +5.5 dB after the side-by-side test with Pro-Q 4 (peaks sat ~5.5 dB lower)
     // soft-knee noise gate on the raw (pre-tilt) level. The thresholds moved down by the same 3 dB as the calibration, so the gate still acts at the same physical level.
+    // RMS weight of a multi-bin column vs frequency: 1.0 (pure RMS) up to 10 kHz, easing (log-frequency) to kAggRmsWeightHi at 16 kHz and above, where a column spans 25-50 zero-padded bins and a
+    // pure power mean dilutes impulsive / sparse content (hi-hats, sizzle) by 10-20 dB compared with Pro-Q 4 (which behaves peak-like there). The extra level that broadband noise gains is taken
+    // back in noiseComp (aggBias) so pink noise stays where it is; peaky content (not noise-like) keeps the gain.
+    static constexpr float kAggRmsWeightHi = 0.35f;
+    static float aggRmsWeight(float f) noexcept { return 1.0f - (1.0f - kAggRmsWeightHi) * juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, f) / 10000.0f) / 0.678072f); }
+    static float aggBias(float f) noexcept { return (1.0f - aggRmsWeight(f)) * (5.0f + 1.2f * juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, f) / 10000.0f))); }   // dB a Gaussian-noise column gains from the peak share (simulated: 3.1 dB at 10 kHz-ish/w 0.35 ... 3.8 dB at 20 kHz)
     static constexpr float kAggRmsWeight = 1.0f;   // pure RMS (mean power) when a fine column covers several FFT bins: no max-bias on broadband noise (0.85 = old blend, 0.0 = pure peak)
     static constexpr float kGateTopDb = -94.0f, kGateBottomDb = -100.0f;   // raised by 30 dB in total (was -124 / -130): the Blackman-Nuttall side lobes (-98 dB under a tone = about -100 raw) now sit inside the knee and the needle ends cleanly on the floor
     // Natural decay: the fall speed is proportional to the distance from the floor (one-pole in the dB domain): full speed (kDecayDbPerSec) at the top,
@@ -112,18 +118,19 @@ private:
             const float t = juce::jlimit(0.0f, 1.0f, (prom - 3.0f) / 6.0f), tone = t * t * (3.0f - 2.0f * t);   // 0 = noise-like (prom <= 3 dB), 1 = tone (prom >= 9 dB)
             const float fx = juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, fineF[i]) / 200.0f) / 5.3219281f);   // 0 at 200 Hz ... 1 at 8 kHz (log2(40) = 5.32)
             const float fh = juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, fineF[i]) / 300.0f) / 1.4150375f);   // 0 at <= 300 Hz ... 1 at >= 800 Hz: lows / low-mids keep more detail
-            const int sh = juce::jlimit((int) (6.0f + 3.0f * fh), kNoiseSmoothMax, (int) (1500.0f / std::max(10.0f, fineF[i])));   // ~1.25 FFT bins each side below 200 Hz (rounded but defined), 6 columns at 200-500 Hz, 9 above 800 Hz
+            const float fl = juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, fineF[i]) / 150.0f));   // 0 at <= 150 Hz ... 1 at >= 300 Hz
+            const int sh = juce::jlimit((int) (6.0f + 3.0f * fh), 24, (int) (700.0f / std::max(10.0f, fineF[i])));   // ~0.6 FFT bin each side below 200 Hz (rounded but defined: a kick fundamental stays apart from a bass), 6 columns at 200-500 Hz, 9 above 800 Hz
             const size_t slo = i > (size_t) sh ? i - (size_t) sh : 0, shi = std::min(kFine, i + (size_t) sh + 1);
             const float avgDb = (float) ((cd[shi] - cd[slo]) / std::max<double>(1.0, (double) (shi - slo)));      // local mean in dB (log-average)
             // Tone test for the smoothing: height over the SAME dB-average the column would be blended toward (a narrow needle has little prominence over a +-8 power mean,
             // but sits tens of dB over its dB-average). Noise peaks stay under ~8-12 dB; >= 16 dB = tone, untouched (lower threshold = more detail kept on music).
             const float dev = v - avgDb, t2 = juce::jlimit(0.0f, 1.0f, (dev - 8.0f) / 8.0f), tone2 = t2 * t2 * (3.0f - 2.0f * t2);
-            const float vs = v + (avgDb - v) * (v < avgDb ? kNoiseSmoothValley : kNoiseSmoothPeak) * (0.8f + 0.2f * fh) * (1.0f - tone2);   // 80 % strength at <= 300 Hz, full from 800 Hz                                       // only noise-like columns move
+            const float vs = v + (avgDb - v) * (v < avgDb ? kNoiseSmoothValley : kNoiseSmoothPeak) * (0.55f + 0.25f * fl + 0.2f * fh) * (1.0f - tone2);   // 55 % strength at <= 150 Hz, 80 % at 300 Hz, full from 800 Hz                                       // only noise-like columns move
             // Slope shaping measured against Pro-Q 4 on pink noise (Tilt 4.5, Maximum, Slow); raise (dB, negative = more compensation) of noise-like columns at anchors 10 Hz..20 kHz, linear in log-frequency.
             static constexpr float ax[7] = { 3.3219f, 6.6439f, 9.9658f, 10.9658f, 12.2877f, 13.2877f, 14.2877f }, ay[7] = { 0.0f, -0.5f, -0.5f, -0.6f, -3.0f, -3.0f, -2.5f };   // log2(10, 100, 1k, 2k, 5k, 10k, 20k)
             const float lf = juce::jlimit(ax[0], ax[6], std::log2(std::max(10.0f, fineF[i])));
             float raise = ay[6]; for (int k = 0; k < 6; ++k) if (lf <= ax[k + 1]) { raise = ay[k] + (ay[k + 1] - ay[k]) * (lf - ax[k]) / (ax[k + 1] - ax[k]); break; }
-            a[i] = vs - ((kNoiseCompDb + (kNoiseCompHiDb - kNoiseCompDb) * fx) - raise) * (1.0f - tone);
+            a[i] = vs - ((kNoiseCompDb + (kNoiseCompHiDb - kNoiseCompDb) * fx) - raise + aggBias(fineF[i])) * (1.0f - tone);
         }
         // Side-lobe skirt: replace the cut columns by the flank of the nearest kept column, falling kLeakSkirtDbPerCol per column (from both sides, the higher wins), floor -130.
         std::array<float, kFine> fw{}, bw{}; float c = -1000.0f;
@@ -246,7 +253,7 @@ private:
                 // A column at high frequency spans dozens of zero-padded bins, while a harmonic occupies only ~4-6 of them: a power average would dilute it
                 // by 10 dB or more and make the highs sag (tilt looks "cancelled"). Peak-weighted, like a point-sampled analyzer: peaks keep their true level.
                 // column with several bins: mostly the RMS (mean power) so broadband noise sits at its true level, a little of the peak so tones keep (most of) their height
-                const float rms = std::sqrt(sq / (float) juce::jmax(1, n)), m = kAggRmsWeight * rms + (1.0f - kAggRmsWeight) * pk;
+                const float rms = std::sqrt(sq / (float) juce::jmax(1, n)), wr = kAggRmsWeight * aggRmsWeight(fineF[i]), m = wr * rms + (1.0f - wr) * pk;
                 v = juce::jlimit(-160.0f, 12.0f, std::log(m + 1e-9f) * 8.685889638f + kLevelOffsetDb);
             }
             // Soft-knee Noise Floor Gate on the RAW level (before the +4.5 dB/oct tilt): >= -122 dB untouched (tilt applied as usual), <= -128 dB sent to -150 dB
