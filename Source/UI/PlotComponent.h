@@ -505,7 +505,7 @@ private:
             { bool vis = false; for (int i = 0; i < cols && !vis; ++i) vis = std::isfinite(arr[(size_t) i]) && arr[(size_t) i] > -120.0f; if (!vis) return; }   // nothing above the visible floor: no layer (no contour / fill at the bottom)
             GLLayer L; L.colour = c; L.fillAlpha = fa; L.lineAlpha = la; L.lineWidth = lw; L.baseline = (float) getY() + p.getBottom(); L.fillBottomMul = bottomMul; L.gradTop = (float) getY() + p.getY();
             L.pts.reserve((size_t) cols);
-            for (int i = 0; i < cols; ++i) { const float px = (float) getX() + p.getX() + (float) i * kStep; float py = (float) getY() + yS(arr[(size_t) i]); if (!finXY(px, py)) py = L.baseline; L.pts.push_back({ px, py }); }
+            for (int i = 0; i < cols; ++i) { const float px = (float) getX() + p.getX() + (float) i * kStep; float py = (float) getY() + yS(arr[(size_t) i]); if (!finXY(px, py)) py = L.baseline; L.pts.push_back({ px, std::min(py, L.baseline) }); }
             // The CPU path cuts the contour wherever the curve sits at the floor (fillSpectrum). The GL strip is continuous, so a curve that is mostly at the floor (a lone sine needle)
             // would draw a line along the bottom edge. When any point is at the floor: one fill-only layer (all points, unchanged area) + line-only layers, one per run above the floor.
             const float floorY = (float) getY() + p.getBottom() - 1.0f;

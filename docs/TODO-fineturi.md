@@ -51,3 +51,7 @@ După fiecare lot de modificări, verifică și actualizează:
 ## Jurnal 2026-12-08 (după-amiază)
 - [x] GPU: linia roșie la podea pe toată lățimea (sinus) — `PlotComponent.h`, lambda `add`: strat doar-umplere + straturi doar-contur pe porțiunile deasupra podelei (ca pe CPU). `SpectrumGL.h` neatins. De verificat în FL: sinus pe GPU fără linie jos; pink noise/muzică pe GPU arată ca înainte.
 - [x] Analyzer: `kNoiseSmooth` 0.95→0.8, prag ton `dev-8/8` (≥16 dB = ton), fereastră joase `3000/f` (max ±40) pentru adânciturile de ~200 Hz.
+- [x] Sinus: flancurile acului ajung acum până la podea (continuare a flancului cu 16 dB/coloană în loc de tăiere la −130), `kLeakSkirtDbPerCol`. GPU: punctele plotate sunt limitate la baseline (nicio umplere sub grafic).
+- NOTĂ DEPLOY: modificările GPU sunt în `PlotComponent.h`; dacă pe GitHub se urcă doar `SpectrumAnalyzer.h`, linia de jos pe GPU rămâne. Urcă ambele fișiere (sau tot zip-ul).
+- [x] Aspect Pro-Q 4 „bule care împing linia în sus": netezire asimetrică (`kNoiseSmoothValley` 0.95 / `kNoiseSmoothPeak` 0.5) + atac afișaj 50→30 ms (`riseI`). Release neschimbat. Dacă vârfurile par prea nervoase: `riseI` înapoi la 40–50.
+- [x] Detaliu la joase / joase-medii: fereastră de netezire `1500/f` (min 6 coloane la ≤300 Hz → 9 la ≥800 Hz, max 40) și intensitate 80 % sub 300 Hz. Dacă 200–500 Hz mai are nevoie de detaliu: coboară `6.0f` din `6.0f + 3.0f * fh`; dacă sub 200 Hz e prea zimțat: urcă `1500.0f`.
