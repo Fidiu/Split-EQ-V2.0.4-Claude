@@ -111,9 +111,9 @@ private:
     static constexpr float kNoiseCompDb = 8.0f, kNoiseCompHiDb = 0.0f; static constexpr int kNoiseCompHalf = 8;
     // Noise-only smoothing (Pro-Q 4 stays 'creamy' on pink noise even at Resolution = Maximum while its tones stay 3 px sharp): noise-like columns are blended (dB domain, so the calibrated
     // level does not move) toward the mean of +-kNoiseSmoothHalf neighbours. Asymmetric (Pro-Q 4 look: a calm baseline with 'bubbles' pushing up): columns under the local dB-average (valleys) are pulled up by kNoiseSmoothValley, columns over it (noise peaks) only by kNoiseSmoothPeak. 0 = off, 1 = full. Tones (prominent columns) are untouched.
-    static constexpr float kNoiseSmoothValley = 0.95f, kNoiseSmoothPeak = 0.5f; static constexpr int kNoiseSmoothHalf = 9, kNoiseSmoothMax = 40;
+    static constexpr float kNoiseSmoothValley = 0.95f, kNoiseSmoothValleyBig = 0.7f, kNoiseSmoothGrain = 0.92f, kNoiseSmoothPeak = 0.35f;   // grain (< 2 dB off the local average): removed almost fully; bubbles (>= 5 dB): peaks keep 65 %, valleys 30 % static constexpr int kNoiseSmoothHalf = 9, kNoiseSmoothMax = 40;
     // Window leakage gate: anything more than kLeakDb below the strongest column within +-kLeakHalf columns is window side-lobe skirt, not signal (Pro-Q 4 shows none): cut to the floor.
-    static constexpr float kLeakDb = 85.0f, kLeakSkirtDbPerCol = 6.0f; static constexpr int kLeakHalf = 48;   // the skirt continues the flank of the peak down to the floor at kLeakSkirtDbPerCol (the needle keeps both flank lines, like Pro-Q 4), instead of stopping
+    static constexpr float kLeakDb = 76.0f, kLeakSkirtDbPerCol = 6.0f; static constexpr int kLeakHalf = 48;   // the skirt continues the flank of the peak down to the floor at kLeakSkirtDbPerCol (the needle keeps both flank lines, like Pro-Q 4), instead of stopping
     void noiseComp(FineArr& a) const noexcept {
         std::array<double, kFine + 1> cs{}; for (size_t i = 0; i < kFine; ++i) cs[i + 1] = cs[i] + std::pow(10.0, (double) juce::jlimit(-160.0f, 30.0f, fin(a[i], -160.0f)) * 0.1);
         std::array<double, kFine + 1> cd{}; for (size_t i = 0; i < kFine; ++i) cd[i + 1] = cd[i] + (double) juce::jlimit(-130.0f, 30.0f, fin(a[i], -130.0f));
@@ -137,7 +137,9 @@ private:
             // Tone test for the smoothing: height over the SAME dB-average the column would be blended toward (a narrow needle has little prominence over a +-8 power mean,
             // but sits tens of dB over its dB-average). Noise peaks stay under ~8-12 dB; >= 16 dB = tone, untouched (lower threshold = more detail kept on music).
             const float dev = v - avgDb, t2 = juce::jlimit(0.0f, 1.0f, (dev - 8.0f) / 8.0f), tone2 = t2 * t2 * (3.0f - 2.0f * t2);
-            const float vs = v + (avgDb - v) * (v < avgDb ? kNoiseSmoothValley : kNoiseSmoothPeak) * (0.55f + 0.25f * fl + 0.2f * fh) * (1.0f - tone2);   // 55 % strength at <= 150 Hz, 80 % at 300 Hz, full from 800 Hz                                       // only noise-like columns move
+            const float sg = juce::jlimit(0.0f, 1.0f, (std::fabs(dev) - 2.0f) / 3.0f), sgs = sg * sg * (3.0f - 2.0f * sg);   // 0 = pixel grain, 1 = a real bubble / dip
+            const float str = dev < 0.0f ? kNoiseSmoothValley + (kNoiseSmoothValleyBig - kNoiseSmoothValley) * sgs : kNoiseSmoothGrain + (kNoiseSmoothPeak - kNoiseSmoothGrain) * sgs;
+            const float vs = v + (avgDb - v) * str * (0.55f + 0.25f * fl + 0.2f * fh) * (1.0f - tone2);   // 55 % strength at <= 150 Hz, 80 % at 300 Hz, full from 800 Hz                                       // only noise-like columns move
             // Slope shaping measured against Pro-Q 4 on pink noise (Tilt 4.5, Maximum, Slow); raise (dB, negative = more compensation) of noise-like columns at anchors 10 Hz..20 kHz, linear in log-frequency.
             static constexpr float ax[7] = { 3.3219f, 6.6439f, 9.9658f, 10.9658f, 12.2877f, 13.2877f, 14.2877f }, ay[7] = { 0.0f, -0.5f, -0.5f, -0.6f, -3.0f, -3.0f, -2.5f };   // log2(10, 100, 1k, 2k, 5k, 10k, 20k)
             const float lf = juce::jlimit(ax[0], ax[6], std::log2(std::max(10.0f, fineF[i])));
@@ -317,10 +319,10 @@ private:
             const float rise = coef(kRiseTau[speed]), fall = coef(kFallTau[speed]);
             // fine (displayed) curve only: fast attack, quicker fall so valleys between harmonics drop promptly (Pro-Q 4-like)
             // Pro-Q 4 style ballistics: near-instant attack, then a LINEAR fall in dB per second (Slow / Medium / Fast = 10 / 20 / 40 dB/s)
-            static constexpr float kDecayDbPerSec[3] = { 20.0f, 34.0f, 70.0f };   // Medium = 34 dB/s: the spectrum is gone ~2 s after the signal stops (Pro-Q 4)
+            static constexpr float kDecayDbPerSec[3] = { 18.5f, 34.0f, 70.0f };   // Medium = 34 dB/s: the spectrum is gone ~2 s after the signal stops (Pro-Q 4)
             const float dtSec = (float) (dtMs * 0.001), decDb = kDecayDbPerSec[speed] * dtSec;
-            std::array<float, kFine> riseTab{};   // attack tau per column: 30 ms from 1 kHz up, easing to 70 ms at <= 150 Hz (Pro-Q 4 does not throw thin spikes up at the lows)
-            for (size_t i = 0; i < kFine; ++i) riseTab[i] = coef(30.0 + 40.0 * (double) juce::jlimit(0.0f, 1.0f, std::log2(1000.0f / std::max(10.0f, fineF[i])) / 2.7369656f));   // attack: one-pole, tau 30 ms (faster than the release: peaks form quickly, then fall slowly): peaks rise quickly but smoothly, no nervous per-frame jumps
+            std::array<float, kFine> riseTab{};   // attack tau per column: 34 ms from 1 kHz up, easing to 74 ms at <= 150 Hz (Pro-Q 4 does not throw thin spikes up at the lows)
+            for (size_t i = 0; i < kFine; ++i) riseTab[i] = coef(34.0 + 40.0 * (double) juce::jlimit(0.0f, 1.0f, std::log2(1000.0f / std::max(10.0f, fineF[i])) / 2.7369656f));   // attack: one-pole, tau 30 ms (faster than the release: peaks form quickly, then fall slowly): peaks rise quickly but smoothly, no nervous per-frame jumps
             constexpr float kPeakHoldSec = 1.8f, kPeakFallDbPerSec = 20.0f;
             const float pull = coef(kPullTau[speed]);   // long, smooth fade towards the floor when the signal stops
             if (!fr) {

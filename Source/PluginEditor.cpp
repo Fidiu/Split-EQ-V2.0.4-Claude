@@ -182,7 +182,11 @@ juce::String FidiuSplitEQAudioProcessorEditor::sourceLabel() const {
     if (auto* c = dynamic_cast<juce::AudioParameterChoice*>(ps.g.sourceType.p)) { const int i = ps.g.sourceType.getInt(); if (i >= 0 && i < c->choices.size()) return c->choices[i]; }
     return {};
 }
-juce::String FidiuSplitEQAudioProcessorEditor::analyzerLabel() const { auto& pr = prefs(); return pr.anPre && pr.anPost ? "Pre+Post" : pr.anPre ? "Pre" : pr.anPost ? "Post" : tr("Off", "Oprit"); }
+juce::String FidiuSplitEQAudioProcessorEditor::analyzerLabel() const {
+    auto& pr = prefs(); juce::String s;   // active sources joined like Pro-Q 4: Pre+Post+SC
+    if (pr.anPre) s << "Pre"; if (pr.anPost) s << (s.isEmpty() ? "" : "+") << "Post"; if (pr.anSC) s << (s.isEmpty() ? "" : "+") << "SC";
+    return s.isEmpty() ? tr("Off", "Oprit") : s;
+}
 juce::String FidiuSplitEQAudioProcessorEditor::outLabel() const { const int a = ps.g.audition.getInt(); return a == 1 ? tr("Transient", "Transient") : a == 2 ? tr("Tonal", "Tonal") : tr("Split Mix", "Split Mix"); }
 
 // ------------------------------------------------------------------------------------------------ build
@@ -359,7 +363,7 @@ void FidiuSplitEQAudioProcessorEditor::layoutTopBottom() {
     int bx = 12; const int by = kH - kBottom + 6; auto put2 = [&](juce::Component& c, int w) { c.setBounds(bx, by, w, 30); bx += w + 4; };
     put2(bbSrc, bbSrc.idealWidth() + 8); put2(bbHF, bbHF.idealWidth() + 8); put2(bbBands, bbBands.idealWidth() + 8);
     int rx = kW - 12; auto put3 = [&](juce::Component& c, int w) { rx -= w; c.setBounds(rx, by, w, 30); rx -= 4; };
-    put3(bbSize, 34); put3(bbOut, bbOut.idealWidth() + 14); put3(bbTrack, bbTrack.idealWidth() + 8); put3(bbGd, bbGd.idealWidth() + 8); put3(bbAn, bbAn.idealWidth() + 8);
+    put3(bbSize, 34); put3(bbOut, bbOut.idealWidth() + 14); put3(bbTrack, bbTrack.idealWidth() + 8); put3(bbGd, bbGd.idealWidth() + 8); put3(bbAn, juce::jmax(bbAn.idealWidth() + 8, (int) (uiSemi(12.0f).getStringWidthFloat("Pre+Post+SC") + uiSemi(11.0f).getStringWidthFloat(tr("Analyzer", "Analizor")) + 20.0f + 6.0f) + 14));   // always wide enough for the longest label (Pre+Post+SC)
     const int iw = bbInst.idealWidth() + 14; bbInst.setBounds((kW - iw) / 2, by, iw, 30);
 }
 
@@ -609,6 +613,7 @@ void FidiuSplitEQAudioProcessorEditor::showPop(int kind, juce::Component& anchor
 void FidiuSplitEQAudioProcessorEditor::mouseDown(const juce::MouseEvent& e) {
     if (!pop) return; auto* c = e.eventComponent;
     if (c == pop.get() || pop->isParentOf(c) || c == popAnchor || (popAnchor && popAnchor->isParentOf(c))) return;
+    if (popKind == 1 && c != &bbInst && ! bbInst.isParentOf(c)) return;   // the Analyzer window stays open on any other click: it closes only with its own button (toggle) or the instance tab on its left
     closePop();
 }
 
