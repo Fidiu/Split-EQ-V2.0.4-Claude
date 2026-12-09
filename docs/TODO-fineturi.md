@@ -118,3 +118,9 @@ După fiecare lot de modificări, verifică și actualizează:
 - Etichetă de versiune: text simplu "v2.0.4" în placa de brand (nu mai e pastilă).
 - Help: secțiune "Panoul benzii". Backup anterior: Fidiu-Split-EQ-V2.0.4-BACKUP-inainte-de-panou-nou.zip
 - Neimplementat: pin al panoului, estompare la tragere (urmărirea + alunecarea existau deja prin layoutPanel/panelFx).
+
+## Analiza clipului 20261208-2150 — 2026-12-09
+- Markere split: apar după 650 ms de repaus (era 220), fade-in 200 ms, rază de prindere 9.5 px (era 11) → mai puține benzi create din greșeală.
+- Lock T+N: param nou UI `b{n}_lockTN`; Ctrl + click dreapta pe nod (sau meniu nod, sau buton "Blochează" în panou, sau lacăt în bubble) unește T și N într-un nod cu lacăt; blocat → drag mută ambele (mode 'L'), knoburile T/N din panou se mișcă împreună. Resetat de preseturi.
+- NodeBubble redus la o singură linie 150x38: frecvență (drag/dublu-click), solo (căști), lacăt T+N. Power, T/N solo, "...", ×, T/N/Q scoase (sunt în panou / meniul nodului / Delete).
+- Panou: GR doar când "Detalii" e închis; panoul nu mai urcă peste chip-urile Transient/Tonal/Masking (limită sus pb.Y+36); caption "STEREO LEGAT" pentru seg-ul de stereo link (diferit de lock).

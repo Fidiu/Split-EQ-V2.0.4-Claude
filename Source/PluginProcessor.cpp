@@ -282,6 +282,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FidiuSplitEQAudioProcessor::
 
         params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "on", 1 }, n + "On", def.enabled));
         params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "placed", 1 }, n + "Placed", false));   // UI only: a band that is placed on the graph but disabled keeps its (grey) node; the DSP ignores it
+        params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "lockTN", 1 }, n + "Lock T+N", false));   // UI only: Transient and Tonal gains are tied (one node, like a normal EQ); the DSP ignores it
         params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "solo", 1 }, n + "Solo", false));
         params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "soloTrans", 1 }, n + "Solo Transient", false));
         params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "soloTonal", 1 }, n + "Solo Tonal", false));
@@ -431,6 +432,7 @@ void FidiuSplitEQAudioProcessor::applyFactoryPreset(int index) {
         const auto& b = preset.bands[static_cast<size_t>(i)];
         setParamValue(p + "on", b.enabled ? 1.0f : 0.0f);
         setParamValue(p + "placed", 0.0f);
+        setParamValue(p + "lockTN", 0.0f);
         setParamValue(p + "solo", 0.0f);
         setParamValue(p + "soloTrans", 0.0f);
         setParamValue(p + "soloTonal", 0.0f);

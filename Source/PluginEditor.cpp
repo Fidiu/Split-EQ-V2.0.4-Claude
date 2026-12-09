@@ -441,6 +441,7 @@ void FidiuSplitEQAudioProcessorEditor::layoutPanel() {
     if (!panel || !plot) return;
     if (!plot->hasSelection()) { if (panel->isVisible() && !panelFx.isClosing()) panelFx.hide(); return; }
     const int h = panel->wantedHeight(), w = BandPanel::kW; const auto pb = plot->getBounds();
+    constexpr int kChipClear = 36;   // the Transient / Tonal / Masking chips and the render switch sit in the top 30 px of the plot: the panel stays below them
     const float cx = (float) pb.getX() + plot->xCentre(plot->sel);
     int x = juce::jlimit(pb.getX() + 8, pb.getRight() - 64 - w, (int) cx - w / 2);
     int y = pb.getBottom() - h - 34 - (prefs().piano ? (int) PlotComponent::kPianoH : 0);
@@ -455,10 +456,10 @@ void FidiuSplitEQAudioProcessorEditor::layoutPanel() {
             else if (left >= pb.getX() + 8 && !hit(left, y)) x = left;
             else {                                                                                         // 2) above the node if the taller (Dynamics) panel still fits there...
                 const int yAbove = (int) ny - h - 34, yBelow = (int) ny + 34, yMax = pb.getBottom() - h - 34 - (prefs().piano ? (int) PlotComponent::kPianoH : 0);
-                if (yAbove >= pb.getY() + 8) { y = yAbove; above = true; }
+                if (yAbove >= pb.getY() + kChipClear) { y = yAbove; above = true; }
                 else if (yBelow <= yMax && !hit(x, yBelow)) { y = yBelow; above = true; }                  // 3) ...else below it (node near the middle / top and Dynamics open)
                 else {                                                                                     // 4) neither fits: keep the panel at the top and slide it clear of the node sideways
-                    y = pb.getY() + 8; above = true;
+                    y = pb.getY() + kChipClear; above = true;
                     const int cand[2] = { juce::jlimit(pb.getX() + 8, pb.getRight() - 64 - w, (int) nx + 44), juce::jlimit(pb.getX() + 8, pb.getRight() - 64 - w, (int) nx - 44 - w) };
                     x = hit(cand[0], y) ? (hit(cand[1], y) ? (std::abs(cand[0] - (int) nx) > std::abs(cand[1] - (int) nx) ? cand[0] : cand[1]) : cand[1]) : cand[0];
                 }
