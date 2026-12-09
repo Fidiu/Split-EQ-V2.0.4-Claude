@@ -124,3 +124,11 @@ După fiecare lot de modificări, verifică și actualizează:
 - Lock T+N: param nou UI `b{n}_lockTN`; Ctrl + click dreapta pe nod (sau meniu nod, sau buton "Blochează" în panou, sau lacăt în bubble) unește T și N într-un nod cu lacăt; blocat → drag mută ambele (mode 'L'), knoburile T/N din panou se mișcă împreună. Resetat de preseturi.
 - NodeBubble redus la o singură linie 150x38: frecvență (drag/dublu-click), solo (căști), lacăt T+N. Power, T/N solo, "...", ×, T/N/Q scoase (sunt în panou / meniul nodului / Delete).
 - Panou: GR doar când "Detalii" e închis; panoul nu mai urcă peste chip-urile Transient/Tonal/Masking (limită sus pb.Y+36); caption "STEREO LEGAT" pentru seg-ul de stereo link (diferit de lock).
+
+## Nod combinat / split, flicker GPU, închidere ferestre — 2026-12-09
+- Lacătul T+N scos peste tot (param, bubble, buton panou, Ctrl+click dreapta). În loc: param UI `b{n}_splitTN` (false = combinat). Bandă nouă = UN nod galben (culoarea curbei) cu romb deasupra și bulină dedesubt (ca la hover); tras de nod = T+N împreună; tras de romb/bulină = split (nodul galben dispare). Meniul nodului: "Separă Transient / Tonal" / "Combină Transient + Tonal". Bandă creată din markerul de hover = split din start. Combinat efectiv doar dacă !split și |T−N|<0.05 (preseturi/automatizări cu T≠N apar separate). Knob T/N din panou → split.
+- Bubble: doar frecvență + solo (124x38).
+- Panou: kW 664 (era 790, −16%); cu "Detalii" deschis dispar GR, curba mică și threshold/ratio din rândul DYN.
+- closeFloating(): când ultima bandă dispare (ștergere, Reset, preset Default) se închid meniuri, popovere, instOverlay, panou, bubble.
+- Schimbare limbă/temă: panoul revine cu aceeași bandă selectată, Details/Setări și flux, fără fade-in.
+- GPU↔CPU: contextul GL atașat rămâne atașat (sceneOn false = doar clear page); nu mai detach/attach la comutare → fără flicker și fără dismissAllActiveMenus. Primul atașare (dacă ai pornit pe CPU) tot clipește o dată. Atenție: în modul CPU contextul GL rămâne viu după ce a fost pornit o dată; se detașează la hide/pierdere focus/resize/închidere editor.

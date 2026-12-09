@@ -92,12 +92,9 @@ void FidiuSplitEQAudioProcessorEditor::updateGl() {
     }
     glWanted = prefs().gpu;
     if (glWanted) { glGaveUp = false; gl->failed.store(false); }
-    else if (glContext.isAttached()) {
-        // GPU -> CPU from the button: never detach inside the click handler (the GL context is still processing this UI event). Stop frames now, detach right after the event.
-        gl->visible.store(false, std::memory_order_release);
-        juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor> sp(this);
-        juce::MessageManager::callAsync([sp] { if (sp != nullptr && !sp->glWanted && sp->glContext.isAttached()) sp->detachGl(); });
-    }
+    // GPU <-> CPU from the buttons keeps an attached context alive and only switches what is drawn (sceneOn + the painting flags): attaching / detaching the context re-creates the native
+    // window layer, which made the whole editor flicker and swallowed the next click (menus closed by detachGl()). It is still detached when the window hides, loses focus or is resized.
+    gl->sceneOn.store(glWanted, std::memory_order_release);
     if (plot) plot->glActive.store(glWanted && glContext.isAttached() && !gl->failed.load());
     repaint();
 }
@@ -148,7 +145,7 @@ void FidiuSplitEQAudioProcessorEditor::serviceGl(double now) {
     if (!ready) { showSince = 0.0; if (glContext.isAttached()) detachGl(); return; }
     if (showSince <= 0.0) showSince = now;
     if (glWanted && !glGaveUp && !glSuspended && !glContext.isAttached() && now - showSince > 450.0 && now > resizeUntilMs.load(std::memory_order_relaxed)) attachGl();
-    if (glContext.isAttached()) {
+    if (glContext.isAttached() && glWanted) {
         const double last = gl->lastFrameMs.load();
         if (gl->failed.load() || (last <= 0.0 && now - glAttachedAt > 2500.0)) { glGaveUp = true; detachGl(); gl->failed.store(true); }
         else if (last > 0.0) { if (glHealthySince <= 0.0) glHealthySince = now; if (now - glHealthySince > 6000.0) GlGuard::disarm(); }
@@ -191,9 +188,30 @@ juce::String FidiuSplitEQAudioProcessorEditor::analyzerLabel() const {
 juce::String FidiuSplitEQAudioProcessorEditor::outLabel() const { const int a = ps.g.audition.getInt(); return a == 1 ? juce::String::fromUTF8(FIDIU_GLYPH_T " Transient") : a == 2 ? juce::String::fromUTF8(FIDIU_GLYPH_N " Tonal") : tr("Split Mix", "Split Mix"); }
 
 // ------------------------------------------------------------------------------------------------ build
+void FidiuSplitEQAudioProcessorEditor::closeFloating() {
+    juce::PopupMenu::dismissAllActiveMenus();
+    closePop(); instOverlay.reset();
+    if (plot) { plot->deselect(); plot->bubbleShown = false; plot->bubbleZone = {}; }
+    if (panel && panel->isVisible() && !panelFx.isClosing()) panelFx.hide();
+    if (bubble) { bubble->cancelInteraction(); bubble->band = -1; bubble->wantShown = false; bubble->setAlpha(0.0f); bubble->setVisible(false); }
+    bubbleSeen = 0.0; bubbleBandShown = -1;
+}
+
 void FidiuSplitEQAudioProcessorEditor::rebuildLater() {
     juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor> sp(this);
-    juce::MessageManager::callAsync([sp] { if (sp != nullptr && ! sp->building) { sp->closePop(); sp->instOverlay.reset(); sp->build(); sp->resized(); sp->repaint(); } });
+    juce::MessageManager::callAsync([sp] {
+        if (sp == nullptr || sp->building) return;
+        // the band panel (language / theme change) is rebuilt in exactly the state it was in: selected band, Details / Settings, stream, and no fade-in again
+        struct Keep { bool valid = false, dyn = false, sc = false; int sel = 0, dynCh = 1; uint32_t multi = 0; fidiu::ui::FadeSlide::State fx; } k;
+        if (sp->plot && sp->panelPtr) { k.valid = true; k.sel = sp->plot->sel; k.multi = sp->plot->multi; k.dyn = sp->panelPtr->dynOpen; k.sc = sp->panelPtr->scOpen; k.dynCh = sp->panelPtr->dynCh; k.fx = sp->panelFx.getState(); }
+        sp->closePop(); sp->instOverlay.reset(); sp->build();
+        if (k.valid && k.multi != 0 && sp->plot && sp->panelPtr) {
+            sp->panelPtr->dynCh = k.dynCh; sp->panelPtr->setScOpen(k.sc); sp->panelPtr->setDynOpen(k.dyn);
+            if (!k.fx.closing) { k.fx.hasPos = false; sp->panelFx.setState(k.fx); }
+            sp->resized(); sp->plot->restoreSelection(k.sel, k.multi);
+        } else sp->resized();
+        sp->repaint();
+    });
 }
 
 void FidiuSplitEQAudioProcessorEditor::build() {
@@ -260,7 +278,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     pNext.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { g.setColour(c); g.setFont(uiBold(16)); g.drawText(juce::String::fromUTF8("\342\200\272"), r, juce::Justification::centred); }); pNext.onClick = [this] { presetStep(1); };
     pName.textFn([this] { return proc.getFormattedPresetDisplayName(); }); pName.chevron();
     pName.onClick = [this] { showPop(7, pName); };
-    bReset.setButtonText(tr("Reset", "Reset")); bReset.accent(pal().amber); bReset.onClick = [this] { proc.resetToDefault(); if (panelPtr) panelPtr->rebind(); commit(); };
+    bReset.setButtonText(tr("Reset", "Reset")); bReset.accent(pal().amber); bReset.onClick = [this] { proc.resetToDefault(); closeFloating(); if (panelPtr) panelPtr->rebind(); commit(); };
     bDelta.setButtonText("Delta"); bDelta.accent(pal().amber); bDelta.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::delta(g, r, c); }); bDelta.onClick = [this] { ps.g.delta.toggle(); };
     bTheme.chevron(); bTheme.textFn([this] { return juce::String(themeName(proc.uiTheme.load())); }); bTheme.onClick = [this] { showPop(9, bTheme); };
     bRO.onClick = [this] { if (!prefs().ro) { prefs().ro = true; prefs().save(); rebuildLater(); } }; bEN.onClick = [this] { if (prefs().ro) { prefs().ro = false; prefs().save(); rebuildLater(); } };
@@ -473,11 +491,12 @@ void FidiuSplitEQAudioProcessorEditor::layoutPanel() {
 }
 
 // ------------------------------------------------------------------------------------------------ painting
-void FidiuSplitEQAudioProcessorEditor::paint(juce::Graphics& g) { if (!glAttached || gl->failed.load()) g.fillAll(pal().page); }
+bool FidiuSplitEQAudioProcessorEditor::glScene() const { return glAttached && glWanted && !gl->failed.load(); }
+void FidiuSplitEQAudioProcessorEditor::paint(juce::Graphics& g) { if (!glScene()) g.fillAll(pal().page); }
 
 void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
     const auto& p = pal();
-    if (!glAttached || gl->failed.load()) g.fillAll(p.page);
+    if (!glScene()) g.fillAll(p.page);
     if (pop) PopCard::paintShadow(g, pop->getBounds(), 16, pop->getAlpha(), shadowPop);   // painted, not a native shadow window
     if (popOut) PopCard::paintShadow(g, popOut->getBounds(), 16, popOut->getAlpha(), shadowOut);
     // top bar
@@ -530,12 +549,13 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
     { const double nowMs = juce::Time::getMillisecondCounterHiRes(); serviceGl(nowMs); watchFocus(nowMs); }
     if (!plot || !panelPtr || !meters) return;
     { const auto t = plot->hoverReadout(); if (t != hoverTxt) { hoverTxt = t; if (root) root->repaint(bbBands.getRight(), bbBands.getY(), juce::jmax(0, bbInst.getX() - bbBands.getRight()), 30); } }
-    plot->glActive.store(glAttached && !gl->failed.load());
+    plot->glActive.store(glScene());
     analyzer.setActive(prefs().anPre || prefs().anPost || prefs().anSC); analyzer.setFrozen(prefs().freeze);
 
     proc.pushAnalyzeSpectrumFromUI();
     if (proc.smartAnalyze.consumeAutoReadyTrigger()) { proc.applySmartAnalyzeNow(true); commit(); panelPtr->rebind(); }
     plot->tick(); meters->tick(); updateBubble();
+    { const bool any = plot->anyPlaced(); if (hadBands && !any) closeFloating(); hadBands = any; }   // last band deleted / Reset / Default preset: nothing stays open
     // the scene was just published by plot->tick(): ask for exactly one GL frame per timer tick (60 Hz), and only while the editor is really on screen
     if (glWanted && !fidiu::ui::isMenuOpen() && juce::Time::getMillisecondCounterHiRes() > resizeUntilMs.load(std::memory_order_relaxed) && glContext.isAttached() && isShowing() && getPeer() != nullptr && getWidth() > 0 && getHeight() > 0) glContext.triggerRepaint();   // no timer-driven GL frame while a menu is open
     if ((++uiTick & 3) == 0) {

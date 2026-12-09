@@ -111,6 +111,9 @@ private:
 
     void build();                       // (re)creates every component for the current theme / language
     void rebuildLater();
+    void closeFloating();                           // closes every menu, popover, the band panel and the node bubble (no bands left / Reset / Default preset)
+    bool glScene() const;                           // the GL context is attached AND GPU rendering is selected (GL draws the page background + spectrum)
+    bool hadBands = false;
     void commit();
     void toast(const juce::String& s) { toastText = s; toastUntil = juce::Time::getMillisecondCounterHiRes() + 2200.0; repaint(); }
     void timerCallback() override;

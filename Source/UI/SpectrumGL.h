@@ -34,6 +34,7 @@ public:
     std::atomic<double> lastFrameMs{ 0.0 };
     std::atomic<bool> failed{ false };
     std::atomic<bool> shuttingDown{ false };   // set by the editor destructor before the context is detached
+    std::atomic<bool> sceneOn{ true };         // false (CPU mode): the context stays attached (no flicker when switching) but only clears the page colour
     std::atomic<bool> visible{ false };        // written by the editor timer (message thread): editor showing, has a peer and a non-empty size. The GL thread never asks a Component.
 
     void newOpenGLContextCreated() override {
@@ -86,7 +87,7 @@ public:
         glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         glClearColor(page.getFloatRed(), page.getFloatGreen(), page.getFloatBlue(), 1.0f); glClear(GL_COLOR_BUFFER_BIT);
         lastFrameMs.store(juce::Time::getMillisecondCounterHiRes());
-        if (!valid) return;
+        if (!valid || !sceneOn.load(std::memory_order_acquire)) return;
         if (vao) glBindVertexArray(vao);
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
 

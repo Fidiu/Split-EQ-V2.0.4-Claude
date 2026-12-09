@@ -1,6 +1,6 @@
 #pragma once
 // Quick-edit bubble that floats next to a node. Deliberately small: the band panel is the main editor, the bubble only offers
-// the frequency read-out / entry, the solo (headphones) and the T+N lock (padlock).
+// the frequency read-out / entry and the solo (headphones).
 #include "Theme.h"
 #include "Params.h"
 #include "Widgets.h"
@@ -10,7 +10,7 @@ namespace fidiu::ui {
 
 class NodeBubble : public juce::Component, private juce::TextEditor::Listener {
 public:
-    static constexpr int kW = 150, kH = 38;   // one row: [frequency | solo | lock]
+    static constexpr int kW = 124, kH = 38;   // one row: [frequency | solo]
     std::function<void()> onCommit;
 
     NodeBubble(ParamSet& s, PlotComponent& p) : ps(s), plot(p) { setOpaque(false); setVisible(false); setAlpha(0.0f); }
@@ -43,11 +43,10 @@ public:
         g.setColour(juce::Colours::black.withAlpha(0.40f)); g.fillRoundedRectangle(r.translated(0, 2.0f), 8.0f);
         g.setColour(p.light ? p.panel.withAlpha(0.95f) : juce::Colour(0xe012141a)); g.fillRoundedRectangle(r, 8.0f);
         g.setColour(juce::Colours::white.withAlpha(p.light ? 0.0f : 0.10f)); if (p.light) g.setColour(p.line2); g.drawRoundedRectangle(r, 8.0f, 1.0f);
-        const bool both = h.soloT.getBool() && h.soloN.getBool(); const bool lk = h.lock.getBool();
+        const bool both = h.soloT.getBool() && h.soloN.getBool();
         auto hl = [&](juce::Rectangle<int> rc, int id) { if (hot == id) { g.setColour(juce::Colours::white.withAlpha(p.light ? 0.0f : 0.08f)); if (p.light) g.setColour(p.raise); g.fillRoundedRectangle(rc.toFloat(), 6.0f); } };
         hl(fq(), 0); g.setColour(p.text); g.setFont(mono(13.5f)); g.drawText(fmtHz(b.freq), fq(), juce::Justification::centred);
         { auto hr = hp().toFloat(); if (both) { g.setColour(p.green); g.fillRoundedRectangle(hr, 6.0f); } else hl(hp(), 24); headphones(g, hr.reduced(5.5f), both ? p.bg : p.text); }
-        { auto lr = lk_().toFloat(); if (lk) { g.setColour(p.amber.withAlpha(0.22f)); g.fillRoundedRectangle(lr, 6.0f); } else hl(lk_(), 25); PlotComponent::padlock(g, lr, lk ? p.amber : p.text2, lk); }
     }
 
     void mouseMove(const juce::MouseEvent& e) override { const int h = hit(e.getPosition()); if (h != hot) { hot = h; repaint(); } }
@@ -57,7 +56,6 @@ public:
         if (band < 0) return; auto& h = ps.b[(size_t) band]; if (e.mods.isPopupMenu()) { typeMenu(); return; } const int k = hit(e.getPosition()); lastY = e.getScreenY(); dragging = false;
         switch (k) {
             case 24: { const bool cur = h.soloT.getBool() && h.soloN.getBool(); for (auto& x : ps.b) { x.soloT.commitBool(false); x.soloN.commitBool(false); } h.soloT.commitBool(!cur); h.soloN.commitBool(!cur); done(); break; }
-            case 25: plot.toggleLock(band, -1); done(); break;
             case 0: dragging = true; h.freq.begin(); break;
             default: break;
         }
@@ -85,9 +83,8 @@ private:
 
     juce::Rectangle<int> fq() const { return { 6, 5, 82, 28 }; }
     juce::Rectangle<int> hp() const { return { 92, 5, 26, 28 }; }
-    juce::Rectangle<int> lk_() const { return { 120, 5, 26, 28 }; }
     int hit(juce::Point<int> p) const {
-        if (hp().contains(p)) return 24; if (lk_().contains(p)) return 25; if (fq().contains(p)) return 0; return -1;
+        if (hp().contains(p)) return 24; if (fq().contains(p)) return 0; return -1;
     }
     static void headphones(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) {
         g.setColour(c); juce::Path a; a.addCentredArc(r.getCentreX(), r.getCentreY() + 1.0f, r.getWidth() * 0.5f - 0.5f, r.getHeight() * 0.5f - 1.0f, 0.0f, -1.5708f, 1.5708f, true);
