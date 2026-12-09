@@ -538,7 +538,8 @@ class FadeSlide : private juce::Timer {
 public:
     struct State { float t = 0.0f, px = 0.0f, py = 0.0f, tx = 0.0f, ty = 0.0f; int w = 0, h = 0; bool closing = false, hasPos = false; };
     std::function<void()> onTick, onHidden;
-    float closeMs = 90.0f;   // fade-out duration (Spectrum Grab uses a longer one)
+    float closeMs = 90.0f, alphaMul = 1.0f;   // alphaMul: extra opacity (e.g. the panel is dimmed while a node is dragged)
+    bool busy() const noexcept { return isTimerRunning(); }   // fade-out duration (Spectrum Grab uses a longer one)
     void attach(juce::Component* comp) { stopTimer(); c = comp; s = State(); }
     void detach() { stopTimer(); c = nullptr; s = State(); }
     bool isClosing() const noexcept { return s.closing; }
@@ -566,7 +567,7 @@ private:
         if (c == nullptr || !std::isfinite(s.px) || !std::isfinite(s.py)) return;
         const float v = ease(s.t), off = (1.0f - v) * (s.closing ? 4.0f : 5.0f);
         c->setBounds((int) std::lround(s.px), (int) std::lround(s.py + off), s.w, s.h);
-        c->setAlpha(v);
+        c->setAlpha(v * alphaMul);
     }
     void timerCallback() override {
         if (c == nullptr) { stopTimer(); return; }
@@ -580,11 +581,11 @@ private:
         apply();
         if (onTick) onTick();
         if (s.closing && s.t <= 0.0f) {
-            stopTimer(); c->setVisible(false); c->setAlpha(1.0f);
+            stopTimer(); c->setVisible(false); c->setAlpha(alphaMul);
             if (onHidden) onHidden();                                                    // may destroy the component: nothing is touched afterwards
             return;
         }
-        if (!s.closing && s.t >= 1.0f && s.px == s.tx && s.py == s.ty) { stopTimer(); c->setAlpha(1.0f); apply(); if (onTick) onTick(); }
+        if (!s.closing && s.t >= 1.0f && s.px == s.tx && s.py == s.ty) { stopTimer(); c->setAlpha(alphaMul); apply(); if (onTick) onTick(); }
     }
     juce::Component::SafePointer<juce::Component> c; State s; double last = 0.0, delayUntil = 0.0;
 };

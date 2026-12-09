@@ -64,7 +64,7 @@ private:
     std::unique_ptr<Root> root;
     std::unique_ptr<fidiu::ui::PlotComponent> plot;
     std::unique_ptr<fidiu::ui::BandPanel> panel;
-    std::unique_ptr<fidiu::ui::NodeBubble> bubble; double bubbleSeen = 0; int bubbleCreatedSeen = -1; int bubbleSide = 0;
+    std::unique_ptr<fidiu::ui::NodeBubble> bubble; double bubbleSeen = 0; int bubbleCreatedSeen = -1; int bubbleSide = 0; float panelDragMul = 1.0f; bool panelAbove = false;
     void updateBubble();
     std::unique_ptr<Meters> meters;
     std::unique_ptr<juce::Component> pop; juce::Component* popAnchor = nullptr; int popKind = -1;

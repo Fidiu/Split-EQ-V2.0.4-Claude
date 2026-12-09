@@ -32,7 +32,8 @@ public:
     }
     ~FGainKnob() override { editor.removeListener(this); editor.setVisible(false); if (dragging) { dragging = false; activeParam().end(); } }
     Cfg cfg;
-    static constexpr int kW = 120, kH = 140, kCy = 52, kOuter = 47, kInner = 32;   // thin outer Dynamic Range ring set well apart from the thick gain arc
+    static constexpr int kRow1 = 53, kRow2 = 70;
+    static constexpr int kW = 96, kH = 90, kCy = 28, kOuter = 27, kInner = 18;   // thin outer Dynamic Range ring set well apart from the thick gain arc
 
     void refresh() {
         const float g = cfg.gain.get(), r = cfg.range.get(); const bool on = !cfg.dynOnFn || cfg.dynOnFn(); const bool sel = cfg.selectedFn && cfg.selectedFn();
@@ -51,33 +52,38 @@ public:
         const auto st = [](float w) { return juce::PathStrokeType(w, juce::PathStrokeType::curved, juce::PathStrokeType::rounded); };
         (void) sel;   // no tinted disc: a coloured fill looks like a selection / highlight (the selected stream is shown by the DYNAMICS title instead)
         // outer ring: dynamic range
-        g.setColour(trackC); g.strokePath(arcPath((float) kOuter, start, end), st(2.5f));
+        g.setColour(trackC); g.strokePath(arcPath((float) kOuter, start, end), st(2.2f));
         const float rn = cfg.range.valid() ? cfg.range.norm() : 0.5f; const float ra = start + rn * (end - start);
         const auto dynC = p.green.withAlpha(dynOn ? 1.0f : 0.45f);
-        if (std::abs(rn - 0.5f) > 0.002f) { g.setColour(dynC); g.strokePath(arcPath((float) kOuter, 0.0f, ra), st(2.5f)); }
-        g.setColour(dynC.withAlpha(std::abs(rn - 0.5f) > 0.002f ? 1.0f : 0.5f)); g.fillEllipse(cx - 1.8f, cy - (float) kOuter - 1.8f, 3.6f, 3.6f);
+        if (std::abs(rn - 0.5f) > 0.002f) { g.setColour(dynC); g.strokePath(arcPath((float) kOuter, 0.0f, ra), st(2.2f)); }
+        g.setColour(dynC.withAlpha(std::abs(rn - 0.5f) > 0.002f ? 1.0f : 0.5f)); g.fillEllipse(cx - 1.6f, cy - (float) kOuter - 1.6f, 3.2f, 3.2f);
         // inner arc: gain
-        g.setColour(trackC); g.strokePath(arcPath((float) kInner, start, end), st(6.0f));
+        g.setColour(trackC); g.strokePath(arcPath((float) kInner, start, end), st(5.0f));
         const float gn = cfg.gain.valid() ? cfg.gain.norm() : 0.5f; const float ga = start + gn * (end - start);
-        if (std::abs(gn - 0.5f) > 0.002f) { g.setColour(cfg.colour); g.strokePath(arcPath((float) kInner, 0.0f, ga), st(6.0f)); }
-        g.setColour(cfg.colour.withAlpha(std::abs(gn - 0.5f) > 0.002f ? 1.0f : 0.5f)); g.fillEllipse(cx - 2.4f, cy - (float) kInner - 2.4f, 4.8f, 4.8f);
+        if (std::abs(gn - 0.5f) > 0.002f) { g.setColour(cfg.colour); g.strokePath(arcPath((float) kInner, 0.0f, ga), st(5.0f)); }
+        g.setColour(cfg.colour.withAlpha(std::abs(gn - 0.5f) > 0.002f ? 1.0f : 0.5f)); g.fillEllipse(cx - 2.1f, cy - (float) kInner - 2.1f, 4.2f, 4.2f);
         // glyph in the middle
         const auto gl = cfg.glyphFn ? cfg.glyphFn() : juce::String();
-        g.setFont(uiBold(14.5f));
+        g.setFont(uiBold(12.5f));
         if (gl.isEmpty()) {   // combined: diamond (Transient colour) + dot (Tonal colour)
-            g.setColour(transColour(p)); g.drawText(juce::String::fromUTF8(FIDIU_GLYPH_T), juce::Rectangle<float>(cx - 14, cy - 9, 14, 18), juce::Justification::centred);
-            g.setColour(tonalColour(p)); g.drawText(juce::String::fromUTF8(FIDIU_GLYPH_N), juce::Rectangle<float>(cx, cy - 9, 14, 18), juce::Justification::centred);
+            g.setColour(transColour(p)); g.drawText(juce::String::fromUTF8(FIDIU_GLYPH_T), juce::Rectangle<float>(cx - 12, cy - 9, 12, 18), juce::Justification::centred);
+            g.setColour(tonalColour(p)); g.drawText(juce::String::fromUTF8(FIDIU_GLYPH_N), juce::Rectangle<float>(cx, cy - 9, 12, 18), juce::Justification::centred);
         } else { g.setColour(cfg.colour); g.drawText(gl, juce::Rectangle<float>(cx - 14, cy - 9, 28, 18), juce::Justification::centred); }
-        // value rows
+        // value row (same rows as FKnob: value, then label). The label row turns into the green Comp / Exp readout once a Dynamic Range is set.
         if (!editor.isVisible()) {
             g.setColour(cfg.colour); g.setFont(mono(12.5f));
-            g.drawText(fmtDb(cfg.gain.get()), juce::Rectangle<float>(0.0f, (float) kCy + (float) kOuter + 6.0f, (float) getWidth(), 16.0f), juce::Justification::centred, false);
+            g.drawText(fmtDb(cfg.gain.get()), juce::Rectangle<float>(0.0f, (float) kRow1, (float) getWidth(), 17.0f), juce::Justification::centred, false);
         }
-        g.setColour(dynOn ? p.green : p.text3); g.setFont(mono(10.5f));
         const float rv = cfg.range.get();
-        g.drawText((rv < -0.04f ? tr("Comp ", "Comp ") : rv > 0.04f ? tr("Exp ", "Exp ") : "Dyn ") + fmtDb(rv), juce::Rectangle<float>(0.0f, (float) kCy + (float) kOuter + 22.0f, (float) getWidth(), 14.0f), juce::Justification::centred, false);
+        if (std::abs(rv) > 0.04f) {
+            g.setColour(dynOn ? p.green : p.text3); g.setFont(mono(10.5f));
+            g.drawText((rv < 0.0f ? tr("Comp ", "Comp ") : tr("Exp ", "Exp ")) + fmtDb(rv), juce::Rectangle<float>(0.0f, (float) kRow2, (float) getWidth(), 16.0f), juce::Justification::centred, false);
+        } else {
+            g.setColour(p.light ? p.text2 : juce::Colour(0xffB9C3D1).withAlpha(0.92f)); g.setFont(uiBold(10.0f));
+            g.drawText("LEVEL", juce::Rectangle<float>(0.0f, (float) kRow2, (float) getWidth(), 16.0f), juce::Justification::centred, false);
+        }
     }
-    void resized() override { editor.setBounds(getWidth() / 2 - 30, kCy + kOuter + 6, 60, 16); }
+    void resized() override { editor.setBounds(getWidth() / 2 - 30, kRow1, 60, 16); }
     void mouseDown(const juce::MouseEvent& e) override {
         if (cfg.onSelect) cfg.onSelect();
         ringDrag = isRing(e.getPosition());
@@ -114,7 +120,7 @@ private:
     }
     void startEdit() {
         editor.setText((editRing ? cfg.range.get() : cfg.gain.get()) == 0.0f ? "0" : juce::String(editRing ? cfg.range.get() : cfg.gain.get(), 1), false);
-        editor.setBounds(getWidth() / 2 - 30, kCy + kOuter + (editRing ? 22 : 6), 60, 16);
+        editor.setBounds(getWidth() / 2 - 30, editRing ? kRow2 : kRow1, 60, 16);
         editor.setVisible(true); editor.grabKeyboardFocus(); editor.selectAll(); repaint();
     }
     void finishEdit(bool apply) {

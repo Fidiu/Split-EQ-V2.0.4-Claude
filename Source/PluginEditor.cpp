@@ -241,7 +241,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     host.panelScreenArea = [this] { return (panel && panel->isVisible() && !panelFx.isClosing()) ? panel->getScreenBounds() : juce::Rectangle<int>(); };
     root->addAndMakeVisible(*panel);
     panel->setVisible(false); panelFx.attach(panel.get());   // layoutPanel() fades it in when a band is selected
-    panelFx.onTick = [this] { if (panel) panel->setArrowX(juce::jlimit(24, BandPanel::kW - 24, (int) panelCx - panel->getX())); };
+    panelFx.onTick = [this] { if (panel) panel->setArrowX(juce::jlimit(24, panel->wantedWidth() - 24, (int) panelCx - panel->getX())); };
     popFx.onTick = [this] { if (root) root->repaint(); }; popOutFx.onTick = popFx.onTick;
     popOutFx.onHidden = [this] { popOutFx.detach(); popOut.reset(); popOutKind = -1; if (root) root->repaint(); };
     bubble = std::make_unique<NodeBubble>(ps, *plot); bubble->onCommit = [this] { commit(); }; root->addAndMakeVisible(*bubble); bubbleSeen = 0;
@@ -397,6 +397,12 @@ void FidiuSplitEQAudioProcessorEditor::layoutTopBottom() {
 void FidiuSplitEQAudioProcessorEditor::updateBubble() {
     if (!bubble || !plot || !panel || building) return;
     const double now = juce::Time::getMillisecondCounterHiRes();
+    {   // the inspector turns see-through (and click-through) while a node is dragged, so the curve and the spectrum stay visible
+        const bool dragging = plot->dragBand() >= 0; const float want = dragging ? 0.28f : 1.0f;
+        panelDragMul += (want - panelDragMul) * (dragging ? 0.30f : 0.22f); if (std::abs(want - panelDragMul) < 0.01f) panelDragMul = want;
+        panelFx.alphaMul = panelDragMul * panel->bandAlpha(); panel->setPassThrough(dragging || panelDragMul < 0.9f);
+        if (panel->isVisible() && !panelFx.busy()) panel->setAlpha(panelFx.alphaMul);
+    }
     int tgt = plot->dragBand();
     if (tgt < 0) tgt = plot->bubbleCandidate();
     if (tgt < 0 && plot->createdBand >= 0 && now - plot->createdAt < 2000.0) tgt = plot->createdBand;
@@ -462,31 +468,20 @@ void FidiuSplitEQAudioProcessorEditor::layoutPanel() {
     if (plot->grabOn()) { if (panel->isVisible() && !panelFx.isClosing()) { panelFx.closeMs = 380.0f; panelFx.hide(); } return; }   // Spectrum Grab: the inspector fades out and comes back afterwards
     panelFx.closeMs = 90.0f;
     if (!plot->hasSelection()) { if (panel->isVisible() && !panelFx.isClosing()) panelFx.hide(); return; }
-    const int h = panel->wantedHeight(), w = BandPanel::kW; const auto pb = plot->getBounds();
+    const int h = panel->wantedHeight(), w = panel->wantedWidth(); const auto pb = plot->getBounds();
     constexpr int kChipClear = 36;   // the Transient / Tonal / Masking chips and the render switch sit in the top 30 px of the plot: the panel stays below them
     const float cx = (float) pb.getX() + plot->xCentre(plot->sel);
     int x = juce::jlimit(pb.getX() + 8, pb.getRight() - 64 - w, (int) cx - w / 2);
     int y = pb.getBottom() - h - 34 - (prefs().piano ? (int) PlotComponent::kPianoH : 0);
-    // collision avoidance: the panel must never cover the active node
+    // Anchored at the bottom: only X follows the node. When the node comes into the panel's zone (a very negative gain) the panel moves to the top
+    // of the plot instead, with hysteresis so it never jumps back and forth while the node is dragged.
     bool above = false;
-    {   const auto hp = plot->handlePosition(plot->sel); const float nx = (float) pb.getX() + hp.x, ny = (float) pb.getY() + hp.y;
-        auto hit = [&](int rx, int ry) { return juce::Rectangle<float>((float) rx, (float) ry, (float) w, (float) h).expanded(26.0f).contains(juce::Point<float>(nx, ny)); };
-        if (hit(x, y)) {
-            const int right = juce::jlimit(pb.getX() + 8, pb.getRight() - 64 - w, (int) nx + 44);       // 1) slide to the right of the node (node in the far-left, < ~200 Hz)
-            const int left  = (int) nx - 44 - w;                                                           //    or to its left
-            if (!hit(right, y)) x = right;
-            else if (left >= pb.getX() + 8 && !hit(left, y)) x = left;
-            else {                                                                                         // 2) above the node if the taller (Dynamics) panel still fits there...
-                const int yAbove = (int) ny - h - 34, yBelow = (int) ny + 34, yMax = pb.getBottom() - h - 34 - (prefs().piano ? (int) PlotComponent::kPianoH : 0);
-                if (yAbove >= pb.getY() + kChipClear) { y = yAbove; above = true; }
-                else if (yBelow <= yMax && !hit(x, yBelow)) { y = yBelow; above = true; }                  // 3) ...else below it (node near the middle / top and Dynamics open)
-                else {                                                                                     // 4) neither fits: keep the panel at the top and slide it clear of the node sideways
-                    y = pb.getY() + kChipClear; above = true;
-                    const int cand[2] = { juce::jlimit(pb.getX() + 8, pb.getRight() - 64 - w, (int) nx + 44), juce::jlimit(pb.getX() + 8, pb.getRight() - 64 - w, (int) nx - 44 - w) };
-                    x = hit(cand[0], y) ? (hit(cand[1], y) ? (std::abs(cand[0] - (int) nx) > std::abs(cand[1] - (int) nx) ? cand[0] : cand[1]) : cand[1]) : cand[0];
-                }
-            }
-        }
+    {   const auto hp = plot->handlePosition(plot->sel); const float ny = (float) pb.getY() + hp.y;
+        const int yTop = pb.getY() + kChipClear;
+        auto hitY = [&](int ry, float margin) { return ny >= (float) ry - margin && ny <= (float) (ry + h) + margin; };
+        if (!panelAbove && hitY(y, 26.0f) && !hitY(yTop, 26.0f)) panelAbove = true;
+        else if (panelAbove && (!hitY(y, 90.0f) || hitY(yTop, 10.0f))) panelAbove = false;
+        if (panelAbove) { y = yTop; above = true; }
     }
     panelCx = cx; const juce::Rectangle<int> target(x, y, w, h);
     if (!panel->isVisible() || panelFx.isClosing()) { panelFx.setTarget(target); panelFx.show(0); }   // opening (a hover trigger would pass ~70 ms here)

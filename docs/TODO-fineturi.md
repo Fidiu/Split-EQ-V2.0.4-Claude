@@ -155,3 +155,7 @@ După fiecare lot de modificări, verifică și actualizează:
 
 - Spectrum Grab: inspectorul (fade-out ~380 ms) și bula nodului (fade-out lent) dispar cu fade; revin automat după Grab. FadeSlide::closeMs, NodeBubble::slowFade.
 - Indicator dinamic pe nod: arcul verde crește spre STÂNGA din vârf = compresie, spre DREAPTA = expansiune.
+
+- Panou inspector COMPACT + extins (încercare; backup: Fidiu-Split-EQ-V2.0.4-BACKUP-inainte-de-panou-compact.zip): implicit doar header (power, shape, stereo, solo, buton Dynamics ›, nav, delete) + rând FREQ | Q (SLOPE la Low/High Cut) | LEVEL, ~538×153 px. Dynamics ‹ extinde la 596×206: Threshold/Attack/Release/Ratio + selectoare sidechain sub knoburile de filtru (fără „Settings ›" și fără sumar duplicat). Se deschide automat când dinamica se pornește (inel Range, meniu, Alt+click) sau când selectezi o bandă cu dinamică.
+- Ancorare jos (doar X urmărește nodul); sare sus doar când nodul intră în zona panoului, cu histerezis. La drag de nod panoul devine transparent 0.28 și click-through. Click pe fundal gol închide panoul (exista deja).
+- FGainKnob redus la 96×90 (inel Range 27, gain 18); rândul de jos arată „LEVEL" sau Comp/Exp când Range ≠ 0.
