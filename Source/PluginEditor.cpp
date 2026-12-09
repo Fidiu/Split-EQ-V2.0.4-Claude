@@ -411,7 +411,9 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
     // never next to the band panel for the same band (Pro-Q style: the panel replaces the bubble for the selected band)
     const bool panelCovers = panel->isVisible() && !panelFx.isClosing() && plot->hasSelection() && bubble->band >= 0 && plot->isMulti(bubble->band);
     const bool plotDrag = plot->dragBand() >= 0;   // hidden at once while any node is being dragged
-    bubble->wantShown = bubble->band >= 0 && (now - bubbleSeen) < 2000.0 && !pop && !panelCovers && !plotDrag;
+    const bool grabNow = plot->grabOn();           // Spectrum Grab: the bubble fades out slowly
+    bubble->wantShown = bubble->band >= 0 && (now - bubbleSeen) < 2000.0 && !pop && !panelCovers && !plotDrag && !grabNow;
+    bubble->slowFade = grabNow;
     if (plotDrag && !bubble->busy() && bubble->isVisible()) { bubble->setAlpha(0.0f); bubble->setVisible(false); }   // instant, no fade   // stays (power shown red) after the band is disabled so it can be re-enabled
     if (bubble->band >= 0 && bubble->isVisible()) {
         const auto pb = plot->getBounds(); const auto hp = plot->handlePosition(bubble->band);
@@ -457,6 +459,8 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
 
 void FidiuSplitEQAudioProcessorEditor::layoutPanel() {
     if (!panel || !plot) return;
+    if (plot->grabOn()) { if (panel->isVisible() && !panelFx.isClosing()) { panelFx.closeMs = 380.0f; panelFx.hide(); } return; }   // Spectrum Grab: the inspector fades out and comes back afterwards
+    panelFx.closeMs = 90.0f;
     if (!plot->hasSelection()) { if (panel->isVisible() && !panelFx.isClosing()) panelFx.hide(); return; }
     const int h = panel->wantedHeight(), w = BandPanel::kW; const auto pb = plot->getBounds();
     constexpr int kChipClear = 36;   // the Transient / Tonal / Masking chips and the render switch sit in the top 30 px of the plot: the panel stays below them

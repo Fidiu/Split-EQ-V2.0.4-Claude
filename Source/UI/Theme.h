@@ -106,14 +106,13 @@ inline Palette makePalette(int idx) {
     return p;
 }
 
-// Band colours (identical to the preview)
+// Band colours: 24 fixed colours that avoid the role colours (Transient magenta, Tonal sky blue, combined yellow, dynamics mint green): red-orange, lime / olive,
+// teal, indigo, violet, dark / pastel tones and silver. Neighbouring bands alternate between families.
 inline juce::Colour bandColour(int i) {
-    static const std::array<juce::uint32, 8> c = { 0xff38bdf8, 0xfff5a113, 0xffff6b7d, 0xff4ade80, 0xffb794ff, 0xffe0c07a, 0xff60a5fa, 0xfff9a8d4 };
+    static const std::array<juce::uint32, 24> c = { 0xff6188ff, 0xffff9326, 0xff9df261, 0xffd573ff, 0xffff6459, 0xff57d9bf, 0xff72e667, 0xff9f80ff, 0xffff7940, 0xffbde645, 0xfff699ff, 0xff3d3df2,
+        0xffcc9f52, 0xff69bfb8, 0xff8a39e6, 0xffd9415a, 0xffb2ff99, 0xffa6bcff, 0xffffc28c, 0xffc28dd9, 0xff97bf60, 0xffd98882, 0xffb2a1e6, 0xffe0e0e0 };
     i = juce::jlimit(0, fidiu::kNumBands - 1, i);
-    if (i < 8) return juce::Colour(c[(size_t) i]);
-    // bands 9..24: golden-ratio hue walk so neighbouring extra bands stay distinguishable
-    const float hue = std::fmod(0.58f + 0.381966f * (float) (i - 8), 1.0f);
-    return juce::Colour::fromHSV(hue, (i % 2) ? 0.45f : 0.62f, (i % 3) ? 0.96f : 0.86f, 1.0f);
+    return juce::Colour(c[(size_t) juce::jlimit(0, 23, i)]);
 }
 
 struct Fonts {

@@ -16,7 +16,7 @@ public:
     NodeBubble(ParamSet& s, PlotComponent& p) : ps(s), plot(p) { setOpaque(false); setVisible(false); setAlpha(0.0f); }
 
     int band = -1;
-    bool wantShown = false;
+    bool wantShown = false, slowFade = false;
     bool isEditing() const { return editor != nullptr; }
     // nodes win over the bubble: near any other node (or the paired T / N node) the click falls through to the plot
     bool hitTest(int x, int y) override {
@@ -32,7 +32,7 @@ public:
 
     void tick() {
         const float tgt = wantShown ? (isMouseOver(true) || busy() ? 1.0f : 0.86f) : 0.0f; float a = getAlpha();
-        a += (tgt - a) * 0.28f; if (std::abs(tgt - a) < 0.02f) a = tgt;
+        a += (tgt - a) * (slowFade && tgt < a ? 0.09f : 0.28f); if (std::abs(tgt - a) < 0.02f) a = tgt;
         setAlpha(a); const bool vis = a > 0.01f || wantShown; if (vis != isVisible()) setVisible(vis);
         if (isVisible()) repaint();
     }

@@ -538,6 +538,7 @@ class FadeSlide : private juce::Timer {
 public:
     struct State { float t = 0.0f, px = 0.0f, py = 0.0f, tx = 0.0f, ty = 0.0f; int w = 0, h = 0; bool closing = false, hasPos = false; };
     std::function<void()> onTick, onHidden;
+    float closeMs = 90.0f;   // fade-out duration (Spectrum Grab uses a longer one)
     void attach(juce::Component* comp) { stopTimer(); c = comp; s = State(); }
     void detach() { stopTimer(); c = nullptr; s = State(); }
     bool isClosing() const noexcept { return s.closing; }
@@ -571,7 +572,7 @@ private:
         if (c == nullptr) { stopTimer(); return; }
         const double now = juce::Time::getMillisecondCounterHiRes(); const float dt = (float) std::clamp(now - last, 0.0, 50.0); last = now;
         if (!s.closing && now < delayUntil) { apply(); return; }                         // hover-triggered opening: short delay before the fade-in
-        s.t = std::clamp(s.t + (s.closing ? -dt / 90.0f : dt / 125.0f), 0.0f, 1.0f);
+        s.t = std::clamp(s.t + (s.closing ? -dt / std::max(30.0f, closeMs) : dt / 125.0f), 0.0f, 1.0f);
         const float k = 1.0f - std::exp(-dt / 60.0f);
         s.px += (s.tx - s.px) * k; s.py += (s.ty - s.py) * k;
         if (std::abs(s.tx - s.px) < 0.3f) s.px = s.tx;

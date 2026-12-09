@@ -80,6 +80,7 @@ public:
     juce::Point<float> handlePosition(int band) const { return { xOf(bv[(size_t) band].freq), yOf(bv[(size_t) band].type <= 2 ? bv[(size_t) band].tG : 0.0) }; }
     float xCentre(int band) const { return xOf(bv[(size_t) band].freq); }
     float currentRange() const noexcept { return curRange; }
+    bool grabOn() const noexcept { return grab.on; }   // Spectrum Grab is active: the small floating node bubble stays hidden
 
     void selectOnly(int i) { sel = i; multi = 1u << i; if (host.selectionChanged) host.selectionChanged(); }
     void selectToggle(int i) { if (isMulti(i) && multiCount() > 1) { multi &= ~(1u << i); if (sel == i) { for (int k = 0; k < kNumBands; ++k) if (isMulti(k)) { sel = k; break; } } } else { multi |= (1u << i); sel = i; } if (host.selectionChanged) host.selectionChanged(); }
@@ -839,7 +840,11 @@ private:
             // gain-reduction arc (2.5 px) around the node, filled proportionally to |reduction| / range
             juce::Path a0; a0.addCentredArc(h.x, h.y, 12, 12, 0, 0, juce::MathConstants<float>::twoPi, true);
             g.setColour(pl.green.withAlpha(0.25f)); g.strokePath(a0, juce::PathStrokeType(2.5f));
-            if (amt > 0.002f) { juce::Path a1; a1.addCentredArc(h.x, h.y, 12, 12, 0, 0, amt * juce::MathConstants<float>::twoPi, true); g.setColour(pl.green); g.strokePath(a1, juce::PathStrokeType(2.5f)); }
+            if (amt > 0.002f) {   // direction tells the mode: the arc grows to the LEFT from the top = compression, to the RIGHT = expansion
+                const float sw = amt * juce::MathConstants<float>::twoPi; juce::Path a1;
+                if (rngS < 0.0) a1.addCentredArc(h.x, h.y, 12, 12, 0, -sw, 0, true); else a1.addCentredArc(h.x, h.y, 12, 12, 0, 0, sw, true);
+                g.setColour(pl.green); g.strokePath(a1, juce::PathStrokeType(2.5f));
+            }
             // selected band: small horizontal cap at the dynamic limit (gain +- range)
             if (selected) {
                 const double dir = rngS < 0.0 ? -1.0 : 1.0;   // compression pulls the gain down, expansion pushes it up
@@ -931,7 +936,7 @@ private:
     }
     bool previewShelfZone(float x, float y) const { return edgeZone(x) != 0 && std::abs(dbOf(y)) > 0.75f * curRange; }
     // Band Preview: ~120 ms delay only after entering the plot / leaving a node, ~100 ms fade-in, then it follows the cursor continuously (~25 ms smoothing);
-    // ~120 ms fade-out when the cursor leaves, hovers a node or Spectrum Grab starts. Spectrum Grab: grabA 0 -> 1 in ~180 ms.
+    // ~120 ms fade-out when the cursor leaves, hovers a node or Spectrum Grab starts. Spectrum Grab: grabA 0 -> 1 in ~520 ms.
     void updateAnim(double now) {
         const float dt = (float) std::clamp(now - prev.last, 0.0, 50.0); prev.last = now;
         const auto p = P();
@@ -955,7 +960,7 @@ private:
         }
         if (!std::isfinite(prev.sx) || !std::isfinite(prev.sy)) { prev.sx = hover.x; prev.sy = hover.y; }
         prev.alpha = std::clamp(prev.alpha + (prev.ready ? dt / 100.0f : -dt / 120.0f), 0.0f, 1.0f);
-        grabA = std::clamp(grabA + (grab.on ? dt / 180.0f : -dt / 120.0f), 0.0f, 1.0f);
+        grabA = std::clamp(grabA + (grab.on ? dt / 520.0f : -dt / 140.0f), 0.0f, 1.0f);   // slower fade-in (~520 ms), quick fade-out
         // elastic deformation of the frozen layer while a band created from Spectrum Grab is dragged (follows the band's bell with a soft lag)
         const bool dragging = drag.active() && drag.fromGrab && drag.kind == Drag::Band && drag.i >= 0 && drag.i < kNumBands && bv[(size_t) drag.i].on;
         if (dragging || !grabBump.empty()) {

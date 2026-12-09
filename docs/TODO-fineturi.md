@@ -150,3 +150,8 @@ După fiecare lot de modificări, verifică și actualizează:
 - Scala verticala EQ: 3 dB si 6 dB din 1 in 1, 12 dB din 3 in 3, 30 dB din 10 in 10 (-30..+30) (si la 36 dB); pasul urmareste range-ul tinta (si in Auto), nu valoarea animata.
 - Butoane power mai mici si discrete (header 20 px, DYNAMICS 16 px; icon 13 px, tenta si contur slabe).
 - Pastile (FButton / FSeg): fundal mult mai sters, contur luminos mai puternic pe starea activa; textul ramane elementul principal.
+- Culori benzi: 24 de culori fixe care evita culorile rezervate (magenta, albastru cer, galben, verde menta); vezi bandColour in Theme.h.
+- Spectrum Grab: bula mica a nodului dispare cat timp grab e activ; fade-in 520 ms (era 180), fade-out 140 ms.
+
+- Spectrum Grab: inspectorul (fade-out ~380 ms) și bula nodului (fade-out lent) dispar cu fade; revin automat după Grab. FadeSlide::closeMs, NodeBubble::slowFade.
+- Indicator dinamic pe nod: arcul verde crește spre STÂNGA din vârf = compresie, spre DREAPTA = expansiune.
