@@ -39,9 +39,9 @@ public:
             c.dynOnFn = [this, trans] { auto& h = ps.b[(size_t) plot.sel]; return (trans ? h.dynT : h.dynN).on.getBool(); };
             c.selectedFn = [this, trans] { return combinedNow() ? trans : (dynCh == (trans ? 0 : 1)); };
             c.onSelect = [this, trans] { if (!combinedNow()) setStream(trans ? 0 : 1); };
-            c.onGainChanged = [this, trans, base = prop(trans ? &BandHandles::tGain : &BandHandles::nGain, false)](float o, float n) {
+            c.onGainChanged = [this, trans, base = prop(trans ? &BandHandles::tGain : &BandHandles::nGain, false), baseN = prop(&BandHandles::nGain, false)](float o, float n) {
                 base(o, n);
-                if (trans && combinedNow()) ps.b[(size_t) plot.sel].nGain.commit(n);   // combined node: both streams carry the same gain
+                if (trans && combinedNow()) { ps.b[(size_t) plot.sel].nGain.commit(n); baseN(o, n); }   // combined node: both streams carry the same gain (also on the other selected bands)
             };
             c.onRangeChanged = [this, trans](float) { auto& h = ps.b[(size_t) plot.sel]; auto& D = trans ? h.dynT : h.dynN; if (!D.on.getBool()) D.on.commitBool(true); mirror(); };
             c.onCommit = commitFn;
@@ -78,7 +78,7 @@ public:
         stereoBtn.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { g.setColour(c); g.drawEllipse(r.getX() + 1, r.getCentreY() - 4.5f, 9, 9, 1.6f); g.drawEllipse(r.getRight() - 10, r.getCentreY() - 4.5f, 9, 9, 1.6f); });
         addAndMakeVisible(stereoBtn); stereoBtn.onClick = [this] { if (hooks.toggleStereoPop) hooks.toggleStereoPop(stereoBtn); };
         addAndMakeVisible(soloSeg); soloSeg.setSmall(true); soloSeg.setItems({ juce::String::fromUTF8(FIDIU_GLYPH_T), juce::String::fromUTF8(FIDIU_GLYPH_N), juce::String::fromUTF8(FIDIU_GLYPH_T FIDIU_GLYPH_N) });
-        soloSeg.setAccents({ transColour(pal()), tonalColour(pal()), pal().amber }); soloSeg.setSelected(-1);
+        soloSeg.setAccents({ transColour(pal()), tonalColour(pal()), pal().amber }); soloSeg.setSelected(-1); soloSeg.setReselect(true);
         soloSeg.onChange = [this](int i) { soloPick(i); };
         del.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { g.setColour(c); g.drawLine(r.getX() + 3, r.getY() + 3, r.getRight() - 3, r.getBottom() - 3, 1.6f); g.drawLine(r.getRight() - 3, r.getY() + 3, r.getX() + 3, r.getBottom() - 3, 1.6f); });
         addAndMakeVisible(del); del.onClick = [this] { plot.removeSelected(); };
@@ -218,8 +218,8 @@ public:
           else { g.setColour(transColour(p)); g.drawText(juce::String::fromUTF8(FIDIU_GLYPH_T), lx + 44, yt, 14, 14, juce::Justification::centred); g.setColour(tonalColour(p)); g.drawText(juce::String::fromUTF8(FIDIU_GLYPH_N), lx + 58, yt, 14, 14, juce::Justification::centred); g.setColour(p.text3); g.drawText(tr("SEPARATE", "SEPARAT"), lx + 76, yt, 110, 14, juce::Justification::centredLeft); } }
         {   const juce::Colour sc = comb ? p.amber : (dynStream() == 0 ? transColour(p) : tonalColour(p));
             const juce::String who = comb ? juce::String::fromUTF8(FIDIU_GLYPH_T FIDIU_GLYPH_N " T+N") : (dynStream() == 0 ? juce::String::fromUTF8(FIDIU_GLYPH_T " TRANSIENT") : juce::String::fromUTF8(FIDIU_GLYPH_N " TONAL"));
-            g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("DYNAMICS", kDynX + 26, yt, 70, 14, juce::Justification::centredLeft);
-            g.setColour(sc); g.setFont(uiSemi(10.0f)); g.drawText(who, kDynX + 26 + 66, yt, 140, 14, juce::Justification::centredLeft); }
+            g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("DYNAMICS", kDynX + 24, yt, 70, 14, juce::Justification::centredLeft);
+            g.setColour(sc); g.setFont(uiSemi(10.0f)); g.drawText(who, kDynX + 24 + 66, yt, 140, 14, juce::Justification::centredLeft); }
         g.setColour(p.line.withAlpha(0.7f)); g.fillRect((float) kLevelX - 10.0f, (float) yb + 4.0f, 1.0f, 128.0f); g.fillRect((float) kDynX - 10.0f, (float) yb + 4.0f, 1.0f, 128.0f);
         // ratio row label
         g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("RATIO", kDynX, yb + 142, 44, 22, juce::Justification::centredLeft);
@@ -238,16 +238,16 @@ public:
     void layoutNow() {
         const bool comb = combinedNow();
         const int ya = kArrow + 8;                    // header row
-        power.setBounds(12, ya, 28, 28);
+        power.setBounds(14, ya + 4, 20, 20);
         shape.setBounds(46, ya + 1, 96, 26); slopeBtn.setBounds(148, ya + 1, 96, 26); stereoBtn.setBounds(250, ya + 1, 104, 26);
         soloSeg.setBounds(kSoloX, ya + 2, 112, 24);
         const int navX = kW - 12 - 26 - 8 - 84; navAreaX = navX;
         prev.setBounds(navX, ya + 4, 18, 20); next.setBounds(navX + 66, ya + 4, 18, 20);
         del.setBounds(kW - 12 - 26, ya + 1, 26, 26);
         const int yb = kYMain;
-        kFreq->setBounds(12, yb + 17, 70, 80); kQ->setBounds(82, yb + 17, 70, 80);
-        kT->setBounds(comb ? kLevelX + 50 : kLevelX, yb, FGainKnob::kW, FGainKnob::kH); kN->setBounds(kLevelX + 100, yb, FGainKnob::kW, FGainKnob::kH);
-        dynPower.setBounds(kDynX, kYTitle - 4, 22, 22);
+        kFreq->setBounds(12, yb + 29, 70, 80); kQ->setBounds(82, yb + 29, 70, 80);
+        kT->setBounds(comb ? kLevelX + FGainKnob::kW / 2 : kLevelX, yb, FGainKnob::kW, FGainKnob::kH); kN->setBounds(kLevelX + FGainKnob::kW, yb, FGainKnob::kW, FGainKnob::kH);
+        dynPower.setBounds(kDynX + 1, kYTitle - 2, 16, 16);
         kThr->setBounds(kDynX - 4, yb, 70, 136); kAtk->setBounds(kDynX + 70, yb + 27, 70, 80); kRel->setBounds(kDynX + 140, yb + 27, 70, 80);
         kRatio->setBounds(kDynX + 44, yb + 142, 166, 22);
         const int ys = kYSc;
@@ -260,7 +260,7 @@ public:
     bool hitTest(int, int y) override { return y >= kArrow - 2; }
 
 private:
-    static constexpr int kYTitle = kArrow + 8 + 28 + 8, kYMain = kYTitle + 16, kYSc = kYMain + 142 + 22 + 12, kSoloX = 396, kLevelX = 170, kDynX = 398;
+    static constexpr int kYTitle = kArrow + 8 + 28 + 8, kYMain = kYTitle + 16, kYSc = kYMain + 142 + 22 + 12, kSoloX = 396, kLevelX = 168, kDynX = 424;
     FidiuSplitEQAudioProcessor& proc; ParamSet& ps; PlotComponent& plot; Hooks hooks;
     std::unique_ptr<FKnob> kFreq, kQ, kAtk, kRel; std::unique_ptr<FGainKnob> kT, kN; std::unique_ptr<FThreshSlider> kThr; std::unique_ptr<FRatioSlider> kRatio;
     FButton power{ "", FButton::Power }, shape{ "", FButton::Flat }, slopeBtn{ "", FButton::Mini }, prev{ "", FButton::Icon }, next{ "", FButton::Icon },
@@ -297,13 +297,13 @@ private:
     void showTypeMenu() {
         juce::PopupMenu m; const int cur = typeNow();
         juce::Component::SafePointer<BandPanel> sp(this);
-        for (int t = 0; t < 6; ++t) m.addItem(PlotComponent::typeName(t), true, cur == t, [sp, t] { if (sp == nullptr) return; auto& s = *sp; for (int i = 0; i < kNumBands; ++i) if (s.plot.isMulti(i)) setBandType(s.ps.b[(size_t) i], t); if (s.hooks.commit) s.hooks.commit(); });
+        for (int t = 0; t < 6; ++t) m.addItem(PlotComponent::typeName(t), true, cur == t, [sp, t] { if (sp == nullptr) return; auto& s = *sp; for (int i = 0; i < kNumBands; ++i) if (s.plot.isMulti(i)) { setBandType(s.ps.b[(size_t) i], t); s.ps.b[(size_t) i].on.commitBool(true); } if (s.hooks.commit) s.hooks.commit(); });
         fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&shape).withMinimumWidth(shape.getWidth()));
     }
     void showSlopeMenu() {
         juce::PopupMenu m; const int cur = ps.b[(size_t) plot.sel].slope.getInt();
         juce::Component::SafePointer<BandPanel> sp(this);
-        for (int r = 0; r < eq::kNumSlopes; ++r) { const int t = eq::kSlopeOrder[r]; m.addItem(juce::String(eq::kSlopeDb[t]) + " dB/oct", true, cur == t, [sp, t] { if (sp == nullptr) return; sp->ps.b[(size_t) sp->plot.sel].slope.commit((float) t); if (sp->hooks.commit) sp->hooks.commit(); }); }
+        for (int r = 0; r < eq::kNumSlopes; ++r) { const int t = eq::kSlopeOrder[r]; m.addItem(juce::String(eq::kSlopeDb[t]) + " dB/oct", true, cur == t, [sp, t] { if (sp == nullptr) return; for (int i = 0; i < kNumBands; ++i) if (sp->plot.isMulti(i)) sp->ps.b[(size_t) i].slope.commit((float) t); if (sp->hooks.commit) sp->hooks.commit(); }); }
         fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&slopeBtn));
     }
 

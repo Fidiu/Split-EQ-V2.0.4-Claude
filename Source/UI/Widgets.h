@@ -214,12 +214,12 @@ public:
         auto r = getLocalBounds().toFloat().reduced(0.5f);
         const juce::Colour ac = accFn ? accFn() : (useAcc ? acc : p.amber);
         const float rad = style == Chip ? r.getHeight() * 0.5f : (style == Power || style == Icon && getWidth() == getHeight()) ? r.getHeight() * 0.5f : (style == Bar ? 7.0f : 7.0f);
-        juce::Colour bg = style == Bar ? juce::Colours::transparentBlack : juce::Colours::black.withAlpha(p.light ? 0.04f : 0.25f);
+        juce::Colour bg = style == Bar ? juce::Colours::transparentBlack : juce::Colours::black.withAlpha(p.light ? 0.02f : 0.12f);   // pills: a faint fill, the text and the luminous rim carry the look
         juce::Colour border = style == Bar ? juce::Colours::transparentBlack : (p.light ? juce::Colours::black.withAlpha(0.12f) : juce::Colours::white.withAlpha(0.10f));
         juce::Colour fg = p.text2;
-        if (style == Chip) { bg = juce::Colours::black.withAlpha(0.28f); border = p.line2; }
-        if (on) { bg = ac.withAlpha(0.14f); border = ac.withAlpha(style == Bar ? 0.0f : 0.45f); fg = ac; if (style == Bar) bg = juce::Colours::transparentBlack; }
-        if (style == Power) { fg = on ? ac : p.text3; if (warn) fg = p.coral; bg = on ? ac.withAlpha(0.14f) : juce::Colours::black.withAlpha(0.25f); border = on ? ac.withAlpha(0.55f) : border; }
+        if (style == Chip) { bg = juce::Colours::black.withAlpha(0.14f); border = p.line2; }
+        if (on) { bg = ac.withAlpha(0.05f); border = ac.withAlpha(style == Bar ? 0.0f : 0.62f); fg = ac; if (style == Bar) bg = juce::Colours::transparentBlack; }
+        if (style == Power) { fg = on ? ac : p.text3; if (warn) fg = p.coral; bg = on ? ac.withAlpha(0.07f) : juce::Colours::black.withAlpha(0.18f); border = on ? ac.withAlpha(0.32f) : border; }   // discreet: faint tint and a thin soft rim
         if (over || down) { bg = bg.interpolatedWith(juce::Colours::white, p.light ? 0.0f : 0.07f); if (!on) fg = p.text; }
         if (down) bg = bg.brighter(0.05f);
         if (fgFn) fg = fgFn();
@@ -232,8 +232,8 @@ public:
 
         auto area = getLocalBounds().toFloat().reduced(style == Mini ? 6.0f : 9.0f, 0.0f);
         if (style == Power || (style == Icon)) {
-            auto ir = r.withSizeKeepingCentre(juce::jmin(16.0f, r.getWidth() - 6), juce::jmin(16.0f, r.getHeight() - 6));
-            if (style == Power) icons::power(g, ir, fg);
+            auto ir = r.withSizeKeepingCentre(juce::jmin(style == Power ? 13.0f : 16.0f, r.getWidth() - 6), juce::jmin(style == Power ? 13.0f : 16.0f, r.getHeight() - 6));
+            if (style == Power) icons::power(g, ir, fg.withMultipliedAlpha(on ? 0.9f : 0.8f), 1.4f);
             else if (iconFn) iconFn(g, ir, fg);
             else { g.setColour(fg); g.setFont(uiSemi(13)); g.drawText(getButtonText(), getLocalBounds(), juce::Justification::centred); }
             return;
@@ -284,7 +284,7 @@ public:
     void paint(juce::Graphics& g) override {
         const auto& p = pal();
         auto r = getLocalBounds().toFloat().reduced(0.5f);
-        g.setColour(juce::Colours::black.withAlpha(p.light ? 0.04f : 0.28f)); g.fillRoundedRectangle(r, 7.0f);
+        g.setColour(juce::Colours::black.withAlpha(p.light ? 0.02f : 0.14f)); g.fillRoundedRectangle(r, 7.0f);
         g.setColour(p.line2); g.drawRoundedRectangle(r, 7.0f, 1.0f);
         const int n = items.size(); if (n == 0) return;
         auto in = r.reduced(2.0f);
@@ -293,7 +293,7 @@ public:
             auto b = juce::Rectangle<float>(in.getX() + w * (float) i, in.getY(), w, in.getHeight());
             const bool on = (i == sel);
             const auto c = (size_t) i < acc.size() ? acc[(size_t) i] : p.text;
-            if (on) { g.setColour(c.withAlpha(acc.empty() ? 0.0f : 0.16f).interpolatedWith(p.raise, acc.empty() ? 1.0f : 0.0f)); g.fillRoundedRectangle(b, 5.0f); }
+            if (on) { g.setColour(c.withAlpha(acc.empty() ? 0.0f : 0.07f).interpolatedWith(p.raise, acc.empty() ? 1.0f : 0.0f)); g.fillRoundedRectangle(b, 5.0f); if (!acc.empty()) { g.setColour(c.withAlpha(0.55f)); g.drawRoundedRectangle(b.reduced(0.5f), 5.0f, 1.0f); } }
             g.setColour(on ? (acc.empty() ? p.text : c) : p.text2);
             g.setFont(uiSemi(small ? 11.0f : 12.0f));
             g.drawText(items[i], b, juce::Justification::centred, true);
@@ -302,9 +302,11 @@ public:
     void mouseDown(const juce::MouseEvent& e) override {
         const int n = items.size(); if (n == 0) return;
         const int i = juce::jlimit(0, n - 1, (int) ((float) (e.x - 2) / ((float) (getWidth() - 4) / (float) n)));
-        if (i != sel) { sel = i; repaint(); if (onChange) onChange(i); }
+        if (i != sel || reselect) { sel = i; repaint(); if (onChange) onChange(i); }
     }
+    void setReselect(bool b) { reselect = b; }   // a click on the item that is already selected still calls onChange (toggle-style selectors such as Solo)
 private:
+    bool reselect = false;
     juce::StringArray items; int sel = 0; std::vector<juce::Colour> acc; bool small = false;
 };
 

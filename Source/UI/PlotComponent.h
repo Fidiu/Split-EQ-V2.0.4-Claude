@@ -128,7 +128,7 @@ public:
         analyzer.read(snapData);
         updateSpectra();
         computeCurves();
-        const float tgtR = targetRange();
+        const float tgtR = targetRange(); gridTgt = tgtR;
         curRange += (tgtR - curRange) * (prefs().rangeMode == 0 ? 0.12f : 0.5f);
         if (std::abs(tgtR - curRange) < 0.01f) curRange = tgtR;
         const double now = juce::Time::getMillisecondCounterHiRes();
@@ -185,8 +185,9 @@ public:
         else if (pr.showT) strokeCurve(g, curT, transColour(pl), 1.7f, bp * dimAll, bypass, !bypass, 0.07f);
         // Dynamic Ribbon: the area between the static EQ curve and the live, dynamically modulated curve (no dashed line any more)
         bool liveT_ = false, liveN_ = false;
-        for (auto& b : bv) if (b.on) { if (b.dTon && std::abs(b.grT) > 0.05) liveT_ = true; if (b.dNon && std::abs(b.grN) > 0.05) liveN_ = true; }
-        if (!bypass) { if (pr.showN && liveN_) drawRibbon(g, curN, liveN, tonalColour(pl), dimAll); if (pr.showT && liveT_) drawRibbon(g, curT, liveT, transColour(pl), dimAll); }
+        bool liveC_ = false;
+        for (auto& b : bv) if (b.on) { const bool cb = combinedBV(b) && pr.showT && pr.showN; if (cb) { if (b.dTon && std::abs(b.grT) > 0.05) liveC_ = true; continue; } if (b.dTon && std::abs(b.grT) > 0.05) liveT_ = true; if (b.dNon && std::abs(b.grN) > 0.05) liveN_ = true; }
+        if (!bypass) { if (pr.showN && liveN_) drawRibbon(g, curN, liveN, tonalColour(pl), dimAll); if (pr.showT && liveT_) drawRibbon(g, curT, liveT, transColour(pl), dimAll); if (liveC_) drawLiveLine(g, liveC, pl.amber, dimAll); }
         g.setOpacity(1.0f);
         drawPreview(g);
         g.restoreState();
@@ -339,7 +340,9 @@ public:
         sel = target; auto& b = ps.b[(size_t) target]; const int dir = w.deltaY > 0 ? 1 : -1; const int type = b.type.getInt();
         if (e.mods.isAltDown()) {
             auto& D = host.dynCh && host.dynCh() == 1 ? b.dynN : b.dynT; D.on.begin(); D.on.set(1.0f); D.on.end();
-            D.range.commit(std::clamp(D.range.get() + dir * 0.5f, 0.0f, 18.0f)); if (host.openDynamics) host.openDynamics();
+            D.range.commit(std::clamp(D.range.get() + dir * 0.5f, -30.0f, 30.0f));   // signed Range: wheel up = towards expansion
+            if (isCombined(target)) { auto& O = &D == &b.dynT ? b.dynN : b.dynT; O.on.commitBool(true); O.range.commit(D.range.get()); }
+            if (host.openDynamics) host.openDynamics();
         } else if (e.mods.isCtrlDown() || e.mods.isCommandDown()) {
             if (hasGain(type)) { if (prefs().showT) b.tGain.commit(std::clamp(b.tGain.get() + dir * 0.5f, -32.0f, 32.0f)); if (prefs().showN) b.nGain.commit(std::clamp(b.nGain.get() + dir * 0.5f, -32.0f, 32.0f)); }
         } else if (type == 3 || type == 4) b.slope.commit((float) eq::slopeStep(b.slope.getInt(), dir));
@@ -364,9 +367,12 @@ private:
     std::array<BV, kNumBands> bv;
     SpectrumAnalyzer::Snapshot snapData;
     std::array<double, kNumBands> smGrT{}, smGrN{}; double smGrMs = 0.0;   // gain reduction smoothed for display: ~15 ms attack, ~70 ms release
-    int cols = 2; std::vector<double> colF; std::vector<float> tiltA, specT, specN, specP, specPre, specPost, specPeak, dPeak, dPre, dT, dN, dO, dP, curT, curN, liveT, liveN;
+    int cols = 2; std::vector<double> colF; std::vector<float> tiltA, specT, specN, specP, specPre, specPost, specPeak, dPeak, dPre, dT, dN, dO, dP, curT, curN, liveT, liveN, liveC;
     double VF0 = 10.0, VF1 = 20000.0, LR = std::log(2000.0);
     float curRange = 6.0f;
+    float gridTgt = 6.0f;   // the range the display is heading for: the gain labels follow it (not the animated value), so they never flip mid-glide
+    // Gain labels: 3 dB -> every 1 (-3..+3); 6 dB -> every 1 (-6..+6); 12 dB -> every 3 (-12..+12); 30 dB and the 36 dB tier (a band past +-30) -> every 10 (-30..+30)
+    int gridStep() const noexcept { return gridTgt <= 6.5f ? 1 : (gridTgt <= 12.5f ? 3 : 10); }
     double sr() const { return proc.getSampleRateSafe(); }
 
     struct Handle { int i = -1, s = 0; float x = 0, y = 0; bool stacked = false; bool valid() const { return i >= 0; } };
@@ -419,7 +425,7 @@ private:
     void allocCols() {
         const auto p = P(); cols = std::max(2, (int) std::floor(p.getWidth() / kStep) + 1);
         for (auto* v : { &specT, &specN, &specP, &specPre, &specPost, &specPeak, &dPeak, &dPre, &dT, &dN, &dO, &dP }) v->assign((size_t) cols, -100.0f);
-        for (auto* v : { &curT, &curN, &liveT, &liveN }) v->assign((size_t) cols, 0.0f);
+        for (auto* v : { &curT, &curN, &liveT, &liveN, &liveC }) v->assign((size_t) cols, 0.0f);
         calcColF();
     }
     void calcColF() {
@@ -502,13 +508,14 @@ private:
     }
     bool cleanMain() const { return prefs().showT && prefs().showN && ps.g.audition.getInt() == 0; }
     void computeCurves() {
-        std::fill(curT.begin(), curT.end(), 0.0f); std::fill(curN.begin(), curN.end(), 0.0f); std::fill(liveT.begin(), liveT.end(), 0.0f); std::fill(liveN.begin(), liveN.end(), 0.0f);
+        std::fill(curT.begin(), curT.end(), 0.0f); std::fill(curN.begin(), curN.end(), 0.0f); std::fill(liveT.begin(), liveT.end(), 0.0f); std::fill(liveN.begin(), liveN.end(), 0.0f); std::fill(liveC.begin(), liveC.end(), 0.0f);
         const bool hf = hfAnalog(); const double s = sr();
         for (int bi = 0; bi < kNumBands; ++bi) {
             const auto& b = bv[(size_t) bi]; if (!b.on) continue;
+            const bool combB = combinedBV(b) && prefs().showT && prefs().showN;   // combined node: ONE dynamic line (yellow), carried by the Transient set (both streams hold the same values)
             for (int st = 0; st < 2; ++st) {
-                auto& arr = st == 0 ? curT : curN; auto& lv = st == 0 ? liveT : liveN;
-                const double gr = st == 0 ? b.grT : b.grN; const bool dyn = (st == 0 ? b.dTon : b.dNon) && std::abs(gr) > 0.05;
+                auto& arr = st == 0 ? curT : curN; auto& lv = (combB && st == 0) ? liveC : (st == 0 ? liveT : liveN);
+                const double gr = st == 0 ? b.grT : b.grN; const bool dyn = (st == 0 ? b.dTon : b.dNon) && std::abs(gr) > 0.05 && !(combB && st == 1);
                 const double g = st == 0 ? b.tG : b.nG;
                 for (int i = 0; i < cols; ++i) {
                     const double f = colF[(size_t) i]; const double m = bandDbAt(b, f, st);
@@ -523,7 +530,7 @@ private:
         const bool sT = prefs().showT, sN = prefs().showN;
         for (int i = 0; i < cols; ++i) {
             const size_t k = (size_t) i;
-            liveT[k] += curT[k]; liveN[k] += curN[k];
+            liveT[k] += curT[k]; liveN[k] += curN[k]; liveC[k] += curT[k];
             const float t = specT[k] + tiltA[k], n = specN[k] + tiltA[k];     // raw (un-expanded) levels: the Post sum must be formed before the floor expansion
             dT[k] = softFloor(t); dN[k] = softFloor(n);
             const double pT = sT ? std::pow(10.0, (t + curT[k]) / 10.0) : 0.0, pN = sN ? std::pow(10.0, (n + curN[k]) / 10.0) : 0.0;
@@ -670,6 +677,14 @@ private:
         juce::Path dashed; const float dl[2] = { 5.0f, 4.0f }; juce::PathStrokeType(1.4f).createDashedStroke(dashed, pp, dl, 2);
         g.setColour(pl.coral); g.fillPath(dashed);
     }
+    // combined node: the dynamic movement is a single yellow line (the live curve), no coloured fill
+    void drawLiveLine(juce::Graphics& g, const std::vector<float>& live, juce::Colour c, float alpha) {
+        const auto p = P(); SPath line;
+        for (int i = 0; i < cols; ++i) pLine(line, p.getX() + (float) i * kStep, yOf(std::clamp((double) live[(size_t) i], -curRange * 8.0, curRange * 8.0)));
+        if (!line.started) return;
+        g.setColour(c.withAlpha(0.22f * alpha)); g.strokePath(line, juce::PathStrokeType(4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour(c.withAlpha(0.95f * alpha)); g.strokePath(line, juce::PathStrokeType(1.7f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
     void drawRibbon(juce::Graphics& g, const std::vector<float>& stat, const std::vector<float>& live, juce::Colour c, float alpha) {
         const auto p = P(); SPath rib, line; float bestD = 0.0f, yDyn = 0.0f, yStat = 0.0f;
         auto Y = [&](float db) { return yOf(std::clamp((double) db, -curRange * 8.0, curRange * 8.0)); };
@@ -760,7 +775,7 @@ private:
         }
     }
     void drawGrid(juce::Graphics& g) {
-        const auto& pl = pal(); const auto p = P(); const float R = curRange; const int step = R <= 3 ? 1 : (R <= 6 ? 2 : (R <= 12 ? 3 : 6));
+        const auto& pl = pal(); const auto p = P(); const float R = curRange; const int step = gridStep();
         g.setFont(mono(11.5f));
         const auto axisCol = pl.light ? pl.text2 : juce::Colour(0xffAEB7C6);   // #AEB7C6 on dark themes
         for (int v = -((int) std::floor(R / step)) * step; v <= R + 1e-6; v += step) {
@@ -821,19 +836,10 @@ private:
             const auto sc = pl.green;   // compression / expansion indicators: the same green as the GPU switch (much better contrast against the orange / blue nodes)
             const double grS = st == 0 ? b.grT : b.grN, rngS = st == 0 ? b.rngT : b.rngN, rng = std::abs(rngS), gStat = hasGain(b.type) ? (st == 0 ? b.tG : b.nG) : 0.0;
             const float amt = (float) std::clamp(std::abs(grS) / std::max(0.5, rng), 0.0, 1.0);
-            // live ball on the dynamic curve; a thin line anchors it to the 0 dB line, so the movement reads as "from the middle of the graph towards the node" and never sweeps across the windows
-            const float yBall = yOf(std::clamp(gStat + grS, -curRange * 8.0, curRange * 8.0));
-            const auto streamC = comb ? pl.amber : (st == 0 ? transColour(pl) : tonalColour(pl));
-            if (finXY(h.x, yBall) && std::abs(grS) > 0.05) { const float y0 = yOf(0.0f); g.setColour(streamC.withAlpha(0.55f)); g.drawLine(h.x, y0, h.x, yBall, 2.0f); g.setColour(streamC.withAlpha(0.85f)); g.fillEllipse(h.x - 2.0f, y0 - 2.0f, 4.0f, 4.0f); }
             // gain-reduction arc (2.5 px) around the node, filled proportionally to |reduction| / range
             juce::Path a0; a0.addCentredArc(h.x, h.y, 12, 12, 0, 0, juce::MathConstants<float>::twoPi, true);
             g.setColour(pl.green.withAlpha(0.25f)); g.strokePath(a0, juce::PathStrokeType(2.5f));
             if (amt > 0.002f) { juce::Path a1; a1.addCentredArc(h.x, h.y, 12, 12, 0, 0, amt * juce::MathConstants<float>::twoPi, true); g.setColour(pl.green); g.strokePath(a1, juce::PathStrokeType(2.5f)); }
-            if (finXY(h.x, yBall)) {
-                g.setColour(sc.withAlpha(0.28f)); g.fillEllipse(h.x - 8.0f, yBall - 8.0f, 16.0f, 16.0f);
-                g.setColour(sc.brighter(0.5f)); g.fillEllipse(h.x - 4.0f, yBall - 4.0f, 8.0f, 8.0f);
-                g.setColour(juce::Colours::white.withAlpha(0.8f)); g.fillEllipse(h.x - 1.6f, yBall - 1.8f, 3.2f, 3.2f);
-            }
             // selected band: small horizontal cap at the dynamic limit (gain +- range)
             if (selected) {
                 const double dir = rngS < 0.0 ? -1.0 : 1.0;   // compression pulls the gain down, expansion pushes it up
@@ -897,7 +903,7 @@ private:
         if (!gradOk(hover.x, hover.y, hover.x + kR, hover.y)) return;
         juce::Graphics::ScopedSaveState ss(g); g.reduceClipRegion(p.toNearestInt());
         g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.12f), hover.x, hover.y, juce::Colours::white.withAlpha(0.0f), hover.x + kR, hover.y, true));
-        const float R = curRange; const int step = R <= 3 ? 1 : (R <= 6 ? 2 : (R <= 12 ? 3 : 6));
+        const float R = curRange; const int step = gridStep();
         for (int v = -((int) std::floor(R / step)) * step; v <= R + 1e-6; v += step) {
             const float y = std::round(yOf(v)) + 0.5f; if (std::abs(y - hover.y) < kR) g.drawLine(p.getX(), y, p.getRight(), y, 1.0f);
         }
@@ -1153,7 +1159,7 @@ private:
         const auto as = autoShape(pt.x, pt.y);   // same shape as the hover preview showed
         const int type = as.type; float q = as.q; const int slope = as.slope; const double freq = std::round(as.freq * 10.0) / 10.0;
         h.type.commit((float) type); h.freq.commit((float) freq); h.q.commit(q); h.slope.commit((float) slope);
-        if (dynamic) { auto& D = host.dynCh && host.dynCh() == 1 ? h.dynN : h.dynT; D.on.commitBool(true); D.range.commit(6.0f); }
+        if (dynamic) { for (auto* D : { &h.dynT, &h.dynN }) { D->on.commitBool(true); D->range.commit(-6.0f); } }   // a new node is combined: both streams carry the same dynamics (-6 dB = compression)
         createdBand = i; createdAt = juce::Time::getMillisecondCounterHiRes(); h.on.commitBool(true); bv[(size_t) i].on = true; bv[(size_t) i].type = type; bv[(size_t) i].freq = freq; bv[(size_t) i].q = q; bv[(size_t) i].tG = bv[(size_t) i].nG = 0;
         return i;
     }

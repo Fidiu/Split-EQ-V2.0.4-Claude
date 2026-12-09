@@ -32,7 +32,7 @@ public:
     }
     ~FGainKnob() override { editor.removeListener(this); editor.setVisible(false); if (dragging) { dragging = false; activeParam().end(); } }
     Cfg cfg;
-    static constexpr int kW = 100, kH = 112, kCy = 40, kOuter = 35, kInner = 22;
+    static constexpr int kW = 120, kH = 140, kCy = 52, kOuter = 47, kInner = 32;   // thin outer Dynamic Range ring set well apart from the thick gain arc
 
     void refresh() {
         const float g = cfg.gain.get(), r = cfg.range.get(); const bool on = !cfg.dynOnFn || cfg.dynOnFn(); const bool sel = cfg.selectedFn && cfg.selectedFn();
@@ -49,21 +49,21 @@ public:
         const auto trackC = p.light ? juce::Colours::black.withAlpha(0.12f) : juce::Colours::white.withAlpha(0.10f);
         auto arcPath = [&](float r, float a0, float a1) { juce::Path pa; pa.addCentredArc(cx, cy, r, r, 0.0f, juce::jmin(a0, a1), juce::jmax(a0, a1) + 0.0005f, true); return pa; };
         const auto st = [](float w) { return juce::PathStrokeType(w, juce::PathStrokeType::curved, juce::PathStrokeType::rounded); };
-        if (sel) { g.setColour(cfg.colour.withAlpha(0.10f)); g.fillEllipse(cx - (float) kOuter - 5, cy - (float) kOuter - 5, (float) (kOuter + 5) * 2, (float) (kOuter + 5) * 2); }
+        (void) sel;   // no tinted disc: a coloured fill looks like a selection / highlight (the selected stream is shown by the DYNAMICS title instead)
         // outer ring: dynamic range
-        g.setColour(trackC); g.strokePath(arcPath((float) kOuter, start, end), st(4.0f));
+        g.setColour(trackC); g.strokePath(arcPath((float) kOuter, start, end), st(2.5f));
         const float rn = cfg.range.valid() ? cfg.range.norm() : 0.5f; const float ra = start + rn * (end - start);
         const auto dynC = p.green.withAlpha(dynOn ? 1.0f : 0.45f);
-        if (std::abs(rn - 0.5f) > 0.002f) { g.setColour(dynC); g.strokePath(arcPath((float) kOuter, 0.0f, ra), st(4.0f)); }
-        g.setColour(dynC.withAlpha(std::abs(rn - 0.5f) > 0.002f ? 1.0f : 0.5f)); g.fillEllipse(cx - 2.2f, cy - (float) kOuter - 2.2f, 4.4f, 4.4f);
+        if (std::abs(rn - 0.5f) > 0.002f) { g.setColour(dynC); g.strokePath(arcPath((float) kOuter, 0.0f, ra), st(2.5f)); }
+        g.setColour(dynC.withAlpha(std::abs(rn - 0.5f) > 0.002f ? 1.0f : 0.5f)); g.fillEllipse(cx - 1.8f, cy - (float) kOuter - 1.8f, 3.6f, 3.6f);
         // inner arc: gain
-        g.setColour(trackC); g.strokePath(arcPath((float) kInner, start, end), st(3.5f));
+        g.setColour(trackC); g.strokePath(arcPath((float) kInner, start, end), st(6.0f));
         const float gn = cfg.gain.valid() ? cfg.gain.norm() : 0.5f; const float ga = start + gn * (end - start);
-        if (std::abs(gn - 0.5f) > 0.002f) { g.setColour(cfg.colour); g.strokePath(arcPath((float) kInner, 0.0f, ga), st(3.5f)); }
-        g.setColour(cfg.colour.withAlpha(std::abs(gn - 0.5f) > 0.002f ? 1.0f : 0.5f)); g.fillEllipse(cx - 2.0f, cy - (float) kInner - 2.0f, 4.0f, 4.0f);
+        if (std::abs(gn - 0.5f) > 0.002f) { g.setColour(cfg.colour); g.strokePath(arcPath((float) kInner, 0.0f, ga), st(6.0f)); }
+        g.setColour(cfg.colour.withAlpha(std::abs(gn - 0.5f) > 0.002f ? 1.0f : 0.5f)); g.fillEllipse(cx - 2.4f, cy - (float) kInner - 2.4f, 4.8f, 4.8f);
         // glyph in the middle
         const auto gl = cfg.glyphFn ? cfg.glyphFn() : juce::String();
-        g.setFont(uiBold(13.0f));
+        g.setFont(uiBold(14.5f));
         if (gl.isEmpty()) {   // combined: diamond (Transient colour) + dot (Tonal colour)
             g.setColour(transColour(p)); g.drawText(juce::String::fromUTF8(FIDIU_GLYPH_T), juce::Rectangle<float>(cx - 14, cy - 9, 14, 18), juce::Justification::centred);
             g.setColour(tonalColour(p)); g.drawText(juce::String::fromUTF8(FIDIU_GLYPH_N), juce::Rectangle<float>(cx, cy - 9, 14, 18), juce::Justification::centred);

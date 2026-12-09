@@ -358,7 +358,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FidiuSplitEQAudioProcessor::
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{ p + "dynThresh", 1 }, n + "Trans Dyn Thresh", -90.0f, 0.0f, static_cast<float>(def.thresholdDb)));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID{ p + "dynRatio", 1 }, n + "Trans Dyn Ratio", 1.0f, 12.0f, static_cast<float>(def.ratio)));
+            juce::ParameterID{ p + "dynRatio", 1 }, n + "Trans Dyn Ratio", 1.0f, 12.0f, 2.0f));   // default 2:1
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{ p + "dynAttack", 1 }, n + "Trans Dyn Attack",
             juce::NormalisableRange<float>(0.2f, 250.0f, 0.1f, 0.35f), 24.0f));   // Transient default = Tonal default
@@ -367,7 +367,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FidiuSplitEQAudioProcessor::
             juce::NormalisableRange<float>(10.0f, 1500.0f, 1.0f, 0.35f), 180.0f));
 
         params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "dynRangeAuto", 1 }, n + "Trans Range Auto", false));
-        params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "dynThreshAuto", 1 }, n + "Trans Thresh Auto", false));
+        params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "dynThreshAuto", 1 }, n + "Trans Thresh Auto", true));   // default: Auto threshold
         params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "dynRatioAuto", 1 }, n + "Trans Ratio Auto", false));
         params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "dynAttAuto", 1 }, n + "Trans Attack Auto", true));
         params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "dynRelAuto", 1 }, n + "Trans Release Auto", true));
@@ -385,7 +385,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FidiuSplitEQAudioProcessor::
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{ p + "dynTonalThresh", 1 }, n + "Tonal Dyn Thresh", -90.0f, 0.0f, static_cast<float>(def.thresholdDb)));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID{ p + "dynTonalRatio", 1 }, n + "Tonal Dyn Ratio", 1.0f, 12.0f, static_cast<float>(def.ratio)));
+            juce::ParameterID{ p + "dynTonalRatio", 1 }, n + "Tonal Dyn Ratio", 1.0f, 12.0f, 2.0f));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{ p + "dynTonalAttack", 1 }, n + "Tonal Dyn Attack",
             juce::NormalisableRange<float>(0.2f, 250.0f, 0.1f, 0.35f), 24.0f));
@@ -394,7 +394,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FidiuSplitEQAudioProcessor::
             juce::NormalisableRange<float>(10.0f, 1500.0f, 1.0f, 0.35f), 180.0f));
 
         params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "dynTonalRangeAuto", 1 }, n + "Tonal Range Auto", false));
-        params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "dynTonalThreshAuto", 1 }, n + "Tonal Thresh Auto", false));
+        params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "dynTonalThreshAuto", 1 }, n + "Tonal Thresh Auto", true));
         params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "dynTonalRatioAuto", 1 }, n + "Tonal Ratio Auto", false));
         params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "dynTonalAttAuto", 1 }, n + "Tonal Attack Auto", true));
         params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "dynTonalRelAuto", 1 }, n + "Tonal Release Auto", true));
@@ -484,6 +484,12 @@ void FidiuSplitEQAudioProcessor::applyFactoryPreset(int index) {
         setParamValue(p + "dynTonalRatio", static_cast<float>(b.ratio));
         setParamValue(p + "dynTonalRange", -static_cast<float>(b.rangeDb));
         setParamValue(p + "dynTonalCeiling", 30.0f);
+        // dormant dynamics (not switched on by the preset) get the new defaults: Threshold Auto, Ratio 2:1, Attack / Release Auto; a preset that uses dynamics keeps its explicit values
+        const bool dormant = !b.dynEnabled;
+        for (const char* pre : { "dyn", "dynTonal" }) {
+            setParamValue(p + pre + "ThreshAuto", dormant ? 1.0f : 0.0f);
+            if (dormant) { setParamValue(p + pre + "Ratio", 2.0f); setParamValue(p + pre + "AttAuto", 1.0f); setParamValue(p + pre + "RelAuto", 1.0f); }
+        }
     }
 
     capturePresetBaseline();

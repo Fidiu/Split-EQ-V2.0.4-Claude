@@ -143,3 +143,10 @@ După fiecare lot de modificări, verifică și actualizează:
 - Knob-uri: fara liniuta, doar arc luminos; punct mic la valoarea neutra (bipolar sau Auto la centru).
 - Grafic: animatia dinamicii pleaca de la linia 0 dB spre nod (linie subtire + bila), cap la limita corecta pentru compresie/expansiune.
 - De testat in FL: preset vechi cu Expand / Compress, Auto threshold pe sidechain extern, Attack/Release Auto <-> manual, nod combinat cu dinamica, solo T/N/ambele, teme (mai ales Neon Magenta si Daylight), text in panoul de 648 px (RO), pozitionarea panoului mai inalt (274 px) la fereastra minima.
+- Level: scos discul colorat (arata ca o selectie); nod combinat: animatia dinamica pe grafic = o singura linie galbena (liveC / drawLiveLine).
+- Level varianta 1 (inel Range subtire, mai departat, gain mare); grafic: fara bila si fara linia de ancorare (ramane linia galbena la combinat); Solo inspector: click pe pozitia activa opreste solo (FSeg::setReselect).
+- Defaulturi: Ratio 2:1, Threshold Auto (ambele fluxuri); presetele fara dinamica activa primesc Auto/2:1/Attack+Release Auto, cele cu dinamica isi pastreaza valorile.
+- Paritate inspector / meniu click dreapta: Slope din inspector se aplica acum tuturor benzilor selectate; alegerea tipului reactiveaza banda (ca in meniu); gain pe nod combinat se propaga pe ambele fluxuri si la celelalte benzi selectate; Alt+rotita (Range) si Alt+click (banda dinamica) folosesc Range semnat si scriu in ambele fluxuri la nod combinat.
+- Scala verticala EQ: 3 dB si 6 dB din 1 in 1, 12 dB din 3 in 3, 30 dB din 10 in 10 (-30..+30) (si la 36 dB); pasul urmareste range-ul tinta (si in Auto), nu valoarea animata.
+- Butoane power mai mici si discrete (header 20 px, DYNAMICS 16 px; icon 13 px, tenta si contur slabe).
+- Pastile (FButton / FSeg): fundal mult mai sters, contur luminos mai puternic pe starea activa; textul ramane elementul principal.
