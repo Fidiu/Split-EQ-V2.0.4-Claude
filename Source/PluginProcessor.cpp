@@ -1,3 +1,4 @@
+#include <map>
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "UI/Theme.h"
@@ -89,6 +90,26 @@ private:
 };
 } // namespace
 
+// Dynamic Range became signed (-30..+30 dB: negative = compression, positive = expansion; the Compress / Expand pills and Ceiling were removed).
+// States and presets saved before that carry Range 0..18 plus a separate Mode: convert them once (marker attribute "dynSigned").
+static void migrateDynSigned(juce::XmlElement& xml) {
+    if (xml.getIntAttribute("dynSigned", 0) != 0) return;
+    std::map<juce::String, bool> expand;   // "<prefix>dynMode" / "<prefix>dynTonalMode" -> true when the stream was set to Expand
+    for (auto* e : xml.getChildIterator()) {
+        const auto id = e->getStringAttribute("id");
+        if (id.endsWith("dynMode") || id.endsWith("dynTonalMode")) expand[id] = e->getDoubleAttribute("value", 0.0) > 0.5;
+    }
+    for (auto* e : xml.getChildIterator()) {
+        const auto id = e->getStringAttribute("id");
+        if (!(id.endsWith("dynRange") || id.endsWith("dynTonalRange"))) continue;
+        const auto it = expand.find(id.dropLastCharacters(5) + "Mode");
+        const bool ex = it != expand.end() && it->second;
+        const double v = std::abs(e->getDoubleAttribute("value", 0.0));
+        e->setAttribute("value", ex ? v : -v);
+    }
+    xml.setAttribute("dynSigned", 1);
+}
+
 FidiuSplitEQAudioProcessor::FidiuSplitEQAudioProcessor()
     : AudioProcessor(BusesProperties()
           .withInput("Input", juce::AudioChannelSet::stereo(), true)
@@ -99,6 +120,8 @@ FidiuSplitEQAudioProcessor::FidiuSplitEQAudioProcessor()
     for (auto& g : bandGainReductionDb) g.store(0.0f);
     for (auto& g : bandTransGrDb) g.store(0.0f);
     for (auto& g : bandTonalGrDb) g.store(0.0f);
+    for (auto& g : bandTransLvlDb) g.store(-120.0f);
+    for (auto& g : bandTonalLvlDb) g.store(-120.0f);
     initCachedParams();
     apvts.addParameterListener("phaseMode", this);
     initTrackedPresetParams();
@@ -328,12 +351,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout FidiuSplitEQAudioProcessor::
             juce::ParameterID{ p + "dynMode", 1 }, n + "Trans Dyn Mode",
             juce::StringArray{ "Compress", "Expand" }, 0));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID{ p + "dynRange", 1 }, n + "Trans Dyn Range", 0.0f, 18.0f, static_cast<float>(def.rangeDb)));
+            juce::ParameterID{ p + "dynRange", 1 }, n + "Trans Dyn Range", juce::NormalisableRange<float>(-30.0f, 30.0f, 0.1f), -static_cast<float>(def.rangeDb)));   // signed: negative = compression, positive = expansion
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{ p + "dynCeiling", 1 }, n + "Trans Dyn Ceiling",
             juce::NormalisableRange<float>(0.0f, 18.0f, 0.1f), 18.0f));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID{ p + "dynThresh", 1 }, n + "Trans Dyn Thresh", -48.0f, 0.0f, static_cast<float>(def.thresholdDb)));
+            juce::ParameterID{ p + "dynThresh", 1 }, n + "Trans Dyn Thresh", -90.0f, 0.0f, static_cast<float>(def.thresholdDb)));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{ p + "dynRatio", 1 }, n + "Trans Dyn Ratio", 1.0f, 12.0f, static_cast<float>(def.ratio)));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
@@ -355,12 +378,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout FidiuSplitEQAudioProcessor::
             juce::ParameterID{ p + "dynTonalMode", 1 }, n + "Tonal Dyn Mode",
             juce::StringArray{ "Compress", "Expand" }, 0));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID{ p + "dynTonalRange", 1 }, n + "Tonal Dyn Range", 0.0f, 18.0f, static_cast<float>(def.rangeDb)));
+            juce::ParameterID{ p + "dynTonalRange", 1 }, n + "Tonal Dyn Range", juce::NormalisableRange<float>(-30.0f, 30.0f, 0.1f), -static_cast<float>(def.rangeDb)));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{ p + "dynTonalCeiling", 1 }, n + "Tonal Dyn Ceiling",
             juce::NormalisableRange<float>(0.0f, 18.0f, 0.1f), 18.0f));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID{ p + "dynTonalThresh", 1 }, n + "Tonal Dyn Thresh", -48.0f, 0.0f, static_cast<float>(def.thresholdDb)));
+            juce::ParameterID{ p + "dynTonalThresh", 1 }, n + "Tonal Dyn Thresh", -90.0f, 0.0f, static_cast<float>(def.thresholdDb)));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{ p + "dynTonalRatio", 1 }, n + "Tonal Dyn Ratio", 1.0f, 12.0f, static_cast<float>(def.ratio)));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
@@ -453,14 +476,14 @@ void FidiuSplitEQAudioProcessor::applyFactoryPreset(int index) {
         setParamValue(p + "dynMode", 0.0f);
         setParamValue(p + "dynThresh", static_cast<float>(b.thresholdDb));
         setParamValue(p + "dynRatio", static_cast<float>(b.ratio));
-        setParamValue(p + "dynRange", static_cast<float>(b.rangeDb));
-        setParamValue(p + "dynCeiling", 18.0f);
+        setParamValue(p + "dynRange", -static_cast<float>(b.rangeDb));
+        setParamValue(p + "dynCeiling", 30.0f);
         setParamValue(p + "dynTonalOn", b.dynEnabled ? 1.0f : 0.0f);
         setParamValue(p + "dynTonalMode", 0.0f);
         setParamValue(p + "dynTonalThresh", static_cast<float>(b.thresholdDb));
         setParamValue(p + "dynTonalRatio", static_cast<float>(b.ratio));
-        setParamValue(p + "dynTonalRange", static_cast<float>(b.rangeDb));
-        setParamValue(p + "dynTonalCeiling", 18.0f);
+        setParamValue(p + "dynTonalRange", -static_cast<float>(b.rangeDb));
+        setParamValue(p + "dynTonalCeiling", 30.0f);
     }
 
     capturePresetBaseline();
@@ -691,6 +714,7 @@ bool FidiuSplitEQAudioProcessor::saveUserPreset(const juce::String& presetName) 
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     if (!xml) return false;
     xml->setAttribute("presetName", trimmed);
+    xml->setAttribute("dynSigned", 1);
     if (xml->writeTo(target)) {
         activePresetDisplayName = trimmed;
         capturePresetBaseline();
@@ -705,6 +729,7 @@ bool FidiuSplitEQAudioProcessor::loadUserPreset(const juce::File& file) {
     if (!file.existsAsFile()) return false;
     std::unique_ptr<juce::XmlElement> xml(juce::XmlDocument::parse(file));
     if (xml && xml->hasTagName(apvts.state.getType())) {
+        migrateDynSigned(*xml);
         apvts.replaceState(juce::ValueTree::fromXml(*xml));
         activePresetDisplayName = xml->getStringAttribute("presetName", file.getFileNameWithoutExtension());
         capturePresetBaseline();
@@ -1038,9 +1063,10 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         const bool tRatioAuto  = loadParam(cb.dynRatioAuto, 0.0f) > 0.5f;
         const bool tAttAuto    = loadParam(cb.dynAttAuto, 1.0f) > 0.5f;
         const bool tRelAuto    = loadParam(cb.dynRelAuto, 1.0f) > 0.5f;
-        transDyn.rangeDb     = tRangeAuto  ? 6.0   : static_cast<double>(loadParam(cb.dynRange, 6.0f));
-        transDyn.ceilingDb   = static_cast<double>(loadParam(cb.dynCeiling, 18.0f));
-        transDyn.thresholdDb = tThreshAuto ? -18.0 : static_cast<double>(loadParam(cb.dynThresh, -18.0f));
+        transDyn.rangeDb     = tRangeAuto  ? -6.0  : static_cast<double>(loadParam(cb.dynRange, -6.0f));
+        transDyn.ceilingDb   = 30.0;
+        transDyn.threshAuto = tThreshAuto;
+        transDyn.thresholdDb = static_cast<double>(loadParam(cb.dynThresh, -18.0f));
         transDyn.ratio       = tRatioAuto  ? 3.0   : static_cast<double>(loadParam(cb.dynRatio, 3.0f));
         transDyn.attackMs    = tAttAuto    ? std::clamp(1400.0 / std::max(60.0, s.freqHz), 1.0, 20.0)
                                            : static_cast<double>(loadParam(cb.dynAttack, 12.0f));
@@ -1056,9 +1082,10 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         const bool nRatioAuto  = loadParam(cb.dynTonalRatioAuto, 0.0f) > 0.5f;
         const bool nAttAuto    = loadParam(cb.dynTonalAttAuto, 1.0f) > 0.5f;
         const bool nRelAuto    = loadParam(cb.dynTonalRelAuto, 1.0f) > 0.5f;
-        tonalDyn.rangeDb     = nRangeAuto  ? 6.0   : static_cast<double>(loadParam(cb.dynTonalRange, 6.0f));
-        tonalDyn.ceilingDb   = static_cast<double>(loadParam(cb.dynTonalCeiling, 18.0f));
-        tonalDyn.thresholdDb = nThreshAuto ? -18.0 : static_cast<double>(loadParam(cb.dynTonalThresh, -18.0f));
+        tonalDyn.rangeDb     = nRangeAuto  ? -6.0  : static_cast<double>(loadParam(cb.dynTonalRange, -6.0f));
+        tonalDyn.ceilingDb   = 30.0;
+        tonalDyn.threshAuto = nThreshAuto;
+        tonalDyn.thresholdDb = static_cast<double>(loadParam(cb.dynTonalThresh, -18.0f));
         tonalDyn.ratio       = nRatioAuto  ? 3.0   : static_cast<double>(loadParam(cb.dynTonalRatio, 3.0f));
         tonalDyn.attackMs    = nAttAuto    ? std::clamp(2600.0 / std::max(60.0, s.freqHz), 4.0, 45.0)
                                            : static_cast<double>(loadParam(cb.dynTonalAttack, 22.0f));
@@ -1303,6 +1330,8 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
     for (size_t i = 0; i < fidiu::kNumBandsZ; ++i) {
         bandTransGrDb[i].store(static_cast<float>(bands[i].getTransientGainDeltaDb()), std::memory_order_relaxed);
         bandTonalGrDb[i].store(static_cast<float>(bands[i].getTonalGainDeltaDb()), std::memory_order_relaxed);
+        bandTransLvlDb[i].store(static_cast<float>(bands[i].getTransientEnvDb()), std::memory_order_relaxed);
+        bandTonalLvlDb[i].store(static_cast<float>(bands[i].getTonalEnvDb()), std::memory_order_relaxed);
         bandGainReductionDb[i].store(static_cast<float>(bands[i].getGainDeltaDb()), std::memory_order_relaxed);
     }
 }
@@ -1354,6 +1383,7 @@ void FidiuSplitEQAudioProcessor::getStateInformation(juce::MemoryBlock& destData
     auto state = apvts.copyState();
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     if (xml) {
+        xml->setAttribute("dynSigned", 1);
         xml->setAttribute("uiScale", static_cast<double>(uiScale.load(std::memory_order_relaxed)));
         const int w = savedEditorWidth.load(std::memory_order_relaxed);
         const int h = savedEditorHeight.load(std::memory_order_relaxed);
@@ -1422,6 +1452,7 @@ void FidiuSplitEQAudioProcessor::setStateInformation(const void* data, int sizeI
         const juce::String savedBaselineHex = xmlState->getStringAttribute("presetBaselineHash", "");
         const bool savedModifiedFlag = xmlState->getIntAttribute("presetModified", 0) != 0;
 
+        migrateDynSigned(*xmlState);
         apvts.replaceState(juce::ValueTree::fromXml(*xmlState));
 
         currentProgramIndex = restoredProg;
@@ -1478,18 +1509,18 @@ void FidiuSplitEQAudioProcessor::applyAnalyzedBandPlan(const fidiu::AnalyzedBand
     setParamValue(p + "dynOn", plan.dynTransEnabled ? 1.0f : 0.0f);
     setParamValue(p + "dynMode", static_cast<float>(static_cast<int>(plan.dynTransMode)));
     setParamValue(p + "dynRangeAuto", 0.0f);
-    setParamValue(p + "dynRange", juce::jlimit(0.0f, 24.0f, static_cast<float>(plan.baseDynTransRangeDb) * scale));
+    setParamValue(p + "dynRange", (plan.dynTransMode == fidiu::DynamicsMode::Expand ? 1.0f : -1.0f) * juce::jlimit(0.0f, 24.0f, static_cast<float>(plan.baseDynTransRangeDb) * scale));
     setParamValue(p + "dynThreshAuto", 0.0f);
-    setParamValue(p + "dynThresh", juce::jlimit(-48.0f, 0.0f, static_cast<float>(plan.dynTransThreshDb)));
+    setParamValue(p + "dynThresh", juce::jlimit(-90.0f, 0.0f, static_cast<float>(plan.dynTransThreshDb)));
     setParamValue(p + "dynRatioAuto", 0.0f);
     setParamValue(p + "dynRatio", juce::jlimit(1.0f, 12.0f, static_cast<float>(plan.dynTransRatio)));
 
     setParamValue(p + "dynTonalOn", plan.dynTonalEnabled ? 1.0f : 0.0f);
     setParamValue(p + "dynTonalMode", static_cast<float>(static_cast<int>(plan.dynTonalMode)));
     setParamValue(p + "dynTonalRangeAuto", 0.0f);
-    setParamValue(p + "dynTonalRange", juce::jlimit(0.0f, 24.0f, static_cast<float>(plan.baseDynTonalRangeDb) * scale));
+    setParamValue(p + "dynTonalRange", (plan.dynTonalMode == fidiu::DynamicsMode::Expand ? 1.0f : -1.0f) * juce::jlimit(0.0f, 24.0f, static_cast<float>(plan.baseDynTonalRangeDb) * scale));
     setParamValue(p + "dynTonalThreshAuto", 0.0f);
-    setParamValue(p + "dynTonalThresh", juce::jlimit(-48.0f, 0.0f, static_cast<float>(plan.dynTonalThreshDb)));
+    setParamValue(p + "dynTonalThresh", juce::jlimit(-90.0f, 0.0f, static_cast<float>(plan.dynTonalThreshDb)));
     setParamValue(p + "dynTonalRatioAuto", 0.0f);
     setParamValue(p + "dynTonalRatio", juce::jlimit(1.0f, 12.0f, static_cast<float>(plan.dynTonalRatio)));
 

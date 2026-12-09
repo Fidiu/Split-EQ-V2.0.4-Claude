@@ -132,3 +132,14 @@ După fiecare lot de modificări, verifică și actualizează:
 - closeFloating(): când ultima bandă dispare (ștergere, Reset, preset Default) se închid meniuri, popovere, instOverlay, panou, bubble.
 - Schimbare limbă/temă: panoul revine cu aceeași bandă selectată, Details/Setări și flux, fără fade-in.
 - GPU↔CPU: contextul GL atașat rămâne atașat (sceneOn false = doar clear page); nu mai detach/attach la comutare → fără flicker și fără dismissAllActiveMenus. Primul atașare (dacă ai pornit pe CPU) tot clipește o dată. Atenție: în modul CPU contextul GL rămâne viu după ce a fost pornit o dată; se detașează la hide/pierdere focus/resize/închidere editor.
+
+
+## Inspector nou (dinamica semnata, Threshold -90 dB, culori per tema, knob-uri fara liniute)
+- DSP: Dynamic Range semnat -30..+30 dB (negativ = compresie, pozitiv = expansiune), pastilele Compress/Expand si Ceiling scoase din UI si din DSP (ceilingDb fix 30; parametrii raman in APVTS doar pentru compatibilitate cu sesiuni vechi). Threshold -90..0 dB, Auto real (urmareste media lenta ~2 s a detectorului, +1 dB).
+- Migrare automata a sesiunilor / preseturilor vechi (atribut `dynSigned`): Range = Mode==Expand ? +R : -R.
+- Attack / Release: centru (50%) = Auto (flag-urile existente dynAttAuto/dynRelAuto), in afara centrului = manual; revenirea in centru = Auto.
+- Inspector: FILTER | LEVEL (gain + inel Range verde) | DYNAMICS (Threshold slider cu lumina de nivel + bara GR, Attack, Release, Ratio slider); SOLO sus (T / N / ambele); nod combinat = un singur set de controale care scrie in ambele fluxuri; fluxul se alege automat dupa nodul/knob-ul selectat. Fara minigrafice, fara Details.
+- Culori: Transient magenta, Tonal albastru, per tema (Palette::trans / tonal); `transColour` / `tonalColour`.
+- Knob-uri: fara liniuta, doar arc luminos; punct mic la valoarea neutra (bipolar sau Auto la centru).
+- Grafic: animatia dinamicii pleaca de la linia 0 dB spre nod (linie subtire + bila), cap la limita corecta pentru compresie/expansiune.
+- De testat in FL: preset vechi cu Expand / Compress, Auto threshold pe sidechain extern, Attack/Release Auto <-> manual, nod combinat cu dinamica, solo T/N/ambele, teme (mai ales Neon Magenta si Daylight), text in panoul de 648 px (RO), pozitionarea panoului mai inalt (274 px) la fereastra minima.

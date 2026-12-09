@@ -357,6 +357,7 @@ public:
         std::function<juce::String(float)> fmt;
         std::function<bool(const juce::String&, double&)> parse;
         PH autoParam;                                  // optional "A" auto toggle
+        bool centreAuto = false;                       // Auto = knob at 50 %: no AUTO pill, dragging away from the centre switches Auto off, returning to the centre switches it back on
         std::function<bool()> enabledFn;               // greyed out when false
         std::function<void(float oldV, float newV)> onChanged;  // used for multi-band propagation
         std::function<void()> onCommit;
@@ -389,20 +390,24 @@ public:
         juce::Path tk; tk.addCentredArc(cx, cy, rad, rad, 0.0f, start, end, true);
         g.setColour(juce::Colours::white.withAlpha(p.light ? 0.0f : 0.10f)); if (p.light) g.setColour(juce::Colours::black.withAlpha(0.12f));
         g.strokePath(tk, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        const float n = cfg.param.valid() ? cfg.param.norm() : 0.0f;
+        const float n = cfg.centreAuto && aut ? 0.5f : (cfg.param.valid() ? cfg.param.norm() : 0.0f);
         const float ang = start + n * (end - start);
         const auto col = cfg.colour;
         juce::Path va;
-        if (cfg.bipolar) { const float mid = 0.0f; va.addCentredArc(cx, cy, rad, rad, 0.0f, juce::jmin(mid, ang), juce::jmax(mid, ang), true); }
+        if (cfg.bipolar || cfg.centreAuto) { const float mid = 0.0f; va.addCentredArc(cx, cy, rad, rad, 0.0f, juce::jmin(mid, ang), juce::jmax(mid, ang), true); }
         else va.addCentredArc(cx, cy, rad, rad, 0.0f, start, juce::jmax(start + 0.001f, ang), true);
-        g.setColour(aut ? p.green : col);
-        g.strokePath(va, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour(aut && !cfg.centreAuto ? p.green : col);
+        if (!(cfg.centreAuto && aut)) g.strokePath(va, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         // knob cap
         g.setColour(p.panel2.darker(p.light ? 0.0f : 0.15f)); g.fillEllipse(cx - rad + 5, cy - rad + 5, (rad - 5) * 2, (rad - 5) * 2);
         g.setColour(p.line2); g.drawEllipse(cx - rad + 5, cy - rad + 5, (rad - 5) * 2, (rad - 5) * 2, 1.0f);
-        const float pr = rad - 7.0f;
-        g.setColour(aut ? p.green : p.text);
-        g.drawLine(cx + std::sin(ang) * (pr * 0.35f), cy - std::cos(ang) * (pr * 0.35f), cx + std::sin(ang) * pr, cy - std::cos(ang) * pr, 2.0f);
+        // no pointer line: the lit arc is the indicator. Knobs with a neutral point (bipolar, or Auto at the centre) get a small dot there, in the knob's colour
+        // (full strength while Auto is on or the arc is away from the neutral point, dimmed when the value sits exactly on it).
+        if (cfg.bipolar || cfg.centreAuto) {
+            const bool atNeutral = !(cfg.centreAuto && aut) && std::abs(n - 0.5f) < 0.004f;
+            g.setColour(col.withAlpha(atNeutral ? 0.5f : 1.0f));
+            g.fillEllipse(cx - 2.3f, cy - rad - 2.3f, 4.6f, 4.6f);
+        }
         // value + label
         auto tb = b.withTrimmedTop(ring + 1);
         auto vr = tb.removeFromTop(17);
@@ -414,7 +419,7 @@ public:
         }
         g.setColour(p.light ? p.text2 : juce::Colour(0xffB9C3D1).withAlpha(0.92f)); g.setFont(uiBold(10.0f));   // brighter (alpha ~0.85-0.9 of the text colour) and a taller text row: no clipping
         g.drawText(cfg.label.toUpperCase(), tb.removeFromTop(16).expanded(2.0f, 0.0f), juce::Justification::centred, false);
-        if (cfg.autoParam.valid()) {
+        if (cfg.autoParam.valid() && !cfg.centreAuto) {
             auto ar = juce::Rectangle<float>(b.getCentreX() - 12, b.getBottom() - 13, 24, 12);
             g.setColour(aut ? p.green.withAlpha(0.2f) : juce::Colours::black.withAlpha(0.25f)); g.fillRoundedRectangle(ar, 5.0f);
             g.setColour(aut ? p.green : p.text3); g.setFont(uiBold(8.5f)); g.drawText("AUTO", ar, juce::Justification::centred);
@@ -422,16 +427,16 @@ public:
     }
     void resized() override { editor.setBounds(getWidth() / 2 - 29, 47, 58, 14); }
     void mouseDown(const juce::MouseEvent& e) override {
-        if (cfg.autoParam.valid() && e.y > getHeight() - 14) { cfg.autoParam.toggle(); if (cfg.onCommit) cfg.onCommit(); repaint(); return; }
-        if (e.mods.isAltDown() || e.mods.isCommandDown()) { const float o = cfg.param.get(); cfg.param.reset(); if (cfg.onChanged) cfg.onChanged(o, cfg.param.get()); if (cfg.onCommit) cfg.onCommit(); return; }
-        dragging = true; startY = e.y; startN = cfg.param.norm(); startV = cfg.param.get(); cfg.param.begin();
-        if (cfg.autoParam.valid() && cfg.autoParam.getBool()) { cfg.autoParam.commitBool(false); }
+        if (cfg.autoParam.valid() && !cfg.centreAuto && e.y > getHeight() - 14) { cfg.autoParam.toggle(); if (cfg.onCommit) cfg.onCommit(); repaint(); return; }
+        if (e.mods.isAltDown() || e.mods.isCommandDown()) { if (cfg.centreAuto) { cfg.autoParam.commitBool(true); if (cfg.onCommit) cfg.onCommit(); repaint(); return; } const float o = cfg.param.get(); cfg.param.reset(); if (cfg.onChanged) cfg.onChanged(o, cfg.param.get()); if (cfg.onCommit) cfg.onCommit(); return; }
+        dragging = true; startY = e.y; startN = cfg.centreAuto && cfg.autoParam.valid() && cfg.autoParam.getBool() ? 0.5f : cfg.param.norm(); startV = cfg.param.get(); cfg.param.begin();
+        if (cfg.autoParam.valid() && !cfg.centreAuto && cfg.autoParam.getBool()) { cfg.autoParam.commitBool(false); }
     }
     void mouseDrag(const juce::MouseEvent& e) override {
         if (!dragging) return;
         const float sens = e.mods.isShiftDown() ? 700.0f : 170.0f;
         const float old = cfg.param.get();
-        cfg.param.setNorm(startN + (float) (startY - e.y) / sens);
+        applyNorm(startN + (float) (startY - e.y) / sens);
         if (cfg.onChanged) cfg.onChanged(old, cfg.param.get());
     }
     void mouseUp(const juce::MouseEvent&) override { if (dragging) { dragging = false; cfg.param.end(); if (cfg.onCommit) cfg.onCommit(); } }
@@ -444,11 +449,21 @@ public:
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override {
         const float old = cfg.param.get();
         const float step = (e.mods.isShiftDown() ? 0.002f : 0.012f) * (w.deltaY > 0 ? 1.0f : -1.0f);
-        cfg.param.begin(); cfg.param.setNorm(cfg.param.norm() + step); cfg.param.end();
+        cfg.param.begin(); applyNorm((cfg.centreAuto && cfg.autoParam.valid() && cfg.autoParam.getBool() ? 0.5f : cfg.param.norm()) + step); cfg.param.end();
         if (cfg.onChanged) cfg.onChanged(old, cfg.param.get());
         if (cfg.onCommit) cfg.onCommit();
     }
 private:
+    // centreAuto knobs: within +-1 % of the centre = Auto (parameter untouched); anywhere else = manual
+    void applyNorm(float n) {
+        n = juce::jlimit(0.0f, 1.0f, n);
+        if (cfg.centreAuto && cfg.autoParam.valid()) {
+            const bool nearCentre = std::abs(n - 0.5f) < 0.012f;
+            if (nearCentre) { if (!cfg.autoParam.getBool()) cfg.autoParam.commitBool(true); return; }
+            if (cfg.autoParam.getBool()) cfg.autoParam.commitBool(false);
+        }
+        cfg.param.setNorm(n);
+    }
     juce::TextEditor editor; bool dragging = false; int startY = 0; float startN = 0, startV = 0, lastV = -1e9f; bool lastAuto = false, lastEn = true;
     void startEdit() {
         const float v = cfg.param.get();
@@ -462,7 +477,7 @@ private:
             double v = 0.0; bool ok = false;
             if (cfg.parse) ok = cfg.parse(txt, v);
             else { auto t = txt.trim().replace(",", "."); if (t.containsOnly("0123456789.-+")) { v = t.getDoubleValue(); ok = t.isNotEmpty(); } }
-            if (ok) { const float old = cfg.param.get(); cfg.param.commit((float) v); if (cfg.onChanged) cfg.onChanged(old, cfg.param.get()); if (cfg.onCommit) cfg.onCommit(); }
+            if (ok) { const float old = cfg.param.get(); if (cfg.centreAuto && cfg.autoParam.valid() && cfg.autoParam.getBool()) cfg.autoParam.commitBool(false); cfg.param.commit((float) v); if (cfg.onChanged) cfg.onChanged(old, cfg.param.get()); if (cfg.onCommit) cfg.onCommit(); }
         }
         repaint();
     }

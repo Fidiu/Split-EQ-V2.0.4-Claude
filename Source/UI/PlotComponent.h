@@ -167,7 +167,7 @@ public:
         const auto& pr = prefs();
         if (!gl && pr.anPre && specAlive && cleanMain()) fillSpectrum(g, dPre, juce::Colours::white, 0.0f, 0.30f, 1.1f, 0.0f);
         else if (!gl && pr.anPre && specAlive) {
-            if (pr.showN) fillSpectrum(g, dN, pl.sky, dimN ? 0.02f : 0.045f, dimN ? 0.08f : 0.22f, 1.1f, 0.0f);
+            if (pr.showN) fillSpectrum(g, dN, tonalColour(pl), dimN ? 0.02f : 0.045f, dimN ? 0.08f : 0.22f, 1.1f, 0.0f);
             if (pr.showT) fillSpectrum(g, dT, transColour(pl), dimT ? 0.02f : 0.045f, dimT ? 0.08f : 0.22f, 1.1f, 0.0f);
         }
         if (grabA > 0.003f) { juce::Graphics::ScopedSaveState ss(g); g.setColour(juce::Colours::black.withAlpha(0.16f * grabA)); g.fillRect(p); }   // Grab: discreetly darken the area behind the spectrum
@@ -181,12 +181,12 @@ public:
         const bool bypass = fidiu::GlobalTrackingBypassBus::state().load(std::memory_order_relaxed);
         const float bp = bypass ? 0.25f : 1.0f;
         if (pr.showN && pr.showT) strokeSplit(g, pl, bp * dimAll, bypass);   // one main curve that splits into Transient / Tonal only where the shape lives
-        else if (pr.showN) strokeCurve(g, curN, pl.sky, 1.7f, bp * dimAll, bypass, !bypass, 0.06f);
+        else if (pr.showN) strokeCurve(g, curN, tonalColour(pl), 1.7f, bp * dimAll, bypass, !bypass, 0.06f);
         else if (pr.showT) strokeCurve(g, curT, transColour(pl), 1.7f, bp * dimAll, bypass, !bypass, 0.07f);
         // Dynamic Ribbon: the area between the static EQ curve and the live, dynamically modulated curve (no dashed line any more)
         bool liveT_ = false, liveN_ = false;
         for (auto& b : bv) if (b.on) { if (b.dTon && std::abs(b.grT) > 0.05) liveT_ = true; if (b.dNon && std::abs(b.grN) > 0.05) liveN_ = true; }
-        if (!bypass) { if (pr.showN && liveN_) drawRibbon(g, curN, liveN, pl.sky, dimAll); if (pr.showT && liveT_) drawRibbon(g, curT, liveT, transColour(pl), dimAll); }
+        if (!bypass) { if (pr.showN && liveN_) drawRibbon(g, curN, liveN, tonalColour(pl), dimAll); if (pr.showT && liveT_) drawRibbon(g, curT, liveT, transColour(pl), dimAll); }
         g.setOpacity(1.0f);
         drawPreview(g);
         g.restoreState();
@@ -239,13 +239,14 @@ public:
             if (e.mods.isAltDown() && !e.mods.isCtrlDown() && !h.stacked) { auto& b = ps.b[(size_t) h.i]; toggleBandOn(b); selectOnly(h.i); if (host.commit) host.commit(); return; }
             if (e.mods.isCtrlDown() || e.mods.isCommandDown()) selectToggle(h.i);
             else if (!isMulti(h.i)) selectOnly(h.i); else { sel = h.i; if (host.selectionChanged) host.selectionChanged(); }
+            if ((h.s == 0 || h.s == 1) && host.setDynCh) host.setDynCh(h.s);   // the inspector follows the clicked stream (a combined node edits both)
             beginBandDrag(h, pt, e);
             return;
         }
         {   // diamond / dot of a combined node: the band switches to split mode and ONLY that stream follows the drag
             const auto cm = combMarkerAt(pt);
             if (cm.i >= 0) {
-                ps.b[(size_t) cm.i].split.commitBool(true); selectOnly(cm.i);
+                ps.b[(size_t) cm.i].split.commitBool(true); selectOnly(cm.i); if (host.setDynCh) host.setDynCh(cm.s);
                 Handle hh; hh.i = cm.i; hh.s = cm.s; hh.x = cm.x; hh.y = cm.nodeY; hh.stacked = false;
                 beginBandDrag(hh, pt, e); drag.mode = cm.s == 0 ? 'T' : 'N'; drag.s = cm.s; return;
             }
@@ -572,7 +573,7 @@ private:
         };
         if (pr.anPre && specAlive && cleanMain()) add(dPre, juce::Colours::white, 0.0f, 0.30f, 1.1f, 0.0f);
         else if (pr.anPre && specAlive) {
-            if (pr.showN) add(dN, pl.sky, dimN ? 0.02f : 0.045f, dimN ? 0.08f : 0.22f, 1.1f, 0.0f);
+            if (pr.showN) add(dN, tonalColour(pl), dimN ? 0.02f : 0.045f, dimN ? 0.08f : 0.22f, 1.1f, 0.0f);
             if (pr.showT) add(dT, transColour(pl), dimT ? 0.02f : 0.045f, dimT ? 0.08f : 0.22f, 1.1f, 0.0f);
         }
         if (pr.anPost && pr.anPeak && specAlive && cleanMain()) add(dPeak, juce::Colours::white, 0.0f, 0.42f, 1.0f, 0.0f);
@@ -727,7 +728,7 @@ private:
                 const float x = xAt(k); if (!finXY(x, yT[(size_t) k]) || !finXY(x, yN[(size_t) k])) continue;
                 if (!ok) { tp.startNewSubPath(x, yT[(size_t) k]); np.startNewSubPath(x, yN[(size_t) k]); ok = true; } else { tp.lineTo(x, yT[(size_t) k]); np.lineTo(x, yN[(size_t) k]); }
             }
-            if (ok) { strokeGlow(np, pl.amber, pl.sky, xAt(i), xAt(i1), lwMain, 0.15f); strokeGlow(tp, pl.amber, transColour(pl), xAt(i), xAt(i1), lwMain, 0.15f); }
+            if (ok) { strokeGlow(np, pl.amber, tonalColour(pl), xAt(i), xAt(i1), lwMain, 0.15f); strokeGlow(tp, pl.amber, transColour(pl), xAt(i), xAt(i1), lwMain, 0.15f); }
             i = i1 + 1;
         }
         // merged parts: ONE main curve
@@ -812,16 +813,18 @@ private:
         const bool off = !b.on;   // disabled band: the node stays, greyed out
         const auto grey = pl.text3.interpolatedWith(pl.text2, 0.3f);
         const bool comb = h.s == 3;   // combined Transient + Tonal node
-        const auto ring = off ? pl.text2.withAlpha(0.85f) : (h.s == 0 ? transColour(pl) : (h.s == 1 ? pl.sky : juce::Colours::white));
+        const auto ring = off ? pl.text2.withAlpha(0.85f) : (h.s == 0 ? transColour(pl) : (h.s == 1 ? tonalColour(pl) : juce::Colours::white));
         if (selected) { g.setColour((off ? grey : (comb ? pl.amber : c)).withAlpha(0.25f)); g.fillEllipse(h.x - 16, h.y - 16, 32, 32); }
         auto dynInd = [&](int st) {
             const bool dynOn = b.on && (st == 0 ? b.dTon : b.dNon);
             if (!dynOn) return;
             const auto sc = pl.green;   // compression / expansion indicators: the same green as the GPU switch (much better contrast against the orange / blue nodes)
-            const double grS = st == 0 ? b.grT : b.grN, rng = st == 0 ? b.rngT : b.rngN, gStat = hasGain(b.type) ? (st == 0 ? b.tG : b.nG) : 0.0;
+            const double grS = st == 0 ? b.grT : b.grN, rngS = st == 0 ? b.rngT : b.rngN, rng = std::abs(rngS), gStat = hasGain(b.type) ? (st == 0 ? b.tG : b.nG) : 0.0;
             const float amt = (float) std::clamp(std::abs(grS) / std::max(0.5, rng), 0.0, 1.0);
-            // live ball on the dynamic curve (no line to the static node any more)
+            // live ball on the dynamic curve; a thin line anchors it to the 0 dB line, so the movement reads as "from the middle of the graph towards the node" and never sweeps across the windows
             const float yBall = yOf(std::clamp(gStat + grS, -curRange * 8.0, curRange * 8.0));
+            const auto streamC = comb ? pl.amber : (st == 0 ? transColour(pl) : tonalColour(pl));
+            if (finXY(h.x, yBall) && std::abs(grS) > 0.05) { const float y0 = yOf(0.0f); g.setColour(streamC.withAlpha(0.55f)); g.drawLine(h.x, y0, h.x, yBall, 2.0f); g.setColour(streamC.withAlpha(0.85f)); g.fillEllipse(h.x - 2.0f, y0 - 2.0f, 4.0f, 4.0f); }
             // gain-reduction arc (2.5 px) around the node, filled proportionally to |reduction| / range
             juce::Path a0; a0.addCentredArc(h.x, h.y, 12, 12, 0, 0, juce::MathConstants<float>::twoPi, true);
             g.setColour(pl.green.withAlpha(0.25f)); g.strokePath(a0, juce::PathStrokeType(2.5f));
@@ -833,12 +836,12 @@ private:
             }
             // selected band: small horizontal cap at the dynamic limit (gain +- range)
             if (selected) {
-                const double dir = std::abs(grS) > 0.05 ? (grS > 0.0 ? 1.0 : -1.0) : (gStat >= 0.0 ? -1.0 : 1.0);
+                const double dir = rngS < 0.0 ? -1.0 : 1.0;   // compression pulls the gain down, expansion pushes it up
                 const float yCap = yOf(std::clamp(gStat + dir * rng, -curRange * 8.0, curRange * 8.0));
                 if (finXY(h.x, yCap)) { g.setColour(sc.withAlpha(0.75f)); g.fillRoundedRectangle(h.x - 8.0f, yCap - 1.0f, 16.0f, 2.0f, 1.0f); }
             }
         };
-        if (comb) { dynInd(0); dynInd(1); } else if (h.s < 2) dynInd(h.s);
+        if (comb) dynInd(b.dTon ? 0 : 1); else if (h.s < 2) dynInd(h.s);
         if (comb) {
             // yellow, luminous node (the colour of the main curve) with the Transient diamond above and the Tonal dot below
             const auto yel = off ? grey : pl.amber;
@@ -849,7 +852,7 @@ private:
             g.setColour(juce::Colour(0xff0b0a10)); g.setFont(mono(9.0f)); g.drawText(juce::String(h.i + 1), juce::Rectangle<float>(h.x - 8, h.y - 6.5f, 16, 14), juce::Justification::centred);
             const auto hm = combMarkerAt({ hover.x, hover.y }); const float a = (selected || hover.h.i == h.i || hm.i == h.i) ? 0.95f : 0.6f;
             for (int k = 0; k < 2; ++k) {
-                const float my = h.y + (k == 0 ? -kMarkOff : kMarkOff); const bool hot = hm.i == h.i && hm.s == k; const auto mc = off ? grey : (k == 0 ? transColour(pl) : pl.sky);
+                const float my = h.y + (k == 0 ? -kMarkOff : kMarkOff); const bool hot = hm.i == h.i && hm.s == k; const auto mc = off ? grey : (k == 0 ? transColour(pl) : tonalColour(pl));
                 if (hot) { g.setColour(mc.withAlpha(0.28f)); g.fillEllipse(h.x - 10.0f, my - 10.0f, 20.0f, 20.0f); }
                 g.setColour(juce::Colours::black.withAlpha(0.35f * a)); g.fillEllipse(h.x - 7.5f, my - 7.5f, 15.0f, 15.0f);
                 if (k == 0) { juce::Path d; d.addRectangle(-3.8f, -3.8f, 7.6f, 7.6f); const auto t = juce::AffineTransform::rotation(juce::MathConstants<float>::pi / 4).translated(h.x, my);
@@ -1005,7 +1008,7 @@ private:
         g.setColour(juce::Colours::black.withAlpha(0.25f * la)); g.fillEllipse(x - 6.0f, y - 6.0f, 12.0f, 12.0f);
         for (int s = 0; s < 2; ++s) {
             const float cy = y + (s == 0 ? -kMarkOff : kMarkOff); const bool hot = prev.markHover == s; const float r = hot ? 6.2f : 4.6f;
-            const auto col = s == 0 ? transColour(pl) : pl.sky;
+            const auto col = s == 0 ? transColour(pl) : tonalColour(pl);
             g.setColour(juce::Colour(0xff14121a).withAlpha(0.85f * la)); g.fillEllipse(x - 9.0f, cy - 9.0f, 18.0f, 18.0f);
             g.setColour(col.withAlpha((hot ? 1.0f : 0.8f) * la));
             if (s == 0) { juce::Path d; d.addRectangle(-r * 0.78f, -r * 0.78f, r * 1.56f, r * 1.56f); g.fillPath(d, juce::AffineTransform::rotation(juce::MathConstants<float>::pi / 4).translated(x, cy)); }
@@ -1326,7 +1329,7 @@ public:
             bool freeSlot = false; for (int i = 0; i < kNumBands; ++i) if (!bv[(size_t) i].placed) { freeSlot = true; break; }
             m.addItem(isOn ? tr("Disable", "Dezactiveaz\304\203") : tr("Enable", "Activeaz\304\203"), [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) toggleBandOn(ps.b[(size_t) i]); if (host.commit) host.commit(); });
             m.addItem(tr("Invert Gain", "Inverseaz\304\203 c\303\242\310\231tigul"), gain, false, [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && hasGain(ps.b[(size_t) i].type.getInt())) { ps.b[(size_t) i].tGain.commit(-ps.b[(size_t) i].tGain.get()); ps.b[(size_t) i].nGain.commit(-ps.b[(size_t) i].nGain.get()); } if (host.commit) host.commit(); });
-            m.addItem(tr("Make Dynamic", "F\304\203 dinamic\304\203"), [this, bi, stream] { const int ch = stream >= 0 ? stream : (host.dynCh ? host.dynCh() : 1); auto& D = ch == 1 ? ps.b[(size_t) bi].dynN : ps.b[(size_t) bi].dynT; D.on.commitBool(true); if (D.range.get() < 1.0f) D.range.commit(6.0f); if (host.setDynCh) host.setDynCh(ch); if (host.openDynamics) host.openDynamics(); if (host.commit) host.commit(); });
+            m.addItem(tr("Make Dynamic", "F\304\203 dinamic\304\203"), [this, bi, stream] { const int ch = stream >= 0 ? stream : (host.dynCh ? host.dynCh() : 1); auto& D = ch == 1 ? ps.b[(size_t) bi].dynN : ps.b[(size_t) bi].dynT; for (auto* Dp : { &D, &ps.b[(size_t) bi].dynN }) { if (Dp != &D && !isCombined(bi)) continue; Dp->on.commitBool(true); if (std::abs(Dp->range.get()) < 1.0f) Dp->range.commit(-6.0f); } if (host.setDynCh) host.setDynCh(ch); if (host.openDynamics) host.openDynamics(); if (host.commit) host.commit(); });
             if (gain && prefs().showT && prefs().showN) { const bool comb = isCombined(bi); m.addItem(comb ? juce::String::fromUTF8(FIDIU_GLYPH_T FIDIU_GLYPH_N " ") + tr("Split Transient / Tonal", "Separ\304\203 Transient / Tonal") : tr("Combine Transient + Tonal", "Combin\304\203 Transient + Tonal"), [this, bi, stream, comb] { setSplitMode(bi, comb, stream); }); }
             m.addItem(tr("Swap Transient / Tonal", "Schimb\304\203 Transient / Tonal"), gain, false, [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && hasGain(ps.b[(size_t) i].type.getInt())) { const float t = ps.b[(size_t) i].tGain.get(), n = ps.b[(size_t) i].nGain.get(); ps.b[(size_t) i].tGain.commit(n); ps.b[(size_t) i].nGain.commit(t); } if (host.commit) host.commit(); });
             {   // Solo Transient / Tonal / Both (same exclusive behaviour as the node bubble)

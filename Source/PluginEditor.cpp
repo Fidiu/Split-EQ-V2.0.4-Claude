@@ -228,7 +228,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     host.toast = [this](const juce::String& s) { toast(s); };
     host.hint = [this](const juce::String& s) { hintText = s; repaint(); };
     host.dynCh = [this] { return panelPtr ? panelPtr->dynCh : 1; };
-    host.setDynCh = [this](int c) { if (panelPtr) panelPtr->dynCh = c; };
+    host.setDynCh = [this](int c) { if (panelPtr) panelPtr->setStream(c); };
     plot = std::make_unique<PlotComponent>(proc, ps, analyzer, scene, host);
     plot->setThemeIndex(fidiu::ui::sanitizeThemeIndex(proc.uiTheme.load()));
     root->addAndMakeVisible(*plot);
@@ -249,7 +249,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
 
     // chips over the plot
     chT.setButtonText(tr("Transient", "Transient")); chT.accent(transColour(pal())); chT.dot([] { return transColour(pal()); }); chT.diamondDot();
-    chN.setButtonText(tr("Tonal", "Tonal")); chN.accent(pal().sky); chN.dot([] { return pal().sky; });
+    chN.setButtonText(tr("Tonal", "Tonal")); chN.accent(tonalColour(pal())); chN.dot([] { return tonalColour(pal()); });
     chMask.setButtonText(tr("Masking", "Mascare")); chMask.accent(pal().violet);
     chGpu.accent(pal().green); chGpu.setTooltip(tr("Render the analyzer on the GPU (OpenGL). Lowest CPU load; switches off automatically if the driver or another plug-in has problems.", "Randare analizor pe GPU (OpenGL). Consum CPU minim; se opre\310\231te automat dac\304\203 driverul sau alt plug-in are probleme."));
     chCpu.accent(pal().amber); chCpu.setTooltip(tr("Render everything on the CPU. Safest next to other plug-ins (e.g. Pro-Q 4).", "Randare doar pe CPU. Cea mai sigur\304\203 al\303\242turi de alte plug-in-uri (ex. Pro-Q 4)."));

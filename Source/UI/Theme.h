@@ -23,18 +23,16 @@ struct Palette {
     juce::Colour page, bg, panel, panel2, raise, plot, plotTop, line, line2, text, text2, text3;
     juce::Colour amber, sky, green, coral, violet, silver, grid, grid2;
     bool light = false;
+    juce::Colour trans, tonal;   // stream identity colours (Transient / Tonal), tuned per theme; set at the end of makePalette
 };
 
 // Glyphs used in menus and labels: diamond = Transient, dot = Tonal (UTF-8 as octal escapes)
 #define FIDIU_GLYPH_T "\342\227\206"
 #define FIDIU_GLYPH_N "\342\227\217"
 
-// Transient colour: a warm orange derived from the theme's amber (hue shifted), so it is never mistaken for the yellow main curve. Tonal keeps `sky`.
-inline juce::Colour transColour(const Palette& p) {
-    float h = 0, s = 0, b = 0; p.amber.getHSB(h, s, b);
-    h = std::fmod(h - 0.082f + 1.0f, 1.0f);
-    return juce::Colour::fromHSV(h, juce::jmin(1.0f, s * 1.04f), juce::jmin(1.0f, b * 1.02f), 1.0f);
-}
+// Stream colours: Transient = magenta / pink, Tonal = sky blue (per theme: see makePalette). Combined node = yellow (amber), dynamics = green.
+inline juce::Colour transColour(const Palette& p) { return p.trans; }
+inline juce::Colour tonalColour(const Palette& p) { return p.tonal; }
 
 inline Palette makePalette(int idx) {
     using C = juce::Colour;
@@ -90,6 +88,20 @@ inline Palette makePalette(int idx) {
                   h(0xffe600), h(0x00d9ff), h(0x6dff3d), h(0xff4d6a), h(0xc27bff), h(0xeaf7e7),
                   C::fromFloatRGBA(0.5f, 1.0f, 0.2f, .06f), C::fromFloatRGBA(0.5f, 1.0f, 0.2f, .13f), false };
             break;
+    }
+    {   // stream colours per theme (Transient magenta, Tonal sky); Neon Magenta swaps Transient to a violet-lilac so it stays apart from the theme's own magenta
+        using C = juce::Colour; auto hx = [](uint32_t v) { return C(0xff000000u | v); };
+        switch (sanitizeThemeIndex(idx)) {
+            default:
+            case 0: p.trans = hx(0xff4fa3); p.tonal = hx(0x4cc2ff); break;
+            case 1: p.trans = hx(0xf2559c); p.tonal = hx(0x38bdf8); break;
+            case 2: p.trans = hx(0xff5aa8); p.tonal = hx(0x4cc2ff); break;
+            case 3: p.trans = hx(0xff4fa3); p.tonal = hx(0x5ad1ff); break;
+            case 4: p.trans = hx(0xd0207c); p.tonal = hx(0x0878b3); break;   // Daylight: darker, readable on light panels
+            case 5: p.trans = hx(0xff3dac); p.tonal = hx(0x00e5ff); break;
+            case 6: p.trans = hx(0xc58bff); p.tonal = hx(0x4dd8ff); break;
+            case 7: p.trans = hx(0xff4fa3); p.tonal = hx(0x00d9ff); break;
+        }
     }
     return p;
 }

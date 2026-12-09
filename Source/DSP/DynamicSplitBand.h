@@ -40,8 +40,9 @@ struct BandDynParams {
     bool enabled = false;
     DynamicsMode mode = DynamicsMode::Compress;
     double rangeDb = 6.0;
-    double ceilingDb = 18.0;
+    double ceilingDb = 30.0;      // legacy: no longer exposed; the signed Range (-30..+30 dB) is the only limit
     double thresholdDb = -18.0;
+    bool threshAuto = false;      // Auto threshold: follows the slow average level of the detector
     double ratio = 3.0;
     double attackMs = 12.0;
     double releaseMs = 110.0;
@@ -547,6 +548,7 @@ public:
         paramSmooth = 1.0 - std::exp(-1.0 / std::max(1.0, 0.006 * sr));  // 6 ms smooth parameter tracking
         enableSmooth = 1.0 - std::exp(-1.0 / std::max(1.0, 0.007 * sr)); // 7 ms smooth enable crossfade
         dynSmooth = 1.0 - std::exp(-1.0 / std::max(1.0, 0.002 * sr));    // 2 ms anti-ripple GR smoother
+        autoThrCoef = 1.0 - std::exp(-1.0 / std::max(1.0, 2.0 * sr));      // Auto threshold: ~2 s average
         topologyStep = 1.0 / std::max(16.0, 0.0035 * sr);                // 3.5 ms linear fade-out/in on topology switch
         initialized = false;
         reset();
@@ -745,11 +747,18 @@ public:
 
             const double envRms = std::sqrt(std::max(0.0, envEnergyTrans));
             const double envDb = 20.0 * std::log10(std::max(1e-7, envRms));
-            const double ceilCap = std::clamp(transDynParams.ceilingDb, 0.0, 18.0);
-            const double gr = computeSoftKneeGr(envDb, transDynParams.thresholdDb, transDynParams.ratio, transDynParams.rangeDb, ceilCap);
-            const double targetDyn = (transDynParams.mode == DynamicsMode::Compress) ? -gr : gr;
+            lastTransEnvDb = envDb;
+            double thrDb = transDynParams.thresholdDb;
+            if (transDynParams.threshAuto) {   // Auto: threshold rides the slow average of the detector level (about 2 s), only while there is signal
+                if (envDb > -85.0) autoTransThrDb += (envDb - autoTransThrDb) * autoThrCoef;
+                thrDb = std::clamp(autoTransThrDb + 1.0, -80.0, -2.0);
+            }
+            // Signed Range: negative = compression (gain falls when the level exceeds the threshold), positive = expansion (gain rises when it does)
+            const double rngAbs = std::min(std::abs(transDynParams.rangeDb), 30.0);
+            const double gr = computeSoftKneeGr(envDb, thrDb, transDynParams.ratio, rngAbs, 30.0);
+            const double targetDyn = (transDynParams.rangeDb < 0.0) ? -gr : gr;
             smoothTransDynDb += (targetDyn - smoothTransDynDb) * dynSmooth;
-            smoothTransDynDb = std::clamp(smoothTransDynDb, -ceilCap, ceilCap);
+            smoothTransDynDb = std::clamp(smoothTransDynDb, -30.0, 30.0);
             lastTransGainDeltaDb = smoothTransDynDb;
         } else {
             smoothTransDynDb += (0.0 - smoothTransDynDb) * dynSmooth;
@@ -780,11 +789,18 @@ public:
 
             const double envRms = std::sqrt(std::max(0.0, envEnergyTonal));
             const double envDb = 20.0 * std::log10(std::max(1e-7, envRms));
-            const double ceilCap = std::clamp(tonalDynParams.ceilingDb, 0.0, 18.0);
-            const double gr = computeSoftKneeGr(envDb, tonalDynParams.thresholdDb, tonalDynParams.ratio, tonalDynParams.rangeDb, ceilCap);
-            const double targetDyn = (tonalDynParams.mode == DynamicsMode::Compress) ? -gr : gr;
+            lastTonalEnvDb = envDb;
+            double thrDb = tonalDynParams.thresholdDb;
+            if (tonalDynParams.threshAuto) {   // Auto: threshold rides the slow average of the detector level (about 2 s), only while there is signal
+                if (envDb > -85.0) autoTonalThrDb += (envDb - autoTonalThrDb) * autoThrCoef;
+                thrDb = std::clamp(autoTonalThrDb + 1.0, -80.0, -2.0);
+            }
+            // Signed Range: negative = compression (gain falls when the level exceeds the threshold), positive = expansion (gain rises when it does)
+            const double rngAbs = std::min(std::abs(tonalDynParams.rangeDb), 30.0);
+            const double gr = computeSoftKneeGr(envDb, thrDb, tonalDynParams.ratio, rngAbs, 30.0);
+            const double targetDyn = (tonalDynParams.rangeDb < 0.0) ? -gr : gr;
             smoothTonalDynDb += (targetDyn - smoothTonalDynDb) * dynSmooth;
-            smoothTonalDynDb = std::clamp(smoothTonalDynDb, -ceilCap, ceilCap);
+            smoothTonalDynDb = std::clamp(smoothTonalDynDb, -30.0, 30.0);
             lastTonalGainDeltaDb = smoothTonalDynDb;
         } else {
             smoothTonalDynDb += (0.0 - smoothTonalDynDb) * dynSmooth;
@@ -896,6 +912,8 @@ public:
         o[7] = (double) static_cast<int>(activeTransStereoMode); o[8] = (double) static_cast<int>(activeTonalStereoMode); o[9] = 0.0;
     }
 
+    double getTransientEnvDb() const noexcept { return lastTransEnvDb; }
+    double getTonalEnvDb() const noexcept { return lastTonalEnvDb; }
     double getTransientGainDeltaDb() const noexcept { return lastTransGainDeltaDb; }
     double getTonalGainDeltaDb() const noexcept { return lastTonalGainDeltaDb; }
     double getGainDeltaDb() const noexcept {
@@ -1121,6 +1139,7 @@ private:
     double smoothTonalDynDb = 0.0;
     double lastTransGainDeltaDb = 0.0;
     double lastTonalGainDeltaDb = 0.0;
+    double lastTransEnvDb = -120.0, lastTonalEnvDb = -120.0, autoTransThrDb = -30.0, autoTonalThrDb = -30.0, autoThrCoef = 1.0e-5;
     double soloMakeupGain = 1.0;
     std::array<CascadedFilter64, 2> transFilter;
     std::array<CascadedFilter64, 2> tonalFilter;

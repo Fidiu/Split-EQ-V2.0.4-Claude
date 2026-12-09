@@ -118,6 +118,8 @@ public:
     std::array<std::atomic<float>, fidiu::kNumBands> bandGainReductionDb;
     std::array<std::atomic<float>, fidiu::kNumBands> bandTransGrDb;
     std::array<std::atomic<float>, fidiu::kNumBands> bandTonalGrDb;
+    std::array<std::atomic<float>, fidiu::kNumBands> bandTransLvlDb;   // detector level (dB) per band / stream, for the threshold slider's light
+    std::array<std::atomic<float>, fidiu::kNumBands> bandTonalLvlDb;
 
     std::shared_ptr<std::atomic<bool>> getAliveToken() const noexcept { return aliveToken; }
 
