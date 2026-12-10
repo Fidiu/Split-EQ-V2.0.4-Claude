@@ -138,18 +138,21 @@ public:
     std::function<void()> onLayoutChange;
     void setStream(int c) { c = c == 1 ? 1 : 0; if (dynCh == c) return; dynCh = c; rebind(); layoutNow(); repaint(); }
 
-    // Constant height. Closed: header + FREQ / Q / GAIN hugging the left edge. Open (» / «): the dynamics part on the right (Threshold, Sidechain, Ratio, Attack, Release).
-    // The closed width follows the header: the Stereo button is as wide as its short name (Stereo, L, R, Mid, Side, P/W).
-    static constexpr int kArrow = 8, kH = 200, kW = 660;
+    // Compact "bell" inspector (136 px high silhouette). Closed: [power | type | Stereo / slope] FREQ GAIN(s) Q [nav / close / solo]. Open (» / «): the Dynamics plate is INSERTED
+    // between the gain knob(s) and Q (Q and the right wing slide 262 px to the right), so the whole inspector stays in view. All x values are relative to the left edge of the shape.
+    static constexpr int kPad = 12, kH = 152, kShapeBottom = 136, kShapeTop = 9, kPlate = 222, kShift = 262, kWing = 118;
+    struct Geo { int F, G0, G1, Q, bx, x0p, rw, W; };
+    Geo geo() const {
+        Geo r; const bool comb = combinedNow(); r.F = 214; r.G0 = 287; r.G1 = comb ? 287 : 371; const int Qc = comb ? 360 : 444;
+        r.bx = comb ? r.G0 + 38 : (r.G0 + r.G1) / 2 - 15; r.x0p = r.G1 + 56; r.Q = Qc + (dynOpen ? kShift : 0); r.rw = r.Q + 35; r.W = r.rw + kWing; return r;
+    }
     int stereoBtnW() const { return (int) std::ceil(uiSemi(12.0f).getStringWidthFloat(stereoName())) + 46; }
-    int hdrBtnX() const { return 92 + stereoBtnW() + 4; }                        // x of the » / « button
-    int closedWidth() const { return juce::jmax(288, hdrBtnX() + 30 + 2 + 108); }   // » + the navigation block (108 px) + the margin
-    int rightX() const { return kLevelX + (combinedNow() ? 1 : 2) * FGainKnob::kW + 4; }   // where the dynamics part starts (after the gain knob(s))
-    int wantedWidth() const { return dynOpen ? juce::jmax(closedWidth(), rightX() + 228) : closedWidth(); }
+    int wantedWidth() const { return geo().W + 2 * kPad + 2; }
     int wantedHeight() const { return kH; }
+    int shapeWidth() const { return geo().W; }
     bool scOpen = false;      // legacy flag (the Settings toggle was removed); kept so a rebuild snapshot stays valid
     void setScOpen(bool o) { scOpen = o; }
-    void setArrowX(int x) { arrowX = x; repaint(); }
+    void setArrowX(int) {}   // the inspector no longer points at the node (it is anchored under the -30 dB line)
     float bandAlpha() const { return ps.b[(size_t) plot.sel].on.getBool() ? 1.0f : 0.8f; }
     void setPassThrough(bool b) { passThrough = b; }
 
@@ -196,103 +199,116 @@ public:
     int stereoCh = 0;         // 0 = Transient stream, 1 = Tonal stream (shared with the stereo popover)
     PH& dynOnParam() { return dynParams().on; }
 
-    PopCard::ShadowCache shadowCache;   // per instance (no DLL-level static images)
-    static bool gradOkLocal(float y1, float y2) noexcept { return std::isfinite(y1) && std::isfinite(y2) && std::abs(y2 - y1) >= 1.0f; }
+    juce::Path shapePath; juce::Image shadowImg; int shadowW = -1;
+    // silhouette: a convex arch (single power-law arc, tangent-continuous into the rounded corners); open: the arch has a plateau over the Dynamics plate
+    static juce::Path makeShape(float W, float c, float xp) {
+        const float X0 = 1.0f, X1 = W + 1.0f, yT = (float) kShapeTop, A = 22.0f, q = 2.2f, yBc = (float) kShapeBottom, B = 6.0f, rt = 40.0f, rb = 16.0f, k = 0.62f;
+        auto u = [&](float x) { if (x < c) return (c - x) / juce::jmax(1.0f, c - X0); if (x <= xp) return 0.0f; return (x - xp) / juce::jmax(1.0f, X1 - xp); };
+        auto top = [&](float x) { return yT + A * std::pow(u(x), q); };
+        auto yb = [&](float x) { return yBc - B * std::pow(u(x), q); };
+        auto sl = [&](auto f, float x) { return (f(x + 1.0f) - f(x - 1.0f)) * 0.5f; };
+        const float xl = X0 + rt, xr = X1 - rt, bl = X0 + rb, br = X1 - rb;
+        juce::Path d; d.startNewSubPath(xl, top(xl));
+        for (float x = xl + 4.0f; x < xr; x += 4.0f) d.lineTo(x, top(x));
+        d.lineTo(xr, top(xr)); float m = sl(top, xr);
+        d.cubicTo(xr + k * rt, top(xr) + k * rt * m, X1, top(xr) + rt - k * rt, X1, top(xr) + rt);
+        d.lineTo(X1, yb(br) - rb); m = sl(yb, br);
+        d.cubicTo(X1, yb(br) - rb + k * rb, br + k * rb, yb(br) + k * rb * m, br, yb(br));
+        for (float x = br - 4.0f; x > bl; x -= 4.0f) d.lineTo(x, yb(x));
+        d.lineTo(bl, yb(bl)); m = sl(yb, bl);
+        d.cubicTo(bl - k * rb, yb(bl) - k * rb * m, X0, yb(bl) - rb + k * rb, X0, yb(bl) - rb);
+        d.lineTo(X0, top(xl) + rt); m = sl(top, xl);
+        d.cubicTo(X0, top(xl) + rt - k * rt, xl - k * rt, top(xl) - k * rt * m, xl, top(xl));
+        d.closeSubPath(); return d;
+    }
+    void buildShape() {
+        const auto g = geo(); const float c = (float) (g.G0 + g.G1) * 0.5f, xp = dynOpen ? (float) (g.x0p + kPlate + 30) : c;
+        shapePath = makeShape((float) g.W, c, xp); shapePath.applyTransform(juce::AffineTransform::translation((float) kPad, 0.0f));
+        const int w = getWidth(), h = getHeight();
+        if (w > 4 && h > 4 && (w != shadowW || dynOpen != shadowOpen || lastShadowComb != combinedNow())) {   // the soft drop shadow is rendered once per shape, not on every repaint
+            shadowW = w; shadowOpen = dynOpen; lastShadowComb = combinedNow();
+            shadowImg = juce::Image(juce::Image::ARGB, w, h, true); juce::Graphics sg(shadowImg);
+            juce::DropShadow(juce::Colours::black.withAlpha(0.50f), 11, { 0, 8 }).drawForPath(sg, shapePath);
+        }
+    }
+    bool shadowOpen = false, lastShadowComb = false;
     void paint(juce::Graphics& g) override {
         const auto& p = pal();
-        auto card = getLocalBounds().toFloat().withTrimmedTop((float) kArrow).reduced(1.0f);
-        PopCard::paintShadow(g, card.toNearestInt().reduced(2), 14, 1.0f, shadowCache);
-        {   // floating console: #121317 at 92 %, with a subtle vertical glass gradient (a touch lighter on top)
-            const auto base = frostedBase(p.light, p.panel2).withAlpha(0xEB / 255.0f);
-            if (gradOkLocal(card.getY(), card.getBottom())) g.setGradientFill(juce::ColourGradient(base.brighter(p.light ? 0.0f : 0.07f), 0.0f, card.getY(), base.darker(p.light ? 0.0f : 0.10f), 0.0f, card.getBottom(), false));
-            else g.setColour(base);
-            g.fillRoundedRectangle(card, 14.0f);
-        }
-        const auto edge = p.light ? juce::Colours::black.withAlpha(0.12f) : juce::Colours::white.withAlpha(0.12f);
-        g.setColour(edge); g.drawRoundedRectangle(card, 14.0f, 1.0f);
-        // Top ambient glow + rim light taken from the selected band's colour (soft reflection on the upper edge)
-        if (card.getWidth() > 2.0f && card.getHeight() > 2.0f && plot.sel >= 0 && plot.sel < kNumBands) {
-            const auto glowC = bandColour(plot.sel); const float cy0 = card.getY(), cx0 = card.getX(), cx1 = card.getRight();
-            if (std::isfinite(cy0) && std::isfinite(cx0) && std::isfinite(cx1)) {
-                juce::Graphics::ScopedSaveState ss(g);
-                juce::Path rr; rr.addRoundedRectangle(card, 14.0f); g.reduceClipRegion(rr);
-                if (cy0 + 22.0f - cy0 >= 1.0f) {
-                    g.setGradientFill(juce::ColourGradient(glowC.withAlpha(0.16f), 0.0f, cy0, glowC.withAlpha(0.0f), 0.0f, cy0 + 22.0f, false));
-                    g.fillRect(cx0, cy0, card.getWidth(), 22.0f);
-                }
-                const float rx0 = cx0 + 14.0f, rx1 = cx1 - 14.0f;
-                if (rx1 - rx0 >= 2.0f) {
-                    juce::ColourGradient rim(glowC.withAlpha(0.0f), rx0, 0.0f, glowC.withAlpha(0.0f), rx1, 0.0f, false);
-                    rim.addColour(0.5, glowC.withAlpha(0.60f));
-                    g.setGradientFill(rim); g.fillRect(rx0, cy0, rx1 - rx0, 1.0f);
-                }
+        if (shapePath.isEmpty()) buildShape();
+        if (shadowImg.isValid()) g.drawImageAt(shadowImg, 0, 0);
+        const auto base = frostedBase(p.light, p.panel2).withAlpha(0.74f);   // frosted glass without real blur: translucent, the spectrum shows through
+        g.setGradientFill(juce::ColourGradient(base.brighter(p.light ? 0.0f : 0.07f), 0.0f, (float) kShapeTop, base.darker(p.light ? 0.0f : 0.10f), 0.0f, (float) kShapeBottom, false));
+        g.fillPath(shapePath);
+        const auto bc = bandColour(plot.sel); const auto hi = p.light ? juce::Colours::black : juce::Colours::white;
+        {   juce::Graphics::ScopedSaveState ss(g); g.reduceClipRegion(shapePath);
+            g.setGradientFill(juce::ColourGradient(hi.withAlpha(0.07f), 0.0f, (float) kShapeTop, hi.withAlpha(0.0f), 0.0f, (float) kShapeTop + 26.0f, false));   // top highlight
+            g.fillRect(0.0f, (float) kShapeTop, (float) getWidth(), 26.0f);
+            if (dynOpen) {   // the Dynamics plate: a slightly different tint (band colour at 10 %), chevron edge towards GAIN, wavy S-curve edge towards Q
+                const auto gg = geo(); const float xl = (float) (kPad + gg.x0p - 6), xr = (float) (kPad + gg.x0p + kPlate);
+                juce::Path pl; pl.startNewSubPath(xl + 14, -10); pl.lineTo(xl, 66); pl.lineTo(xl + 14, 80); pl.lineTo(xl + 14, 150); pl.lineTo(xr + 30, 150);
+                pl.cubicTo(xr + 42, 110, xr + 16, 90, xr + 28, 70); pl.cubicTo(xr + 40, 50, xr + 18, 20, xr + 32, -10); pl.closeSubPath();
+                g.setColour(bc.withAlpha(0.10f)); g.fillPath(pl);
+                juce::Path e1; e1.startNewSubPath(xl + 14, -10); e1.lineTo(xl, 66); e1.lineTo(xl + 14, 80); e1.lineTo(xl + 14, 150);
+                juce::Path e2; e2.startNewSubPath(xr + 30, 150); e2.cubicTo(xr + 42, 110, xr + 16, 90, xr + 28, 70); e2.cubicTo(xr + 40, 50, xr + 18, 20, xr + 32, -10);
+                g.setColour(hi.withAlpha(0.12f)); g.strokePath(e1, juce::PathStrokeType(1.0f)); g.strokePath(e2, juce::PathStrokeType(1.0f));
             }
         }
-        // arrow
-        if (arrowX >= 0) {
-            juce::Path a; const float ax = (float) juce::jlimit(30, getWidth() - 30, arrowX);
-            a.startNewSubPath(ax - 7, (float) kArrow + 1.0f); a.lineTo(ax, 1.5f); a.lineTo(ax + 7, (float) kArrow + 1.0f); a.closeSubPath();
-            g.setColour(frostedBase(p.light, p.panel2).withAlpha(0xEB / 255.0f)); g.fillPath(a); g.setColour(edge); g.strokePath(a, juce::PathStrokeType(1.0f));
-            g.setColour(p.panel2.brighter(p.light ? 0.0f : 0.14f)); g.fillRect(ax - 6.0f, (float) kArrow + 0.5f, 12.0f, 2.0f);
+        {   // rim light: white with 35 % of the band colour, bright on top, quiet in the middle, a faint return at the bottom
+            auto rc = [&](float a) { return hi.interpolatedWith(bc, 0.35f).withAlpha(a); };
+            juce::ColourGradient rim(rc(0.42f), 0.0f, (float) kShapeTop, rc(0.12f), 0.0f, (float) kShapeBottom, false); rim.addColour(0.5, rc(0.06f));
+            g.setGradientFill(rim); g.strokePath(shapePath, juce::PathStrokeType(1.0f));
         }
-        // header row: band number dot + multi count
-        const auto bc = bandColour(plot.sel);
-        auto nav = navArea(); g.setColour(bc); g.fillEllipse(nav.getCentreX() - 10.0f, nav.getY() + 0.0f, 20.0f, 20.0f);
+        // band number + multi count
+        auto nav = navArea(); g.setColour(bc); g.fillEllipse(nav.getCentreX() - 10.0f, nav.getY(), 20.0f, 20.0f);
         g.setColour(juce::Colour(0xff0a0a10)); g.setFont(mono(10.5f)); g.drawText(juce::String(plot.sel + 1), juce::Rectangle<float>(nav.getCentreX() - 10.0f, nav.getY(), 20.0f, 20.0f), juce::Justification::centred);
-        if (plot.multiCount() > 1) { g.setColour(p.text3); g.setFont(ui(10.5f)); g.drawText("(" + juce::String(plot.multiCount()) + " " + tr("bands", "benzi") + ")", juce::Rectangle<float>(nav.getX() - 10, nav.getBottom() + 2.0f, nav.getWidth() + 20, 14), juce::Justification::centred); }
+        if (plot.multiCount() > 1) { g.setColour(p.text3); g.setFont(ui(10.5f)); g.drawText("(" + juce::String(plot.multiCount()) + " " + tr("bands", "benzi") + ")", juce::Rectangle<float>(nav.getX() - 10, nav.getY() - 16.0f, nav.getWidth() + 20, 14), juce::Justification::centred); }
         if (!dynOpen) return;
-        const bool comb = combinedNow(); const int rx = rightX(), cx0 = rx + 56;
-        g.setColour(p.line.withAlpha(0.7f)); g.fillRect((float) rx, (float) (kArrow + 40), 1.0f, (float) (kH - kArrow - 52));
-        {   const auto& b = ps.b[(size_t) plot.sel]; const int so = juce::jlimit(0, 2, b.scSource.getInt());
-            g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("SIDECHAIN", cx0, kYTitle, 70, 14, juce::Justification::centredLeft);
-            if (so == 2 && !proc.externalSidechainBusEnabled.load()) { g.setColour(p.coral); g.setFont(mono(10.0f)); g.drawText("External: no input", cx0 + 60, kYTitle, 100, 14, juce::Justification::centredRight); }
-            else {   // the current choice in words, right-aligned on the title row: "In-Band · Split ◆"
-                juce::String v = juce::String(b.scScope.getInt() == 1 ? "In-Band" : "Broadband") + juce::String::fromUTF8(" \xc2\xb7 ") + (so == 0 ? "All" : (so == 1 ? "Split" : "External"));
-                if (so == 1) v += " " + (comb ? juce::String::fromUTF8(FIDIU_GLYPH_T FIDIU_GLYPH_N) : juce::String::fromUTF8(dynStream() == 0 ? FIDIU_GLYPH_T : FIDIU_GLYPH_N));
-                g.setColour(p.text2); g.setFont(uiSemi(10.0f)); g.drawText(v, cx0 + 60, kYTitle, 100, 14, juce::Justification::centredRight); } }
-        g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("RATIO", cx0, kYRatio, 40, 22, juce::Justification::centredLeft);
+        const bool comb = combinedNow(); const auto gg = geo(); const int cx0 = kPad + gg.x0p + 40;
+        {   const auto& b = ps.b[(size_t) plot.sel];
+            if (b.scSource.getInt() == 2 && !proc.externalSidechainBusEnabled.load()) { g.setColour(p.coral); g.setFont(mono(10.0f)); g.drawText("External: no input", cx0, 42, 160, 12, juce::Justification::centredRight); } }
+        g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("RATIO", cx0, 51, 40, 16, juce::Justification::centredLeft);
         {   // which stream the dynamics controls edit: only its symbol, between the ATTACK and RELEASE labels
             const juce::Colour sc = comb ? p.amber : (dynStream() == 0 ? transColour(p) : tonalColour(p));
             const juce::String who = comb ? juce::String::fromUTF8(FIDIU_GLYPH_T FIDIU_GLYPH_N) : juce::String::fromUTF8(dynStream() == 0 ? FIDIU_GLYPH_T : FIDIU_GLYPH_N);
-            g.setColour(sc); g.setFont(uiBold(11.0f)); g.drawText(who, cx0 + 80 - 16, kYKnobs + 47, 32, 16, juce::Justification::centred); }
+            g.setColour(sc); g.setFont(uiBold(11.0f)); g.drawText(who, cx0 + 76 - 16, 117, 32, 16, juce::Justification::centred); }
     }
 
     void resized() override { layoutNow(); }
     void layoutNow() {
-        const bool comb = combinedNow(); const int W = wantedWidth();
-        const int ya = kArrow + 8;                    // header row
-        power.setBounds(12, ya + 4, 20, 20);
-        shape.setBounds(38, ya + 1, 50, 26);
-        stereoBtn.setBounds(92, ya + 1, stereoBtnW(), 26);
-        dynBtn.setBounds(hdrBtnX(), ya + 3, 30, 24);
-        const int navX = W - 12 - 26 - 6 - 64; navAreaX = navX;   // band number, arrows and close sit ~4 px above the button row
-        prev.setBounds(navX, ya, 18, 20); next.setBounds(navX + 46, ya, 18, 20);
-        del.setBounds(W - 12 - 26, ya - 2, 26, 26);
-        // second row: Slope (active on every filter type) and Solo (icons)
-        slopeBtn.setBounds(12, kYSlope, 88, 20); slopeBtn.setEnabled(true); slopeBtn.setAlpha(1.0f);
-        soloSeg.setBounds(106, kYSlope - 1, 84, 22);
-        // knobs: FREQ, Q and GAIN share the same bottom line, and so do ATTACK / RELEASE; GAIN is the biggest
-        kFreq->setBounds(4, kYk + 30, 52, 76); kQ->setBounds(56, kYk + 30, 52, 76);
-        kT->setBounds(kLevelX, kYk, FGainKnob::kW, FGainKnob::kH); kN->setBounds(kLevelX + FGainKnob::kW, kYk, FGainKnob::kW, FGainKnob::kH);
+        const bool comb = combinedNow(); const auto gg = geo(); const int X = kPad;
+        buildShape();
+        power.setBounds(X + 14, 65, 20, 20);
+        shape.setBounds(X + 38, 62, 50, 26);
+        stereoBtn.setBounds(X + 92, 62, stereoBtnW(), 26);
+        slopeBtn.setBounds(X + 12, 96, 88, 22); slopeBtn.setEnabled(true); slopeBtn.setAlpha(1.0f);
+        // knobs: FREQ, GAIN(s), Q share one centre line (the GAIN knob is the biggest)
+        kFreq->setBounds(X + gg.F - 26, 48, 52, 76); kQ->setBounds(X + gg.Q - 26, 48, 52, 76);
+        kT->setBounds(X + gg.G0 - 40, 18, FGainKnob::kW, FGainKnob::kH); kN->setBounds(X + gg.G1 - 40, 18, FGainKnob::kW, FGainKnob::kH);
         kN->setVisible(!comb);
-        powT.setVisible(true);
-        const int rx = rightX(), cx0 = rx + 56;
+        powT.setVisible(true); powT.setBounds(X + gg.G0 - 41, 21, 18, 18);   // Dynamics power per stream, in the top corner of its gain knob
+        powN.setVisible(!comb); powN.setBounds(X + gg.G1 + 23, 21, 18, 18);
+        dynBtn.setBounds(X + gg.bx, 20, 26, 24);
+        // right wing: ‹ n › / close on row 1, Solo on row 2
+        navCx = X + gg.rw + 22;
+        prev.setBounds(navCx - 29, 65, 18, 20); next.setBounds(navCx + 11, 65, 18, 20);
+        del.setBounds(X + gg.W - 38, 62, 26, 26);
+        soloSeg.setBounds(X + gg.rw + 2, 94, 84, 22);
+        // Dynamics plate (between GAIN and Q)
+        const int cx0 = X + gg.x0p + 40;
         for (auto* c : std::initializer_list<juce::Component*> { kThr.get(), kAtk.get(), kRel.get(), kRatio.get(), &scopeSeg, &sourceSeg }) c->setVisible(dynOpen);
-        // Dynamics power per stream, in the corner of its gain knob (Transient top-left, Tonal top-right)
-        powT.setBounds(kLevelX + 40 - 33 - 9 + 1, kYk + 3, 18, 18);
-        powN.setVisible(!comb); powN.setBounds(kLevelX + FGainKnob::kW + 40 + 33 - 9, kYk + 3, 18, 18);
-        kThr->setBounds(rx + 6, kYTitle - 2, 44, 140);
-        scopeSeg.setBounds(cx0, kYTitle + 16, 60, 20); sourceSeg.setBounds(cx0 + 66, kYTitle + 16, 94, 20);
-        kRatio->setBounds(cx0 + 40, kYRatio, 120, 22);
-        kAtk->setBounds(cx0 + 1, kYKnobs, 70, 63); kRel->setBounds(cx0 + 89, kYKnobs, 70, 63);
+        kThr->kTubeH = 100; kThr->setBounds(X + gg.x0p + 12 - 22, 12, 44, 112);
+        scopeSeg.setBounds(cx0, 22, 60, 20); sourceSeg.setBounds(cx0 + 66, 22, 94, 20);
+        kRatio->setBounds(cx0 + 37, 47, 130, 22);
+        kAtk->setBounds(cx0 + 34 - 35, 71, 70, 63); kRel->setBounds(cx0 + 118 - 35, 71, 70, 63);
+        for (auto* c : std::initializer_list<juce::Component*> { &powT, &powN, &dynBtn }) c->toFront(false);
         balloon.toFront(false);
         repaint();
     }
     // hit-testing: the transparent arrow margin must not eat clicks on the plot
-    bool hitTest(int, int y) override { return !passThrough && y >= kArrow - 2; }
+    bool hitTest(int x, int y) override { return !passThrough && shapePath.contains((float) x, (float) y); }
 
 private:
-    static constexpr int kYSlope = kArrow + 8 + 28 + 4, kYk = 76, kLevelX = 108, kYTitle = kArrow + 8 + 30, kYRatio = 89, kYKnobs = 118;
+    int navCx = 0;
     ValueBalloon balloon;   // the hover balloon (name + value) of every knob / slider; declared first so it outlives them
     FidiuSplitEQAudioProcessor& proc; ParamSet& ps; PlotComponent& plot; Hooks hooks;
     std::unique_ptr<FKnob> kFreq, kQ, kAtk, kRel; std::unique_ptr<FGainKnob> kT, kN; std::unique_ptr<FThreshSlider> kThr; std::unique_ptr<FRatioSlider> kRatio;
@@ -300,7 +316,7 @@ private:
             dynBtn{ "", FButton::Mini }, stereoBtn{ "", FButton::Flat }, del{ "", FButton::Icon }, powT{ "", FButton::Power }, powN{ "", FButton::Power };
     int lastStereoW = 0;
     bool lastCombSc = false; int lastDynChSc = -1; juce::String lastTypeName;
-    FSeg soloSeg, scopeSeg, sourceSeg; int arrowX = -1; int navAreaX = 0; bool lastComb = false, lastCut = false, lastAnyDyn = false, passThrough = false; int lastSelSeen = -1;
+    FSeg soloSeg, scopeSeg, sourceSeg; int arrowX = -1; bool lastComb = false, lastCut = false, lastAnyDyn = false, passThrough = false; int lastSelSeen = -1;
 
     int typeNow() const { return ps.b[(size_t) plot.sel].type.getInt(); }
     bool isCutNow() const { const int t = typeNow(); return t == 3 || t == 4; }
@@ -317,7 +333,7 @@ private:
         cp(A.on, B.on); cp(A.range, B.range); cp(A.thresh, B.thresh); cp(A.aThresh, B.aThresh); cp(A.ratio, B.ratio);
         cp(A.attack, B.attack); cp(A.aAtt, B.aAtt); cp(A.release, B.release); cp(A.aRel, B.aRel);
     }
-    juce::Rectangle<float> navArea() const { return { (float) navAreaX + 2.0f, (float) (kArrow + 8), 60.0f, 20.0f }; }
+    juce::Rectangle<float> navArea() const { return { (float) navCx - 30.0f, 65.0f, 60.0f, 20.0f }; }
     void soloPick(int i) {   // 0 = Transient, 1 = Tonal, 2 = both streams (whole band); exclusive across bands, a second click on the active one switches it off
         const int bi = plot.sel; auto& h = ps.b[(size_t) bi];
         const bool wantT = i == 0 || i == 2, wantN = i == 1 || i == 2;
@@ -329,7 +345,7 @@ private:
 
     void stepBand(int d) { plot.stepFreq(d); }   // frequency order, the same as Tab / Shift+Tab
     static std::unique_ptr<juce::Drawable> shapeIcon(int t, juce::Colour c) {
-        juce::Image img(juce::Image::ARGB, 52, 32, true); { juce::Graphics g(img); g.addTransform(juce::AffineTransform::scale(2.0f)); icons::shape(g, juce::Rectangle<float>(2.0f, 2.0f, 22.0f, 12.0f), c, t); }
+        juce::Image img(juce::Image::ARGB, 104, 64, true); { juce::Graphics g(img); g.addTransform(juce::AffineTransform::scale(2.0f)); icons::shape(g, juce::Rectangle<float>(4.0f, 4.0f, 44.0f, 24.0f), c, t); }   // 52 x 32 px in the menu (was 26 x 16: too small to read)
         auto d = std::make_unique<juce::DrawableImage>(); d->setImage(img); d->setTransform(juce::AffineTransform::scale(0.5f)); return d;
     }
     void showTypeMenu() {

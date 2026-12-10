@@ -206,3 +206,79 @@ După fiecare lot de modificări, verifică și actualizează:
 - Power Dynamics pe flux: Transient stânga-sus a knobului, Tonal dreapta-sus, unul singur (ambră) la nod combinat; culoarea fluxului; fără power permanent între inele; click-ul selectează și fluxul. Click dreapta = meniul DAW al parametrului.
 - Partea dreaptă (» / «) strânsă: Sidechain selectoare 60 + 94 px (iconițe mai mici), Ratio fără valoare lângă slider (doar balon), ATTACK / RELEASE apropiate, simbolul fluxului (◆ / ● / ◆●) între etichete în loc de „TRANSIENT"; lățime deschisă = rx + 228.
 - Navigarea ‹ n › și ✕ ridicate cu ~4 px.
+
+## Decizii notate (nimplementate) – 2026-12-10: grafic + formă inspector
+
+### A. Range vertical rezervă banda panoului (în loc de săritura panoului)
+- Linia -30 dB a graficului stă deasupra inspectorului; nodurile/curba EQ nu mai intră sub panou, deci panoul nu mai sare sus (dispare logica `panelAbove` + histerezis din `layoutPanel()`).
+- Banda de jos (200 px panou + marja de jos + pian) e rezervată permanent, nu doar când panoul e deschis (altfel graficul ar sări la fiecare selecție).
+- Spectrul se desenează în continuare pe toată înălțimea, în spatele panoului; doar grila/curba EQ/etichetele dB sunt mapate deasupra panoului (curbele HP/LP pot coborî sub -30 în spatele lui).
+- Valabil pentru toate range-urile (±3/6/12/30): minimul display-ului e mereu deasupra panoului.
+- Fallback ca în Pro-Q 4: sub un prag de înălțime a graficului (~250 px utili pentru EQ deasupra panoului) panoul dispare, banda rezervată se eliberează, graficul ia toată înălțimea; histerezis de câțiva px la prag; rescalare eventual animată ~150 ms. Nodurile se editează din meniul lor / meniul host-ului.
+- Mockup: /tmp/mock5/range1.png (schematic).
+
+### B. Forma inspectorului: varianta 4 (sertar + contur în culoarea benzii), cu TOATE colțurile rotunjite
+- Contur fin (~1.2 px) + strălucire discretă (drop-shadow ~10 px, alpha ~0.33) în culoarea benzii selectate (amber/coral/albastru etc.), sus cu crestătură/săgeată către nod.
+- Modificare față de mockup: și colțurile de jos rotunjite (nu drepte); panoul rămâne plutitor, fără lipire de marginea de jos.
+- Fundal: gradient vertical fin (#191c24 → #121419), hit-test urmează forma, controalele din colțuri păstrate în interiorul razei.
+- Mockup: /tmp/mock5/shape1.png (var. 4 și 6; în mockup colțurile de jos erau drepte).
+
+### C. Inspector mai jos (~158 px în loc de 200) – notat, nimplementat
+- Antet pe un singur rând: power, tip, Stereo, slope, Solo, »/«, nav, ✕. Rândul 2 dispare.
+- Knoburi FREQ/Q/GAIN neschimbate (GAIN 80×108), urcate cu ~30 px; dimensiuni ~486×158 închis, ~546×158 deschis.
+- Deschis: Threshold + Sidechain (selectoare) sus, ATTACK/RELEASE (d=40) și RATIO (slider orizontal) pe rândul de jos; ◆/● între ATTACK și RELEASE.
+- Câștig: ~15% scară verticală EQ la fereastră de 560 px (4,9 → 5,6 px/dB). Combinat cu A (−30 dB deasupra panoului) și forma B.
+- De verificat: "0.0 dB" de deasupra GAIN vs. power Dynamics; panou lângă marginea graficului (săgeata necentrată sub nod).
+- Mockup: /tmp/mock5/compact1.png
+
+### D. Inspector în formă de "clopot/arc" (notat, nimplementat) – 2026-12-10
+- Siluetă simetrică: centrul (FREQ · GAIN · Q, nodul deasupra GAIN) ușor boltit; aripi: stânga = power, tip, Stereo, slope, Solo; dreapta = nav ‹ n ›, ✕, buton "Dynamics »/«".
+- Alegerea utilizatorului: varianta 4 "lentilă discretă" – boltă sus ~14 px, jos ~6 px, înălțime ~136 px, contur cu gradient fin (amber sus → estompat jos) + strălucire discretă; colțurile de sus cu raza mai mare (de ales între 28 și 40 px în loc de 16).
+- Deschis (Dynamics): partea centrală se lărgește în platou (Threshold, Sidechain, ATTACK/RELEASE, RATIO) – ~970 px lățime, înălțime constantă; aripile rămân simetrice. Fără crestătură/săgeată către nod (nodul stă deasupra GAIN).
+- Banda split (2 knoburi GAIN): poziționare de decis. Fallback pentru grafice înguste (<~1000 px) pentru panoul deschis: de decis.
+- Mockupuri: /tmp/mock5/bell1.png, bell2.png, arc1.png, arc2.png.
+- (actualizare D) Utilizatorul a ales 4c: raza colțurilor de sus 40 px, dar linia de sus trebuie să continue în colț fără "umăr/bump": conturul de sus = un singur arc convex (fără inflexiune), colțul pornește pe tangenta curbei (Bézier cubic, nu arc circular). Același principiu jos. Mockup: /tmp/mock5/arc4.png (variantele A exp. 2.2, B exp. 3, C exp. 1.8; de ales).
+- (actualizare D, final aspect) Contur: NU mai amber. Alegere: "Frosted neutru" (var. 1 din glass1.png) cu rim-ul variantei 4, dar mai discret.
+  - Fundal: rgba(24,27,36) translucid; în JUCE fără blur real alpha ~0.72 (cu blur real ~0.58); gradient vertical fin #1b1e27 → #12141a; lumină interioară sus ~6–8% alb, estompată pe primele ~35% din înălțime.
+  - Rim: fir 1 px, gradient vertical alb: sus ~0.42, mijloc ~0.06, jos ~0.12 (mai discret decât 0.55 / 0.08 / 0.18 din var. 4).
+  - Umbră: drop-shadow negru ~0 10 22 alpha 0.5 (fără strălucire galbenă).
+  - Blur real al graficului din spate = etapă ulterioară (imagine cache redusă, doar cât panoul e vizibil); inițial doar translucid.
+  - Forma: silueta A (arc convex, exponent 2.2, colțuri sus 40 px, jos 16 px, tangent-continuu).
+  - Mockup: /tmp/mock5/glass1.png.
+- (actualizare D, rim) Rim-ul preia foarte puțin din culoarea benzii selectate: alb amestecat cu ~20% culoarea benzii (tint = mix(alb, culoare_bandă, 0.2)); opacitățile rămân 0.42/0.06/0.12. Inner highlight rămâne alb. Mockup: /tmp/mock5/glass2.png (amber, albastru, coral, verde).
+- (actualizare D, rim – FINAL) Amestec culoare bandă în rim = 35% (tint = mix(alb, culoare_bandă, 0.35)); comparat cu 22% și 50% în glass3.png / glass4.png. Opacități rim 0.42/0.06/0.12; constanta de amestec trebuie să fie ușor de reglat.
+- (actualizare D, banda split) Alegere: varianta 1 – cele două GAIN alăturate în centru: FREQ · TRANS · TONAL · Q; panou ~712 px (față de 640 combinat), nodul deasupra spațiului dintre cele două GAIN. Etichete "TRANS"/"TONAL" (ca la Pro-Q), față ◆ roz (Transient) și ● albastru (Tonal). Powerul Dynamics Transient sus-stânga primului GAIN, Tonal sus-dreapta celui de-al doilea; de verificat să nu atingă "0.0 dB". Silueta A cu W=712 (c=356). Mockup: /tmp/mock5/split1.png.
+
+### E. Dynamics ca la Pro-Q 4 (notat, nimplementat) – 2026-12-10
+- Referință: clipul utilizatorului cu Pro-Q 4 (27cddcf-...mp4). Butonul cu săgeți duble (» închis, « amber deschis; textul "Dynamics" doar în tooltip) stă sus-dreapta lui GAIN, pe "umărul" panoului, între GAIN și Q (la banda split: între TRANS și TONAL).
+- La click, secțiunea Dynamics (Threshold, Sidechain, ATTACK/RELEASE, RATIO) se INSEREAZĂ între GAIN și Q: Q și aripa dreaptă (navigare, Solo) glisează ~320 px spre dreapta. Secțiunea e o "plăcuță" cu fundal ușor diferit, margine în unghi spre GAIN și margine ondulată (S) spre Q.
+- Nuanța plăcuței împrumută foarte discret culoarea benzii (alpha ~10%); mockup: /tmp/mock5/plate1.png (amber, albastru, coral, verde). Silueta: arc convex centrat deasupra GAIN, cu platou peste secțiunea deschisă (u = 0 între GAIN și capătul plăcuței).
+- Aripile: stânga = power, tip, Stereo, slope; dreapta = nav ‹ n ›, ✕, Solo (rândul 2).
+- Mockupuri: /tmp/mock5/dynbtn2.png, dynbtn3.png.
+- (actualizare E, FINAL) Tinta plăcuței Dynamics = culoarea benzii la 10% opacitate (constantă ușor de reglat; 6–7% dacă se vrea și mai discret, >14% prea colorat). Mockup: /tmp/mock5/plate1.png.
+
+### F. Inspector compact pe lățime, fără fallback (decis 2026-12-10, nimplementat)
+- Inspectorul rămâne ÎNTREG și cu Dynamics deschis: fără etaj deasupra, fără tăiere la margine, fără derulare laterală.
+- Lățimi țintă: combinat 513 px închis / 775 deschis; split 597 închis / 859 deschis (înainte 640/961 și 712/1033).
+- Cum: aripa dreaptă ~118 px (‹ n › la rw..rw+36, ✕ la W-34), Solo mutat în aripa dreaptă pe rândul 2 (aripa stângă: power, tip, Stereo, pantă); spații FREQ/GAIN/Q ~12 px; plăcuța Dynamics 222 px (prag, scope+sursă, Ratio inline 116 px, ATTACK/RELEASE knoburi d38, ◆ jos), tentă = culoarea benzii 10%, chevron spre GAIN, margine ondulată spre Q.
+- Editor min 1180 px => plot ≥ ~1100 px, deci cazul cel mai larg (859) încape cu rezervă.
+- Cardul care acoperă Q = doar plasă de siguranță (practic nefolosit).
+- Mockup de referință: compact2.png.
+
+### G. Alternativă „un singur knob GAIN + chip-uri T/N" (ULTIMA ALTERNATIVĂ, nu se implementează acum; 2026-12-10)
+- DECIZIE CURENTĂ: rămânem pe varianta cu 2 knoburi GAIN (TRANS/TONAL), secțiunea F (lățimi 597 închis / 859 deschis).
+- Alternativa, păstrată doar ca rezervă dacă lățimea devine problemă: un singur knob GAIN + 2 chip-uri sub el (`T +3.0`, `N −2.0`), activ = aprins în culoarea lui (roz ◆ / albastru ●), inactiv estompat dar cu valoarea vizibilă.
+- Urmează ținta activă: power, cifra de deasupra knobului, simbolul din plăcuța Dynamics, setările de Dynamics/range.
+- Lățimi: split 513 închis / 775 deschis (ca Combinat).
+- Întrebări deschise: tragerea nodului pe grafic = ținta activă? Dynamics separat pe T și N?
+- Mockup de referință: single1.png.
+
+## Lot Inspector 4 (implementat 2026-12-10, doar sintaxă verificată, NERULAT în FL) – secțiunile A–F
+- BandPanel.h: siluetă „clopot” (arc convex unic 2.2, colț sus 40 / jos 16, 136 px), sticlă mată (fill ~0.74 + gradient + highlight sus), rim 35 % culoarea benzii, umbră cache-uită (imagine, nu la fiecare repaint). Fără săgeată către nod. hitTest doar în siluetă (marginea transparentă kPad=12 nu mâncă click-uri).
+- Layout compact (coordonate față de marginea siluetei): stânga power/tip/Stereo + slope; FREQ 214, GAIN 287 (split 287+371), Q 360 (split 444); dreapta ‹ n › + ✕ + Solo (rândul 2). Lățimi: combinat 513 / 775, split 597 / 859.
+- Dynamics: buton » / « (galben deschis) sus-dreapta de GAIN (între cele două GAIN la split); plăcuța se INSEREAZĂ între GAIN și Q (+262 px la Q și aripa dreaptă), tentă = culoarea benzii 10 %, margine chevron spre GAIN și S-curve spre Q; conține Threshold (tub 100 px, DynWidgets `kTubeH` acum membru), scope+sursă, Ratio, Attack/Release, simbolul ◆/●. Titlul „SIDECHAIN” scos (rămâne doar avertismentul „External: no input”).
+- PluginEditor.cpp layoutPanel: scoasă săritura `panelAbove`; panoul ancorat jos (scala verticală are deja -R la ~71 % din înălțimea graficului, deci linia -R rămâne deasupra panoului la orice mărime ≥ minim); panoul se ascunde când înălțimea utilă a graficului < 250 px (revine la 270, histerezis).
+- Help (EN+RO) „Panoul benzii” rescris.
+- De verificat în FL: aspect siluetă/sticlă, poziții (Q tick vs buton », ✕ vs ‹ n ›), pragul Threshold față de buton, comportament la resize minim (1180×700, cu pian), plăcuța la split + deschis, hitTest, nod tras sub -R (panoul devine transparent).
+- Rămas: chevron mai pronunțat, centrare arc în starea deschisă, blur real al sticlei (etapă ulterioară), selectarea benzilor suprapuse etc. (restanțele vechi).
+- Meniu tip filtru: simbolurile mărite ~2x (52x32 px în loc de 26x16), Inspector 4 (netestat în FL).

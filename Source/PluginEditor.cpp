@@ -241,7 +241,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     hk.toggleStereoPop = [this](juce::Component& a) { showPop(6, a); };
     panel = std::make_unique<BandPanel>(proc, ps, *plot, hk); panelPtr = panel.get();
     panel->onLayoutChange = [this] { layoutPanel(); };
-    host.panelScreenArea = [this] { return (panel && panel->isVisible() && !panelFx.isClosing()) ? panel->getScreenBounds() : juce::Rectangle<int>(); };
+    host.panelScreenArea = [this] { return (panel && panel->isVisible() && !panelFx.isClosing()) ? panel->getScreenBounds().reduced(BandPanel::kPad, 0).withTrimmedTop(BandPanel::kShapeTop) : juce::Rectangle<int>(); };
     root->addAndMakeVisible(*panel);
     panel->setVisible(false); panelFx.attach(panel.get());   // layoutPanel() fades it in when a band is selected
     panelFx.onTick = [this] { if (panel) panel->setArrowX(juce::jlimit(24, panel->wantedWidth() - 24, (int) panelCx - panel->getX())); };
@@ -439,7 +439,7 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
         const float hx = (float) pb.getX() + hp.x, hy = (float) pb.getY() + hp.y, gap = 30.0f;
         const auto others = plot->otherHandlePoints(bubble->band);
         const juce::Rectangle<float> area = pb.toFloat().reduced(4.0f);
-        const juce::Rectangle<float> pnl = panel->isVisible() ? panel->getBounds().toFloat().expanded(4.0f) : juce::Rectangle<float>();
+        const juce::Rectangle<float> pnl = panel->isVisible() ? panel->getBounds().toFloat().reduced((float) BandPanel::kPad, 0.0f).withTrimmedTop((float) BandPanel::kShapeTop).expanded(4.0f) : juce::Rectangle<float>();
         juce::Rectangle<float> cand[4] = {
             { hx - W * 0.5f, hy - H - gap, (float) W, (float) H }, { hx - W * 0.5f, hy + gap, (float) W, (float) H },
             { hx + gap, hy - H * 0.5f, (float) W, (float) H },    { hx - W - gap, hy - H * 0.5f, (float) W, (float) H } };
@@ -480,24 +480,19 @@ void FidiuSplitEQAudioProcessorEditor::layoutPanel() {
     panelFx.closeMs = 90.0f;
     if (!plot->hasSelection()) { if (panel->isVisible() && !panelFx.isClosing()) panelFx.hide(); return; }
     const int h = panel->wantedHeight(), w = panel->wantedWidth(); const auto pb = plot->getBounds();
-    constexpr int kChipClear = 36;   // the Transient / Tonal / Masking chips and the render switch sit in the top 30 px of the plot: the panel stays below them
+    constexpr int kPad = BandPanel::kPad;   // the component carries a transparent margin around the silhouette (soft shadow)
+    // Like Pro-Q 4: when the plot gets too small the inspector simply disappears (and comes back when there is room again, with hysteresis)
+    {   const float usable = plot->plotRect().getHeight(); const float lim = panelTooSmall ? 270.0f : 250.0f;
+        panelTooSmall = usable < lim;
+        if (panelTooSmall) { if (panel->isVisible() && !panelFx.isClosing()) panelFx.hide(); return; } }
     const float cx = (float) pb.getX() + plot->xCentre(plot->sel);
-    int x = juce::jlimit(pb.getX() + 8, pb.getRight() - 64 - w, (int) cx - w / 2);
-    int y = pb.getBottom() - h - 34 - (prefs().piano ? (int) PlotComponent::kPianoH : 0);
-    // Anchored at the bottom: only X follows the node. When the node comes into the panel's zone (a very negative gain) the panel moves to the top
-    // of the plot instead, with hysteresis so it never jumps back and forth while the node is dragged.
-    bool above = false;
-    {   const auto hp = plot->handlePosition(plot->sel); const float ny = (float) pb.getY() + hp.y;
-        const int yTop = pb.getY() + kChipClear;
-        auto hitY = [&](int ry, float margin) { return ny >= (float) ry - margin && ny <= (float) (ry + h) + margin; };
-        if (!panelAbove && hitY(y, 26.0f) && !hitY(yTop, 26.0f)) panelAbove = true;
-        else if (panelAbove && (!hitY(y, 90.0f) || hitY(yTop, 10.0f))) panelAbove = false;
-        if (panelAbove) { y = yTop; above = true; }
-    }
+    // The inspector is anchored under the range: the -R dB line of the vertical scale sits above it, so a node never has to enter it and the panel never jumps. Only X follows the node.
+    const int sw = w - 2 * kPad - 2;   // width of the silhouette
+    int x = juce::jlimit(pb.getX() + 8, juce::jmax(pb.getX() + 8, pb.getRight() - 64 - sw), (int) cx - sw / 2) - kPad;
+    const int y = pb.getBottom() - BandPanel::kShapeBottom - 34 - (prefs().piano ? (int) PlotComponent::kPianoH : 0);
     panelCx = cx; const juce::Rectangle<int> target(x, y, w, h);
     if (!panel->isVisible() || panelFx.isClosing()) { panelFx.setTarget(target); panelFx.show(0); }   // opening (a hover trigger would pass ~70 ms here)
     else panelFx.setTarget(target);                                                                       // already shown: only the position glides, no new fade-in
-    panel->setArrowX(above || x != juce::jlimit(pb.getX() + 8, pb.getRight() - 64 - w, (int) cx - w / 2) ? -1 : juce::jlimit(24, w - 24, (int) cx - panel->getX()));
 }
 
 // ------------------------------------------------------------------------------------------------ painting

@@ -186,7 +186,7 @@ public:
     explicit FThreshSlider(Cfg c) : cfg(std::move(c)) { setMouseCursor(juce::MouseCursor::UpDownResizeCursor); }
     ~FThreshSlider() override { if (cfg.balloon) cfg.balloon->forget(this); if (dragging) { dragging = false; cfg.thresh.end(); } }
     Cfg cfg;
-    static constexpr int kTubeW = 10, kTubeTop = 10, kTubeH = 120;
+    static constexpr int kTubeW = 10, kTubeTop = 10; int kTubeH = 120;   // the tube height follows the slider (the compact inspector uses 100)
 
     void refresh() {
         const float v = cfg.thresh.get(); const bool a = cfg.autoP.getBool(); const float lv = cfg.levelFn ? cfg.levelFn() : -120.0f; const float gr = cfg.grFn ? cfg.grFn() : 0.0f;
