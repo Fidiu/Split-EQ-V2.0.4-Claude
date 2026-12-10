@@ -24,6 +24,7 @@ public:
         std::function<void()> onSelect;
         std::function<void()> onCommit;
         std::function<juce::String()> subFn;                // optional text under the dyn line (unused when empty)
+        std::function<juce::String()> labelFn;              // label under the knob (default GAIN; TRANS / TONAL on a split band)
         ValueBalloon* balloon = nullptr; std::function<juce::String()> gainTitleFn;
     };
     explicit FGainKnob(Cfg c) : cfg(std::move(c)) {
@@ -63,7 +64,7 @@ public:
         g.setColour(juce::Colours::black.withAlpha(p.light ? 0.10f : 0.42f)); g.strokePath(arcPath(rm, start, end), stB((float) (kOuter - kRingIn)));
         g.setColour(trackC.withMultipliedAlpha(0.5f)); g.strokePath(arcPath((float) (kRingIn + kGrIn) * 0.5f, start, end), stB((float) (kGrIn - kRingIn)));
         const float rn = cfg.range.valid() ? cfg.range.norm() : 0.5f; const float ra = start + rn * (end - start);
-        const auto dynC = p.green.withAlpha(dynOn ? 1.0f : 0.45f);
+        const auto dynC = p.green.withAlpha(dynOn ? 0.85f : 0.40f);   // a little calmer than before (Pro-Q's ring is discreet)
         if (std::abs(rn - 0.5f) > 0.002f) { g.setColour(dynC); g.strokePath(arcPath((float) (kRingIn + kGrIn) * 0.5f, 0.0f, ra), stB((float) (kGrIn - kRingIn))); }
         g.setColour(dynC.withAlpha(std::abs(rn - 0.5f) > 0.002f ? 1.0f : 0.5f)); g.fillEllipse(cx - 1.4f, cy - (float) (kRingIn + kGrIn) * 0.5f - 1.4f, 2.8f, 2.8f);
         {   // gain-reduction lane: from 12 o'clock, left = reduction (same scale as the ring: 30 dB = 135 degrees); the light grows towards the tip (a gradient of brightness, not of colour)
@@ -90,7 +91,7 @@ public:
         } else { g.setColour(cfg.colour); g.drawText(gl, juce::Rectangle<float>(cx - 18, cy - 11, 36, 22), juce::Justification::centred); }
         // label (no value text: the hover balloon shows the value)
         g.setColour(p.light ? p.text2 : juce::Colour(0xffB9C3D1).withAlpha(0.92f)); g.setFont(uiBold(10.0f));
-        g.drawText("GAIN", juce::Rectangle<float>(0.0f, (float) (kCy + kOuter + 1), (float) getWidth(), 16.0f), juce::Justification::centred, false);
+        g.drawText(cfg.labelFn ? cfg.labelFn() : juce::String("GAIN"), juce::Rectangle<float>(0.0f, (float) (kCy + kOuter + 1), (float) getWidth(), 16.0f), juce::Justification::centred, false);
     }
     void resized() override { editor.setBounds(getWidth() / 2 - 30, kCy + kOuter + 1, 60, 16); }
     juce::Rectangle<int> ringRect() const { return juce::Rectangle<int>(getWidth() / 2 - kOuter, kCy - kOuter, kOuter * 2, kOuter * 2); }

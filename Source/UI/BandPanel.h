@@ -47,6 +47,7 @@ public:
             c.onRangeChanged = [this, trans](float) { auto& h = ps.b[(size_t) plot.sel]; auto& D = trans ? h.dynT : h.dynN; if (!D.on.getBool()) D.on.commitBool(true); mirror(); };
             c.onCommit = commitFn; c.balloon = &balloon;
             c.grFn = [this, trans] { return (float) (trans ? proc.bandTransGrDb[(size_t) plot.sel].load() : proc.bandTonalGrDb[(size_t) plot.sel].load()); };
+            c.labelFn = [this, trans] { return combinedNow() ? juce::String("GAIN") : juce::String(trans ? "TRANS" : "TONAL"); };
             c.gainTitleFn = [this, trans] { return combinedNow() ? tr("Gain", "Gain") : (trans ? tr("Transient Gain", "Gain Transient") : tr("Tonal Gain", "Gain Tonal")); };
             auto k = std::make_unique<FGainKnob>(std::move(c)); addAndMakeVisible(*k); return k;
         };
@@ -244,7 +245,7 @@ public:
             g.setGradientFill(juce::ColourGradient(hi.withAlpha(0.07f), 0.0f, (float) kShapeTop, hi.withAlpha(0.0f), 0.0f, (float) kShapeTop + 26.0f, false));   // top highlight
             g.fillRect(0.0f, (float) kShapeTop, (float) getWidth(), 26.0f);
             if (dynOpen) {   // the Dynamics plate: a slightly different tint (band colour at 10 %), chevron edge towards GAIN, wavy S-curve edge towards Q
-                const auto gg = geo(); const float xl = (float) (kPad + gg.x0p - 6), xr = (float) (kPad + gg.x0p + kPlate);
+                const auto gg = geo(); const float xl = (float) (kPad + gg.x0p - 12), xr = (float) (kPad + gg.x0p + kPlate);
                 juce::Path pl; pl.startNewSubPath(xl + 14, -10); pl.lineTo(xl, 66); pl.lineTo(xl + 14, 80); pl.lineTo(xl + 14, 150); pl.lineTo(xr + 30, 150);
                 pl.cubicTo(xr + 42, 110, xr + 16, 90, xr + 28, 70); pl.cubicTo(xr + 40, 50, xr + 18, 20, xr + 32, -10); pl.closeSubPath();
                 g.setColour(bc.withAlpha(0.10f)); g.fillPath(pl);
@@ -265,8 +266,8 @@ public:
         if (!dynOpen) return;
         const bool comb = combinedNow(); const auto gg = geo(); const int cx0 = kPad + gg.x0p + 40;
         {   const auto& b = ps.b[(size_t) plot.sel];
-            if (b.scSource.getInt() == 2 && !proc.externalSidechainBusEnabled.load()) { g.setColour(p.coral); g.setFont(mono(10.0f)); g.drawText("External: no input", cx0, 42, 160, 12, juce::Justification::centredRight); } }
-        g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("RATIO", cx0, 51, 40, 16, juce::Justification::centredLeft);
+            if (b.scSource.getInt() == 2 && !proc.externalSidechainBusEnabled.load()) { g.setColour(p.coral); g.setFont(mono(10.0f)); g.drawText("External: no input", cx0, 43, 160, 11, juce::Justification::centredRight); } }
+        g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("RATIO", cx0, 54, 40, 16, juce::Justification::centredLeft);
         {   // which stream the dynamics controls edit: only its symbol, between the ATTACK and RELEASE labels
             const juce::Colour sc = comb ? p.amber : (dynStream() == 0 ? transColour(p) : tonalColour(p));
             const juce::String who = comb ? juce::String::fromUTF8(FIDIU_GLYPH_T FIDIU_GLYPH_N) : juce::String::fromUTF8(dynStream() == 0 ? FIDIU_GLYPH_T : FIDIU_GLYPH_N);
@@ -285,8 +286,8 @@ public:
         kFreq->setBounds(X + gg.F - 26, 48, 52, 76); kQ->setBounds(X + gg.Q - 26, 48, 52, 76);
         kT->setBounds(X + gg.G0 - 40, 18, FGainKnob::kW, FGainKnob::kH); kN->setBounds(X + gg.G1 - 40, 18, FGainKnob::kW, FGainKnob::kH);
         kN->setVisible(!comb);
-        powT.setVisible(true); powT.setBounds(X + gg.G0 - 41, 21, 18, 18);   // Dynamics power per stream, in the top corner of its gain knob
-        powN.setVisible(!comb); powN.setBounds(X + gg.G1 + 23, 21, 18, 18);
+        powT.setVisible(true); powT.setBounds(X + gg.G0 - 45, 17, 20, 20);   // Dynamics power per stream, in the top corner of its gain knob
+        powN.setVisible(!comb); powN.setBounds(X + gg.G1 + 25, 17, 20, 20);
         dynBtn.setBounds(X + gg.bx, 20, 26, 24);
         // right wing: ‹ n › / close on row 1, Solo on row 2
         navCx = X + gg.rw + 22;
@@ -296,9 +297,9 @@ public:
         // Dynamics plate (between GAIN and Q)
         const int cx0 = X + gg.x0p + 40;
         for (auto* c : std::initializer_list<juce::Component*> { kThr.get(), kAtk.get(), kRel.get(), kRatio.get(), &scopeSeg, &sourceSeg }) c->setVisible(dynOpen);
-        kThr->kTubeH = 100; kThr->setBounds(X + gg.x0p + 12 - 22, 12, 44, 112);
+        kThr->kTubeH = 100; kThr->setBounds(X + gg.x0p + 18 - 22, 12, 44, 112);   // tube centre x0p+18: the handle clears the chevron edge of the plate
         scopeSeg.setBounds(cx0, 22, 60, 20); sourceSeg.setBounds(cx0 + 66, 22, 94, 20);
-        kRatio->setBounds(cx0 + 37, 47, 130, 22);
+        kRatio->setBounds(cx0 + 37, 51, 130, 22);
         kAtk->setBounds(cx0 + 34 - 35, 71, 70, 63); kRel->setBounds(cx0 + 118 - 35, 71, 70, 63);
         for (auto* c : std::initializer_list<juce::Component*> { &powT, &powN, &dynBtn }) c->toFront(false);
         balloon.toFront(false);

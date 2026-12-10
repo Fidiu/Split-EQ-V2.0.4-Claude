@@ -282,3 +282,5 @@ După fiecare lot de modificări, verifică și actualizează:
 - De verificat în FL: aspect siluetă/sticlă, poziții (Q tick vs buton », ✕ vs ‹ n ›), pragul Threshold față de buton, comportament la resize minim (1180×700, cu pian), plăcuța la split + deschis, hitTest, nod tras sub -R (panoul devine transparent).
 - Rămas: chevron mai pronunțat, centrare arc în starea deschisă, blur real al sticlei (etapă ulterioară), selectarea benzilor suprapuse etc. (restanțele vechi).
 - Meniu tip filtru: simbolurile mărite ~2x (52x32 px în loc de 26x16), Inspector 4 (netestat în FL).
+- Corecții după clipurile 20261210-1714/1719 (implementate, doar sintaxă): etichete TRANS / TONAL la split (FGainKnob `labelFn`); plăcuța Dynamics cu marginea stângă la x0p−12 și Threshold mutat +6 px (handle-ul „A” nu mai atinge chevron-ul); butoanele de power Dynamics 20 px, puțin mai sus/în afară; „External: no input” și slider Ratio separate (Ratio coborât 4 px); inelul Dynamic Range ușor mai calm (alpha 0.85 / 0.40). De verificat în FL.
+- URMĂTORUL SUBIECT: revenim la spectru (calibrare/aspect vs Pro-Q 4; la Pro-Q spectrul e umplut, la noi doar linie).
