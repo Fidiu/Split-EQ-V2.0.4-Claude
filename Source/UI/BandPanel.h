@@ -82,11 +82,19 @@ public:
         stereoBtn.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { g.setColour(c); g.drawEllipse(r.getX() + 1, r.getCentreY() - 4.5f, 9, 9, 1.6f); g.drawEllipse(r.getRight() - 10, r.getCentreY() - 4.5f, 9, 9, 1.6f); });
         addAndMakeVisible(stereoBtn); stereoBtn.onClick = [this] { if (hooks.toggleStereoPop) hooks.toggleStereoPop(stereoBtn); };
         addAndMakeVisible(soloSeg); soloSeg.setSmall(true); soloSeg.setItems({ juce::String::fromUTF8(FIDIU_GLYPH_T), juce::String::fromUTF8(FIDIU_GLYPH_N), juce::String::fromUTF8(FIDIU_GLYPH_T FIDIU_GLYPH_N) });
+        soloSeg.setIcons({ seg_icons::splitT, seg_icons::splitN, seg_icons::splitBoth });   // icons only: the names are in the tooltips
+        soloSeg.setItemTips({ [] { return tr("Solo Transient: hear only the Transient stream of this band", "Solo Transient: auzi doar fluxul Transient al acestei benzi"); },
+                              [] { return tr("Solo Tonal: hear only the Tonal stream of this band", "Solo Tonal: auzi doar fluxul Tonal al acestei benzi"); },
+                              [] { return tr("Solo the whole band (Transient + Tonal)", "Solo pe toat\304\203 banda (Transient + Tonal)"); } });
         soloSeg.setAccents({ transColour(pal()), tonalColour(pal()), pal().amber }); soloSeg.setSelected(-1); soloSeg.setReselect(true);
         soloSeg.onChange = [this](int i) { soloPick(i); };
         del.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { g.setColour(c); g.drawLine(r.getX() + 3, r.getY() + 3, r.getRight() - 3, r.getBottom() - 3, 1.6f); g.drawLine(r.getRight() - 3, r.getY() + 3, r.getX() + 3, r.getBottom() - 3, 1.6f); });
         addAndMakeVisible(del); del.onClick = [this] { plot.removeSelected(); };
-        addAndMakeVisible(dynPower); dynPower.onClick = [this] { dynParams().on.toggle(); mirror(); if (hooks.commit) hooks.commit(); };
+        // Dynamics power per stream: Transient at the top-left of its gain knob, Tonal at the top-right of its knob (a combined node has the one at the left, for both streams)
+        addAndMakeVisible(powT); addAndMakeVisible(powN);
+        powT.accentFn([this] { return combinedNow() ? pal().amber : transColour(pal()); }); powN.accentFn([] { return tonalColour(pal()); });
+        powT.onClick = [this] { if (!combinedNow()) setStream(0); ps.b[(size_t) plot.sel].dynT.on.toggle(); mirror(); if (hooks.commit) hooks.commit(); };
+        powN.onClick = [this] { setStream(1); ps.b[(size_t) plot.sel].dynN.on.toggle(); if (hooks.commit) hooks.commit(); };
         // sidechain: detector scope Broadband | In-Band, detector source All | Split | External (same APVTS parameters scScope / scSource)
         addChildComponent(scopeSeg); scopeSeg.setItems({ "Broadband", "In-Band" }); scopeSeg.setSmall(true); scopeSeg.setAccents({ pal().amber, pal().amber });
         scopeSeg.onChange = [this](int i) { ps.b[(size_t) plot.sel].scScope.commit((float) i); if (hooks.commit) hooks.commit(); repaint(); };
@@ -98,6 +106,7 @@ public:
 
     void applyTips() {
         power.hostParam([this] { return ps.b[(size_t) plot.sel].on; });
+        powT.hostParam([this] { return ps.b[(size_t) plot.sel].dynT.on; }); powN.hostParam([this] { return ps.b[(size_t) plot.sel].dynN.on; });
         soloSeg.setHostParams([this](int i) { auto& h = ps.b[(size_t) plot.sel]; return i == 1 ? h.soloN : h.soloT; });   // ◆ -> Solo Transient, ● -> Solo Tonal, ◆● -> Solo Transient
         power.setTooltip(tr("Turns this band on or off.", "Porne\310\231te sau opre\310\231te aceast\304\203 band\304\203."));
         shape.setTooltip(tr("Filter type of the band (Bell, Shelf, Cut, Notch, Band-pass...).", "Tipul de filtru al benzii (Bell, Shelf, Cut, Notch, Band-pass...)."));
@@ -107,7 +116,8 @@ public:
         stereoBtn.setTooltip(tr("Stereo placement of this band: Stereo, L, R, Mid, Side, Pan / Width, separate or linked for T and N.", "Plasarea stereo a benzii: Stereo, L, R, Mid, Side, Pan / Width, separat sau legat pentru T \310\231i N."));
         soloSeg.setTooltip(tr("Solo: Transient only, Tonal only, or the whole band (both streams). Exclusive across all bands; click again to switch off.", "Solo: doar Transient, doar Tonal sau toat\304\203 banda (ambele fluxuri). Exclusiv pe toate benzile; click din nou pentru a opri."));
         del.setTooltip(tr("Delete this band.", "\310\230terge aceast\304\203 band\304\203."));
-        dynPower.setTooltip(tr("Dynamics on / off for the selected stream (both streams for a combined node).", "Porne\310\231te sau opre\310\231te dinamica pe fluxul selectat (pe ambele fluxuri la un nod combinat)."));
+        powT.setTooltip(tr("Dynamics on / off for the Transient stream (both streams for a combined node).", "Porne\310\231te sau opre\310\231te dinamica pe fluxul Transient (pe ambele fluxuri la un nod combinat)."));
+        powN.setTooltip(tr("Dynamics on / off for the Tonal stream.", "Porne\310\231te sau opre\310\231te dinamica pe fluxul Tonal."));
         // knobs / sliders: no tooltip, the hover balloon (name + value) replaces it
         scopeSeg.setIcons({ seg_icons::broadband, seg_icons::inBand });
         scopeSeg.setItemTips({ [] { return tr("Broadband: the detector listens to the whole spectrum", "Broadband: detectorul ascult\304\203 tot spectrul"); },
@@ -129,9 +139,13 @@ public:
     void setStream(int c) { c = c == 1 ? 1 : 0; if (dynCh == c) return; dynCh = c; rebind(); layoutNow(); repaint(); }
 
     // Constant height. Closed: header + FREQ / Q / GAIN hugging the left edge. Open (» / «): the dynamics part on the right (Threshold, Sidechain, Ratio, Attack, Release).
-    static constexpr int kArrow = 8, kWc = 460, kH = 200, kW = 660;
+    // The closed width follows the header: the Stereo button is as wide as its short name (Stereo, L, R, Mid, Side, P/W).
+    static constexpr int kArrow = 8, kH = 200, kW = 660;
+    int stereoBtnW() const { return (int) std::ceil(uiSemi(12.0f).getStringWidthFloat(stereoName())) + 46; }
+    int hdrBtnX() const { return 92 + stereoBtnW() + 4; }                        // x of the » / « button
+    int closedWidth() const { return juce::jmax(288, hdrBtnX() + 30 + 2 + 108); }   // » + the navigation block (108 px) + the margin
     int rightX() const { return kLevelX + (combinedNow() ? 1 : 2) * FGainKnob::kW + 4; }   // where the dynamics part starts (after the gain knob(s))
-    int wantedWidth() const { return dynOpen ? juce::jmax(kWc, rightX() + 334) : kWc; }
+    int wantedWidth() const { return dynOpen ? juce::jmax(closedWidth(), rightX() + 228) : closedWidth(); }
     int wantedHeight() const { return kH; }
     bool scOpen = false;      // legacy flag (the Settings toggle was removed); kept so a rebuild snapshot stays valid
     void setScOpen(bool o) { scOpen = o; }
@@ -153,7 +167,8 @@ public:
         power.setOn(h.on.getBool()); power.setWarn(!h.on.getBool());
         soloSeg.setSelected(h.soloT.getBool() && h.soloN.getBool() ? 2 : (h.soloT.getBool() ? 0 : (h.soloN.getBool() ? 1 : -1)));
         scopeSeg.setSelected(h.scScope.getInt()); sourceSeg.setSelected(h.scSource.getInt()); if (lastCombSc != combinedNow() || lastDynChSc != dynStream()) { lastCombSc = combinedNow(); lastDynChSc = dynStream(); sourceSeg.repaint(); }
-        dynPower.setOn(dynParams().on.getBool());
+        { const auto& hh = ps.b[(size_t) plot.sel]; powT.setOn(hh.dynT.on.getBool()); powN.setOn(hh.dynN.on.getBool()); }
+        { const int sw = stereoBtnW(); if (sw != lastStereoW) { lastStereoW = sw; layoutNow(); if (onLayoutChange) onLayoutChange(); } }   // the Stereo button follows the width of its (short) name
         const juce::Colour sc = comb ? pal().amber : (dynStream() == 0 ? transColour(pal()) : tonalColour(pal()));
         for (auto* k : { kAtk.get(), kRel.get() }) k->cfg.colour = sc;
         dynBtn.setOn(dynOpen); { const auto tn = PlotComponent::typeName(typeNow()); if (tn != lastTypeName) { lastTypeName = tn; shape.setTooltip(tn + tr("  (filter type)", "  (tipul filtrului)")); } }
@@ -174,8 +189,8 @@ public:
     }
     juce::String stereoName() const {
         auto& h = ps.b[(size_t) plot.sel]; const bool link = h.link.getBool(); const int m = link ? h.stereo.getInt() : (stereoCh == 0 ? h.stereo.getInt() : h.nStereo.getInt());
-        static const char* en[6] = { "Stereo", "Left", "Right", "Mid", "Side", "Pan/Width" };
-        static const char* ro[6] = { "Stereo", "St\303\242nga", "Dreapta", "Mid", "Side", "Pan/L\304\203time" };
+        static const char* en[6] = { "Stereo", "L", "R", "Mid", "Side", "P/W" };   // short names on the button; the menu / popover keep the full names
+        static const char* ro[6] = { "Stereo", "L", "R", "Mid", "Side", "P/W" };
         return juce::String::fromUTF8(prefs().ro ? ro[m] : en[m]);
     }
     int stereoCh = 0;         // 0 = Transient stream, 1 = Tonal stream (shared with the stereo popover)
@@ -229,41 +244,47 @@ public:
         const bool comb = combinedNow(); const int rx = rightX(), cx0 = rx + 56;
         g.setColour(p.line.withAlpha(0.7f)); g.fillRect((float) rx, (float) (kArrow + 40), 1.0f, (float) (kH - kArrow - 52));
         {   const auto& b = ps.b[(size_t) plot.sel]; const int so = juce::jlimit(0, 2, b.scSource.getInt());
-            g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("SIDECHAIN", cx0, kYTitle, 80, 14, juce::Justification::centredLeft);
-            if (so == 2 && !proc.externalSidechainBusEnabled.load()) { g.setColour(p.coral); g.setFont(mono(10.5f)); g.drawText("External: no input", cx0 + 70, kYTitle, 196, 14, juce::Justification::centredRight); }
+            g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("SIDECHAIN", cx0, kYTitle, 70, 14, juce::Justification::centredLeft);
+            if (so == 2 && !proc.externalSidechainBusEnabled.load()) { g.setColour(p.coral); g.setFont(mono(10.0f)); g.drawText("External: no input", cx0 + 60, kYTitle, 100, 14, juce::Justification::centredRight); }
             else {   // the current choice in words, right-aligned on the title row: "In-Band · Split ◆"
-                juce::String v = juce::String(b.scScope.getInt() == 1 ? "In-Band" : "Broadband") + juce::String::fromUTF8("  \xc2\xb7  ") + (so == 0 ? "All" : (so == 1 ? "Split" : "External"));
+                juce::String v = juce::String(b.scScope.getInt() == 1 ? "In-Band" : "Broadband") + juce::String::fromUTF8(" \xc2\xb7 ") + (so == 0 ? "All" : (so == 1 ? "Split" : "External"));
                 if (so == 1) v += " " + (comb ? juce::String::fromUTF8(FIDIU_GLYPH_T FIDIU_GLYPH_N) : juce::String::fromUTF8(dynStream() == 0 ? FIDIU_GLYPH_T : FIDIU_GLYPH_N));
-                g.setColour(p.text2); g.setFont(uiSemi(10.5f)); g.drawText(v, cx0 + 70, kYTitle, 196, 14, juce::Justification::centredRight); } }
+                g.setColour(p.text2); g.setFont(uiSemi(10.0f)); g.drawText(v, cx0 + 60, kYTitle, 100, 14, juce::Justification::centredRight); } }
         g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("RATIO", cx0, kYRatio, 40, 22, juce::Justification::centredLeft);
-        {   const juce::Colour sc = comb ? p.amber : (dynStream() == 0 ? transColour(p) : tonalColour(p));   // which stream the dynamics controls edit: between the ATTACK and RELEASE labels
-            const juce::String who = comb ? juce::String::fromUTF8(FIDIU_GLYPH_T FIDIU_GLYPH_N " T+N") : (dynStream() == 0 ? juce::String::fromUTF8(FIDIU_GLYPH_T " TRANSIENT") : juce::String::fromUTF8(FIDIU_GLYPH_N " TONAL"));
-            g.setColour(sc); g.setFont(uiSemi(9.5f)); g.drawText(who, cx0 + 123 - 40, kYKnobs + 47, 80, 16, juce::Justification::centred); }
+        {   // which stream the dynamics controls edit: only its symbol, between the ATTACK and RELEASE labels
+            const juce::Colour sc = comb ? p.amber : (dynStream() == 0 ? transColour(p) : tonalColour(p));
+            const juce::String who = comb ? juce::String::fromUTF8(FIDIU_GLYPH_T FIDIU_GLYPH_N) : juce::String::fromUTF8(dynStream() == 0 ? FIDIU_GLYPH_T : FIDIU_GLYPH_N);
+            g.setColour(sc); g.setFont(uiBold(11.0f)); g.drawText(who, cx0 + 80 - 16, kYKnobs + 47, 32, 16, juce::Justification::centred); }
     }
 
     void resized() override { layoutNow(); }
     void layoutNow() {
-        const bool comb = combinedNow(); const int W = wantedWidth(); const bool cut = isCutNow();
+        const bool comb = combinedNow(); const int W = wantedWidth();
         const int ya = kArrow + 8;                    // header row
-        power.setBounds(14, ya + 4, 20, 20);
-        shape.setBounds(42, ya + 1, 52, 26); stereoBtn.setBounds(100, ya + 1, 92, 26);
-        soloSeg.setBounds(198, ya + 2, 100, 24);
-        dynBtn.setBounds(304, ya + 2, 34, 24);
-        const int navX = W - 12 - 26 - 6 - 64; navAreaX = navX;
-        prev.setBounds(navX, ya + 4, 18, 20); next.setBounds(navX + 46, ya + 4, 18, 20);
-        del.setBounds(W - 12 - 26, ya + 1, 26, 26);
-        slopeBtn.setBounds(14, kYSlope, 92, 20); slopeBtn.setEnabled(cut); slopeBtn.setAlpha(cut ? 1.0f : 0.55f);
-        // knobs: FREQ, Q and GAIN share the same bottom line (labels aligned); GAIN is the biggest
-        kFreq->setBounds(6, kYk + 32, 70, 76); kQ->setBounds(76, kYk + 32, 70, 76);
+        power.setBounds(12, ya + 4, 20, 20);
+        shape.setBounds(38, ya + 1, 50, 26);
+        stereoBtn.setBounds(92, ya + 1, stereoBtnW(), 26);
+        dynBtn.setBounds(hdrBtnX(), ya + 3, 30, 24);
+        const int navX = W - 12 - 26 - 6 - 64; navAreaX = navX;   // band number, arrows and close sit ~4 px above the button row
+        prev.setBounds(navX, ya, 18, 20); next.setBounds(navX + 46, ya, 18, 20);
+        del.setBounds(W - 12 - 26, ya - 2, 26, 26);
+        // second row: Slope (active on every filter type) and Solo (icons)
+        slopeBtn.setBounds(12, kYSlope, 88, 20); slopeBtn.setEnabled(true); slopeBtn.setAlpha(1.0f);
+        soloSeg.setBounds(106, kYSlope - 1, 84, 22);
+        // knobs: FREQ, Q and GAIN share the same bottom line, and so do ATTACK / RELEASE; GAIN is the biggest
+        kFreq->setBounds(4, kYk + 30, 52, 76); kQ->setBounds(56, kYk + 30, 52, 76);
         kT->setBounds(kLevelX, kYk, FGainKnob::kW, FGainKnob::kH); kN->setBounds(kLevelX + FGainKnob::kW, kYk, FGainKnob::kW, FGainKnob::kH);
+        kN->setVisible(!comb);
+        powT.setVisible(true);
         const int rx = rightX(), cx0 = rx + 56;
         for (auto* c : std::initializer_list<juce::Component*> { kThr.get(), kAtk.get(), kRel.get(), kRatio.get(), &scopeSeg, &sourceSeg }) c->setVisible(dynOpen);
-        dynPower.setVisible(true);
-        { const int kx = kLevelX + (!comb && dynCh == 1 ? FGainKnob::kW : 0); dynPower.setBounds(kx + 1, kYk + 9, 17, 17); }   // small Dynamics power at the top-left of the ring of the stream being edited
+        // Dynamics power per stream, in the corner of its gain knob (Transient top-left, Tonal top-right)
+        powT.setBounds(kLevelX + 40 - 33 - 9 + 1, kYk + 3, 18, 18);
+        powN.setVisible(!comb); powN.setBounds(kLevelX + FGainKnob::kW + 40 + 33 - 9, kYk + 3, 18, 18);
         kThr->setBounds(rx + 6, kYTitle - 2, 44, 140);
-        scopeSeg.setBounds(cx0, kYTitle + 15, 104, 24); sourceSeg.setBounds(cx0 + 110, kYTitle + 15, 156, 24);
-        kRatio->setBounds(cx0 + 44, kYRatio, 222, 22);
-        kAtk->setBounds(cx0 + 20, kYKnobs, 70, 63); kRel->setBounds(cx0 + 156, kYKnobs, 70, 63);
+        scopeSeg.setBounds(cx0, kYTitle + 16, 60, 20); sourceSeg.setBounds(cx0 + 66, kYTitle + 16, 94, 20);
+        kRatio->setBounds(cx0 + 40, kYRatio, 120, 22);
+        kAtk->setBounds(cx0 + 1, kYKnobs, 70, 63); kRel->setBounds(cx0 + 89, kYKnobs, 70, 63);
         balloon.toFront(false);
         repaint();
     }
@@ -271,12 +292,13 @@ public:
     bool hitTest(int, int y) override { return !passThrough && y >= kArrow - 2; }
 
 private:
-    static constexpr int kYSlope = kArrow + 8 + 28 + 4, kYk = 72, kLevelX = 146, kYTitle = kArrow + 8 + 30, kYRatio = 98, kYKnobs = 124;
+    static constexpr int kYSlope = kArrow + 8 + 28 + 4, kYk = 76, kLevelX = 108, kYTitle = kArrow + 8 + 30, kYRatio = 89, kYKnobs = 118;
     ValueBalloon balloon;   // the hover balloon (name + value) of every knob / slider; declared first so it outlives them
     FidiuSplitEQAudioProcessor& proc; ParamSet& ps; PlotComponent& plot; Hooks hooks;
     std::unique_ptr<FKnob> kFreq, kQ, kAtk, kRel; std::unique_ptr<FGainKnob> kT, kN; std::unique_ptr<FThreshSlider> kThr; std::unique_ptr<FRatioSlider> kRatio;
     FButton power{ "", FButton::Power }, shape{ "", FButton::Flat }, slopeBtn{ "", FButton::Mini }, prev{ "", FButton::Icon }, next{ "", FButton::Icon },
-            dynBtn{ "", FButton::Mini }, stereoBtn{ "", FButton::Flat }, del{ "", FButton::Icon }, dynPower{ "", FButton::Power };
+            dynBtn{ "", FButton::Mini }, stereoBtn{ "", FButton::Flat }, del{ "", FButton::Icon }, powT{ "", FButton::Power }, powN{ "", FButton::Power };
+    int lastStereoW = 0;
     bool lastCombSc = false; int lastDynChSc = -1; juce::String lastTypeName;
     FSeg soloSeg, scopeSeg, sourceSeg; int arrowX = -1; int navAreaX = 0; bool lastComb = false, lastCut = false, lastAnyDyn = false, passThrough = false; int lastSelSeen = -1;
 
@@ -295,7 +317,7 @@ private:
         cp(A.on, B.on); cp(A.range, B.range); cp(A.thresh, B.thresh); cp(A.aThresh, B.aThresh); cp(A.ratio, B.ratio);
         cp(A.attack, B.attack); cp(A.aAtt, B.aAtt); cp(A.release, B.release); cp(A.aRel, B.aRel);
     }
-    juce::Rectangle<float> navArea() const { return { (float) navAreaX + 2.0f, (float) (kArrow + 8 + 4), 60.0f, 20.0f }; }
+    juce::Rectangle<float> navArea() const { return { (float) navAreaX + 2.0f, (float) (kArrow + 8), 60.0f, 20.0f }; }
     void soloPick(int i) {   // 0 = Transient, 1 = Tonal, 2 = both streams (whole band); exclusive across bands, a second click on the active one switches it off
         const int bi = plot.sel; auto& h = ps.b[(size_t) bi];
         const bool wantT = i == 0 || i == 2, wantN = i == 1 || i == 2;

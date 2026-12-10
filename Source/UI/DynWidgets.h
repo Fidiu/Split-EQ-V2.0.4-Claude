@@ -35,7 +35,7 @@ public:
     ~FGainKnob() override { if (cfg.balloon) cfg.balloon->forget(this); editor.removeListener(this); editor.setVisible(false); if (dragging) { dragging = false; activeParam().end(); } }
     Cfg cfg;
     // geometry: big knob (face r 28, outer edge of the Dynamic Range ring r 38). The ring is 9 px: the inner 6 px = Dynamic Range, the outer 3 px = gain reduction.
-    static constexpr int kW = 84, kH = 108, kCy = 50, kOuter = 38, kRingIn = 29, kGrIn = 35;
+    static constexpr int kW = 80, kH = 108, kCy = 50, kOuter = 38, kRingIn = 29, kGrIn = 35;
     static constexpr float kFace = 28.0f, kGainR = 24.2f;
 
     void refresh() {
@@ -61,7 +61,7 @@ public:
         // ring (9 px): dark trough, Dynamic Range in the inner 6 px, gain-reduction lane in the outer 3 px
         const float rm = (float) (kRingIn + kOuter) * 0.5f;
         g.setColour(juce::Colours::black.withAlpha(p.light ? 0.10f : 0.42f)); g.strokePath(arcPath(rm, start, end), stB((float) (kOuter - kRingIn)));
-        g.setColour(trackC.withAlpha(0.5f)); g.strokePath(arcPath((float) (kRingIn + kGrIn) * 0.5f, start, end), stB((float) (kGrIn - kRingIn)));
+        g.setColour(trackC.withMultipliedAlpha(0.5f)); g.strokePath(arcPath((float) (kRingIn + kGrIn) * 0.5f, start, end), stB((float) (kGrIn - kRingIn)));
         const float rn = cfg.range.valid() ? cfg.range.norm() : 0.5f; const float ra = start + rn * (end - start);
         const auto dynC = p.green.withAlpha(dynOn ? 1.0f : 0.45f);
         if (std::abs(rn - 0.5f) > 0.002f) { g.setColour(dynC); g.strokePath(arcPath((float) (kRingIn + kGrIn) * 0.5f, 0.0f, ra), stB((float) (kGrIn - kRingIn))); }
@@ -90,9 +90,9 @@ public:
         } else { g.setColour(cfg.colour); g.drawText(gl, juce::Rectangle<float>(cx - 18, cy - 11, 36, 22), juce::Justification::centred); }
         // label (no value text: the hover balloon shows the value)
         g.setColour(p.light ? p.text2 : juce::Colour(0xffB9C3D1).withAlpha(0.92f)); g.setFont(uiBold(10.0f));
-        g.drawText("GAIN", juce::Rectangle<float>(0.0f, (float) (kCy + kOuter + 3), (float) getWidth(), 16.0f), juce::Justification::centred, false);
+        g.drawText("GAIN", juce::Rectangle<float>(0.0f, (float) (kCy + kOuter + 1), (float) getWidth(), 16.0f), juce::Justification::centred, false);
     }
-    void resized() override { editor.setBounds(getWidth() / 2 - 30, kCy + kOuter + 3, 60, 16); }
+    void resized() override { editor.setBounds(getWidth() / 2 - 30, kCy + kOuter + 1, 60, 16); }
     juce::Rectangle<int> ringRect() const { return juce::Rectangle<int>(getWidth() / 2 - kOuter, kCy - kOuter, kOuter * 2, kOuter * 2); }
     void mouseEnter(const juce::MouseEvent& e) override { hoverRing = isRing(e.getPosition()); armBalloon(); }
     void mouseMove(const juce::MouseEvent& e) override { hoverRing = isRing(e.getPosition()); }
@@ -145,7 +145,7 @@ private:
     }
     void startEdit() {
         editor.setText((editRing ? cfg.range.get() : cfg.gain.get()) == 0.0f ? "0" : juce::String(editRing ? cfg.range.get() : cfg.gain.get(), 1), false);
-        editor.setBounds(getWidth() / 2 - 30, kCy + kOuter + 3, 60, 16);
+        editor.setBounds(getWidth() / 2 - 30, kCy + kOuter + 1, 60, 16);
         editor.setVisible(true); editor.grabKeyboardFocus(); editor.selectAll(); repaint();
     }
     void finishEdit(bool apply) {
@@ -278,14 +278,13 @@ public:
     static float rOf(float t) { return std::exp(juce::jlimit(0.0f, 1.0f, t) * std::log(12.0f)); }
     void paint(juce::Graphics& g) override {
         const auto& p = pal(); const bool en = !cfg.enabledFn || cfg.enabledFn(); g.setOpacity(en ? 1.0f : 0.45f);
-        auto r = getLocalBounds().toFloat(); auto val = r.removeFromRight(46.0f); auto tr_ = r.reduced(7.0f, 0.0f);
+        auto tr_ = getLocalBounds().toFloat().reduced(7.0f, 0.0f);   // the value is in the hover balloon only
         const float cy = tr_.getCentreY();
         g.setColour(p.light ? juce::Colours::black.withAlpha(0.14f) : juce::Colours::white.withAlpha(0.12f)); g.fillRoundedRectangle(tr_.getX(), cy - 2.0f, tr_.getWidth(), 4.0f, 2.0f);
         const float x = tr_.getX() + tr_.getWidth() * tOf(cfg.ratio.get());
         g.setColour(p.green); g.fillRoundedRectangle(tr_.getX(), cy - 2.0f, x - tr_.getX(), 4.0f, 2.0f);
         g.setColour(p.green.withAlpha(0.28f)); g.fillEllipse(x - 8.0f, cy - 8.0f, 16.0f, 16.0f);
         g.setColour(p.light ? p.text : juce::Colours::white); g.fillEllipse(x - 5.5f, cy - 5.5f, 11.0f, 11.0f);
-        g.setColour(p.text); g.setFont(mono(11.0f)); g.drawText(juce::String(cfg.ratio.get(), 1) + ":1", val, juce::Justification::centredRight, false);
     }
     void mouseEnter(const juce::MouseEvent&) override {
         if (!cfg.balloon) return;
@@ -308,7 +307,7 @@ public:
 private:
     bool dragging = false; float lastV = -1e9f;
     void apply(const juce::MouseEvent& e) {
-        auto tr_ = getLocalBounds().toFloat().withTrimmedRight(46.0f).reduced(7.0f, 0.0f);
+        auto tr_ = getLocalBounds().toFloat().reduced(7.0f, 0.0f);
         const float t = (e.position.x - tr_.getX()) / std::max(1.0f, tr_.getWidth());
         cfg.ratio.set(std::round(rOf(t) * (e.mods.isShiftDown() ? 100.0f : 10.0f)) / (e.mods.isShiftDown() ? 100.0f : 10.0f));
         if (cfg.onChanged) cfg.onChanged(); repaint();

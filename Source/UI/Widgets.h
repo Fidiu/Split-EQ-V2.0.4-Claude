@@ -351,7 +351,9 @@ public:
             const auto c = (size_t) i < acc.size() ? acc[(size_t) i] : p.text;
             if (on) { g.setColour(c.withAlpha(acc.empty() ? 0.0f : 0.07f).interpolatedWith(p.raise, acc.empty() ? 1.0f : 0.0f)); g.fillRoundedRectangle(b, 5.0f); if (!acc.empty()) { g.setColour(c.withAlpha(0.55f)); g.drawRoundedRectangle(b.reduced(0.5f), 5.0f, 1.0f); } }
             g.setColour(on ? (acc.empty() ? p.text : c) : p.text2);
-            if ((size_t) i < icons.size() && icons[(size_t) i]) { icons[(size_t) i](g, b, on ? (acc.empty() ? p.text : c) : p.text2); continue; }
+            if ((size_t) i < icons.size() && icons[(size_t) i]) {
+                juce::Graphics::ScopedSaveState ss(g); if (small) g.addTransform(juce::AffineTransform::scale(0.86f, 0.86f, b.getCentreX(), b.getCentreY()));   // compact selectors: slightly smaller icons
+                icons[(size_t) i](g, b, on ? (acc.empty() ? p.text : c) : p.text2); continue; }
             g.setFont(uiSemi(small ? 11.0f : 12.0f));
             g.drawText(items[i], b, juce::Justification::centred, true);
         }
@@ -425,7 +427,7 @@ public:
     void paint(juce::Graphics& g) override {
         const auto& p = pal(); auto r = getLocalBounds().toFloat().reduced(0.5f);
         g.setOpacity(alpha);
-        g.setColour(frostedBase(p.light, p.panel2).withAlpha(0.97f * alpha)); g.fillRoundedRectangle(r, 8.0f);
+        g.setColour(frostedBase(p.light, p.panel2).withAlpha(alpha)); g.fillRoundedRectangle(r, 8.0f);   // opaque: it covers the label under the control, like Pro-Q
         g.setColour((p.light ? juce::Colours::black : juce::Colours::white).withAlpha(0.16f * alpha)); g.drawRoundedRectangle(r, 8.0f, 1.0f);
         g.setColour(p.text.withAlpha(alpha)); g.setFont(uiBold(11.0f)); g.drawText(title, r.removeFromTop(r.getHeight() * 0.5f).withTrimmedTop(3.0f), juce::Justification::centred, false);
         g.setColour(p.amber.withAlpha(alpha)); g.setFont(mono(11.5f)); g.drawText(value, r.withTrimmedBottom(2.0f), juce::Justification::centred, false);
@@ -537,7 +539,7 @@ public:
             g.setColour(aut ? p.green : p.text3); g.setFont(uiBold(8.5f)); g.drawText("AUTO", ar, juce::Justification::centred);
         }
     }
-    void resized() override { editor.setBounds(getWidth() / 2 - 29, (cfg.inspector ? (cfg.showDefault ? 12 : 0) + 48 : 47), 58, 14); }
+    void resized() override { const int ew = juce::jmin(58, getWidth()); editor.setBounds(getWidth() / 2 - ew / 2, (cfg.inspector ? (cfg.showDefault ? 12 : 0) + 48 : 47), ew, 14); }
     juce::Rectangle<int> ringRect() const { return juce::Rectangle<int>(getWidth() / 2 - 23, cfg.inspector && cfg.showDefault ? 12 : 0, 46, 46); }
     void mouseEnter(const juce::MouseEvent&) override { armBalloon(); }
     void mouseExit(const juce::MouseEvent&) override { if (!dragging && cfg.balloon) cfg.balloon->release(this); }

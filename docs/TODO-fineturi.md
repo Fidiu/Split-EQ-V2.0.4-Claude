@@ -197,3 +197,12 @@ După fiecare lot de modificări, verifică și actualizează:
 - Threshold: tub 10 px cu gradient ca metrele OUT (coral sus -> ambră -> verde), nivelul detectorului umple de jos; handle icon "A"/liniuță rămâne mobil.
 - Balon hover (nume + valoare, ~150 ms, sub knob, live la drag, fade) pe FREQ, Q, GAIN (corp / inel = "Dynamic Range"), Threshold, Ratio, Attack, Release; valorile de sub knob-uri și tooltip-urile lungi ale lor eliminate. Valoare implicită ca tick deasupra FREQ / Q / GAIN.
 - NU implementat (de confirmat): iconițele analizor / ✕ la hover pe inel (✕ există deja în header, "bare" nu are funcție definită); culoarea GR (acum ambră); chip A mobil vs fix.
+
+## Lot Inspector 3 (implementat, doar sintaxă verificată, nerulat)
+- Inel GAIN: pista nu mai e gri solid (opacitate înmulțită, nu înlocuită); balonul hover e opac.
+- FREQ / Q strânse la stânga (52 px lățime comp.), cele 2 GAIN apropiate (80 px pas), toate cu inelele și etichetele aliniate jos cu ATTACK / RELEASE (y inel jos = 164).
+- Rând 2: Slope (activ pe TOATE tipurile; motorul îl suportă) + Solo cu iconițe (◆ ● ◆●, tooltip cu numele). Panoul închis fără spațiu gol.
+- Stereo: buton cât numele scurt (Stereo, L, R, Mid, Side, P/W), meniul / popover-ul păstrează numele întregi; lățimea panoului e variabilă (min 288), centrul rămâne sub săgeată.
+- Power Dynamics pe flux: Transient stânga-sus a knobului, Tonal dreapta-sus, unul singur (ambră) la nod combinat; culoarea fluxului; fără power permanent între inele; click-ul selectează și fluxul. Click dreapta = meniul DAW al parametrului.
+- Partea dreaptă (» / «) strânsă: Sidechain selectoare 60 + 94 px (iconițe mai mici), Ratio fără valoare lângă slider (doar balon), ATTACK / RELEASE apropiate, simbolul fluxului (◆ / ● / ◆●) între etichete în loc de „TRANSIENT"; lățime deschisă = rx + 228.
+- Navigarea ‹ n › și ✕ ridicate cu ~4 px.
