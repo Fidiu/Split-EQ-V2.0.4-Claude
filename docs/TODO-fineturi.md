@@ -290,3 +290,9 @@ După fiecare lot de modificări, verifică și actualizează:
 - Cauze: (1) `kBridgeOnHz` 3500 cu pantă 4.5 dB/coloană lega văile chiar și între armonici rezolvate; (2) peste ~3 kHz coloana (10–25 binuri) e medie de putere → o armonică izolată pierde 5–8 dB.
 - Fix (SpectrumAnalyzer.h): `tonePeakBlend` ridică coloanele „ton" (>16 dB peste media dB locală) spre valoarea de vârf a coloanei (2.5 kHz → 5 kHz, plin de la 5 kHz) + `bridgeValleys` cu surse tonale: pantă 30 dB/coloană și platou de ±1 coloană (armonici la ≤4 coloane se contopesc într-un platou ca la Pro-Q, cele mai late păstrează văi adânci). Totul scalat cu (1 − musF): muzica rămâne ca înainte (calibrată separat). Verificat offline: zgomot roz neschimbat (0.00 dB), sinus 1 kHz neschimbat.
 - De verificat în FL: saw 220 Hz și 1 kHz vs Pro-Q; muzică (nu trebuie să se schimbe); sinus la 5 și 10 kHz; zgomot roz.
+
+## Spectru pe înalte – a doua rundă (5 clipuri: saw 220/1k, sinus 5k/10k, zgomot roz)
+- Scădere ton izolat în funcție de frecvență (`pureToneDbAt`: 8 dB ≤2k, 5 dB la 5k, 13.5 la 10k, 13 la 20k).
+- Fustă de scurgere mai abruptă sus (`skirtDbAt`: 12 dB/col până la 3.5k, 40 dB/col de la 8k).
+- Fără „cârlig” la 20 kHz: −3 dB suplimentar pentru tonuri peste ~12 kHz (în `tonePeakBlend`).
+- Model offline vs build anterior: sinus 5k +3.0 dB, 10k ≈−5, 19k ≈−8; 1k/2k neschimbat. Lățimea bazei sinusurilor neschimbată în model (de verificat în FL). Zgomotul roz și muzica nu trebuie să se schimbe.

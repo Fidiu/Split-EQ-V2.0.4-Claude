@@ -186,13 +186,13 @@ private:
         }
         // pure-tone calibration: the whole needle (flank columns have a smaller dev48 than the peak, so the flag is spread over +-8 columns) drops by kPureToneDb as one piece, no step on the flanks
         { std::array<float, kFine> pm{}; for (size_t i = 0; i < kFine; ++i) if (pk[i] > 0.0f) { const size_t l = i > 8 ? i - 8 : 0, h = std::min(kFine, i + 9); for (size_t k = l; k < h; ++k) pm[k] = std::max(pm[k], pk[i]); }
-          for (size_t i = 0; i < kFine; ++i) if (! cut[i] && pm[i] > 0.0f && a[i] > -100.0f) a[i] -= kPureToneDb * pm[i];
+          for (size_t i = 0; i < kFine; ++i) if (! cut[i] && pm[i] > 0.0f && a[i] > -100.0f) a[i] -= pureToneDbAt(fineF[i]) * pm[i];
           if (musF > 0.001f) for (size_t i = 0; i < kFine; ++i) if (! cut[i] && pm[i] <= 0.0f && a[i] > -100.0f) a[i] += musF * musicLiftDb(fineF[i], curSpeed); }
         // Side-lobe skirt: replace the cut columns by the flank of the nearest kept column, falling kLeakSkirtDbPerCol per column (from both sides, the higher wins), floor -130.
         std::array<float, kFine> fw{}, bw{}; float c = -1000.0f;
-        for (size_t i = 0; i < kFine; ++i) { c = cut[i] ? c - kLeakSkirtDbPerCol : fin(a[i], -130.0f); fw[i] = c; }
+        for (size_t i = 0; i < kFine; ++i) { c = cut[i] ? c - skirtDbAt(fineF[i]) : fin(a[i], -130.0f); fw[i] = c; }
         c = -1000.0f;
-        for (size_t i = kFine; i-- > 0;) { c = cut[i] ? c - kLeakSkirtDbPerCol : fin(a[i], -130.0f); bw[i] = c; }
+        for (size_t i = kFine; i-- > 0;) { c = cut[i] ? c - skirtDbAt(fineF[i]) : fin(a[i], -130.0f); bw[i] = c; }
         for (size_t i = 0; i < kFine; ++i) if (cut[i]) a[i] = juce::jlimit(-130.0f, 20.0f, std::max(fw[i], bw[i]));
         // needle fattening (see kNeedleFatDb): lift the immediate neighbours of an isolated tone to flank - kNeedleFatDb
         const FineArr b = a;
@@ -208,6 +208,9 @@ private:
     // mean, which dilutes a single harmonic by 5-8 dB (the 3.5-10 kHz part of a saw sagged ~7 dB under Pro-Q 4). Columns that stand far over their local dB-average are tones: from 2.5 kHz up (full
     // from 5 kHz) they are raised toward the column PEAK (pkDelta), so a harmonic keeps its true height. tone[] (0..1) is also what bridgeValleys uses. Programme material (musF -> 1, calibrated
     // against Pro-Q 4 separately) is not touched: the weight is scaled by (1 - musF). Noise has no columns 16 dB over its average, so pink / white noise is unchanged (checked offline: 0.00 dB).
+    // pure-tone drop by frequency (log2 interpolation 2k/5k/10k/20k -> 8/5/13.5/13 dB) and leakage-skirt slope (12 dB/col up to 3.5 kHz, rising to 40 dB/col by 8 kHz): measured against Pro-Q 4 on sines at 5k/10k/19k
+    static float pureToneDbAt(float f) noexcept { static constexpr float x[4] = { 10.9658f, 12.2877f, 13.2877f, 14.2877f }, y[4] = { 8.0f, 5.0f, 13.5f, 13.0f }; const float l = std::log2(std::max(10.0f, f)); if (l <= x[0]) return y[0]; for (int k = 0; k < 3; ++k) if (l <= x[k + 1]) return y[k] + (y[k + 1] - y[k]) * (l - x[k]) / (x[k + 1] - x[k]); return y[3]; }
+    static float skirtDbAt(float f) noexcept { return 12.0f + 28.0f * juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, f) / 3500.0f) / 1.19265f); }
     static float sstep(float t) noexcept { t = juce::jlimit(0.0f, 1.0f, t); return t * t * (3.0f - 2.0f * t); }
     void tonePeakBlend(FineArr& a, const FineArr& pkDelta, std::array<float, kFine>& tone) const noexcept {
         std::array<double, kFine + 1> cd{}; for (size_t i = 0; i < kFine; ++i) cd[i + 1] = cd[i] + (double) juce::jlimit(-130.0f, 30.0f, fin(a[i], -130.0f));
@@ -220,7 +223,7 @@ private:
             const size_t slo = i > (size_t) sh ? i - (size_t) sh : 0, shi = std::min(kFine, i + (size_t) sh + 1);
             const float avgDb = (float) ((cd[shi] - cd[slo]) / std::max<double>(1.0, (double) (shi - slo)));
             const float T = sstep((v - avgDb - 8.0f) / 8.0f) * keep; tone[i] = T;
-            a[i] = v + pkDelta[i] * T * sstep(std::log2(f / 2500.0f));
+            a[i] = v + pkDelta[i] * T * sstep(std::log2(f / 2500.0f)) - 3.0f * T * sstep(std::log2(f / 12000.0f) / 0.737f);   // HF: tones above ~12 kHz drop a further 3 dB (no 20 kHz hook; Pro-Q 4 sine 2nd harmonic)
         }
     }
     // Tent envelope with tonal sources: the skirt of a resolved tone falls kBridgeTonalDbPerBin (30 dB/bin) instead of the 4.5 dB/bin that ties noisy valleys together, and a tonal peak gets a flat top of
@@ -229,7 +232,7 @@ private:
     void bridgeValleys(FineArr& a, const std::array<float, kFine>* tone = nullptr) const noexcept {
         std::array<float, kFine> e{}, w{};
         for (size_t i = 0; i < kFine; ++i) { e[i] = fin(a[i], -150.0f); w[i] = (tone && e[i] > -150.0f) ? (*tone)[i] : 0.0f; }
-        if (tone) { const auto e0 = e; for (size_t i = 0; i < kFine; ++i) for (int k = -1; k <= 1; ++k) { const long j = (long) i + k; if (j >= 0 && j < (long) kFine && w[(size_t) j] > 0.5f && e0[(size_t) j] > e[i]) e[i] = e0[(size_t) j]; } }
+        if (tone) { const auto e0 = e; for (size_t i = 0; i < kFine; ++i) if (fineF[i] >= kBridgeOnHz) for (int k = -1; k <= 1; ++k) { const long j = (long) i + k; if (j >= 0 && j < (long) kFine && w[(size_t) j] > 0.5f && e0[(size_t) j] > e[i]) e[i] = e0[(size_t) j]; } }
         auto step = [&](size_t i, size_t from, std::array<float, kFine>& ew) {
             const float s = bridgeSlope[i] < kBridgeTonalDbPerBin ? bridgeSlope[i] + (kBridgeTonalDbPerBin - bridgeSlope[i]) * ew[from] : bridgeSlope[i];
             const float c = e[from] - s; if (c > e[i]) { e[i] = c; ew[i] = ew[from]; } };
