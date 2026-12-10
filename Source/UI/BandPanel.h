@@ -26,10 +26,10 @@ public:
                 for (int i = 0; i < kNumBands; ++i) if (i != plot.sel && plot.isMulti(i)) { PH q = ps.b[(size_t) i].*f; const float v = q.get(); q.commit(ratio ? v * (n / o) : v + (n - o)); }
             };
         };
-        auto mk = [&](FKnob::Cfg c) { auto k = std::make_unique<FKnob>(std::move(c)); addAndMakeVisible(*k); return k; };
-        FKnob::Cfg cf; cf.label = "FREQ"; cf.colour = pal().silver; cf.fmt = [](float v) { return fmtHz(v); }; cf.parse = [](const juce::String& s, double& o) { return parseFreq(s, o); };
+        auto mk = [&](FKnob::Cfg c) { c.inspector = true; c.balloon = &balloon; auto k = std::make_unique<FKnob>(std::move(c)); addAndMakeVisible(*k); return k; };
+        FKnob::Cfg cf; cf.label = "FREQ"; cf.balloonTitle = "Frequency"; cf.showDefault = true; cf.colour = pal().silver; cf.fmt = [](float v) { return fmtHz(v); }; cf.parse = [](const juce::String& s, double& o) { return parseFreq(s, o); };
         cf.onChanged = prop(&BandHandles::freq, true); cf.onCommit = commitFn; kFreq = mk(cf);
-        FKnob::Cfg cq; cq.label = "Q"; cq.colour = pal().silver; cq.fmt = [](float v) { return juce::String(v, 2); };
+        FKnob::Cfg cq; cq.label = "Q"; cq.balloonTitle = "Q"; cq.showDefault = true; cq.colour = pal().silver; cq.fmt = [](float v) { return juce::String(v, 2); };
         cq.enabledFn = [this] { const int t = typeNow(); return t < 3 || t == 5; }; cq.onChanged = prop(&BandHandles::q, true); cq.onCommit = commitFn; kQ = mk(cq);
 
         // gain knobs with the Dynamic Range ring. One knob for a combined node (both gains move together), two for a split band.
@@ -45,7 +45,9 @@ public:
                 if (trans && combinedNow()) { ps.b[(size_t) plot.sel].nGain.commit(n); baseN(o, n); }   // combined node: both streams carry the same gain (also on the other selected bands)
             };
             c.onRangeChanged = [this, trans](float) { auto& h = ps.b[(size_t) plot.sel]; auto& D = trans ? h.dynT : h.dynN; if (!D.on.getBool()) D.on.commitBool(true); mirror(); };
-            c.onCommit = commitFn;
+            c.onCommit = commitFn; c.balloon = &balloon;
+            c.grFn = [this, trans] { return (float) (trans ? proc.bandTransGrDb[(size_t) plot.sel].load() : proc.bandTonalGrDb[(size_t) plot.sel].load()); };
+            c.gainTitleFn = [this, trans] { return combinedNow() ? tr("Gain", "Gain") : (trans ? tr("Transient Gain", "Gain Transient") : tr("Tonal Gain", "Gain Tonal")); };
             auto k = std::make_unique<FGainKnob>(std::move(c)); addAndMakeVisible(*k); return k;
         };
         kT = mkG(true); kN = mkG(false);
@@ -53,7 +55,7 @@ public:
         // dynamics: threshold slider, attack / release (centre = Auto), ratio slider
         { FThreshSlider::Cfg c; c.levelFn = [this] { return (float) (dynStream() == 0 ? proc.bandTransLvlDb[(size_t) plot.sel].load() : proc.bandTonalLvlDb[(size_t) plot.sel].load()); };
           c.grFn = [this] { return (float) (dynStream() == 0 ? proc.bandTransGrDb[(size_t) plot.sel].load() : proc.bandTonalGrDb[(size_t) plot.sel].load()); };
-          c.enabledFn = [this] { return dynEnabled(); }; c.onChanged = [this] { mirror(); }; c.onCommit = commitFn;
+          c.enabledFn = [this] { return dynEnabled(); }; c.onChanged = [this] { mirror(); }; c.onCommit = commitFn; c.balloon = &balloon;
           kThr = std::make_unique<FThreshSlider>(std::move(c)); addAndMakeVisible(*kThr); }
         auto mkTime = [&](const char* lbl, bool atk) {
             FKnob::Cfg c; c.label = lbl; c.colour = pal().silver; c.centreAuto = true; c.fmt = [](float v) { return fmtMs(v); }; c.onCommit = commitFn;
@@ -61,19 +63,20 @@ public:
             return mk(c);
         };
         kAtk = mkTime("ATTACK", true); kRel = mkTime("RELEASE", false);
-        { FRatioSlider::Cfg c; c.enabledFn = [this] { return dynEnabled(); }; c.onChanged = [this] { mirror(); }; c.onCommit = commitFn;
+        { FRatioSlider::Cfg c; c.enabledFn = [this] { return dynEnabled(); }; c.onChanged = [this] { mirror(); }; c.onCommit = commitFn; c.balloon = &balloon;
           kRatio = std::make_unique<FRatioSlider>(std::move(c)); addAndMakeVisible(*kRatio); }
 
         addAndMakeVisible(power); power.onClick = [this] { const bool v = !ps.b[(size_t) plot.sel].on.getBool(); for (int i = 0; i < kNumBands; ++i) if (plot.isMulti(i)) setBandOn(ps.b[(size_t) i], v); if (hooks.commit) hooks.commit(); };
         shape.icon([this](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::shape(g, r, c, typeNow()); });
-        shape.chevron(); shape.alignLeft(); shape.textFn([this] { return PlotComponent::typeName(typeNow()); });
+        shape.chevron();   // the type shows as its symbol only (name in the tooltip and in the list)
         addAndMakeVisible(shape); shape.onClick = [this] { showTypeMenu(); };
         slopeBtn.chevron(); slopeBtn.textFn([this] { return juce::String(eq::kSlopeDb[std::clamp(ps.b[(size_t) plot.sel].slope.getInt(), 0, 8)]) + " dB/oct"; });
         addAndMakeVisible(slopeBtn); slopeBtn.onClick = [this] { showSlopeMenu(); };
+        addChildComponent(balloon);
         prev.setButtonText(juce::String::fromUTF8("\342\200\271")); next.setButtonText(juce::String::fromUTF8("\342\200\272"));
         for (auto* b : { &prev, &next }) { addAndMakeVisible(*b); }
         prev.onClick = [this] { stepBand(-1); }; next.onClick = [this] { stepBand(1); };
-        dynBtn.accent(pal().green); dynBtn.textFn([this] { return juce::String("Dynamics") + (dynOpen ? juce::String::fromUTF8(" \342\200\271") : juce::String::fromUTF8(" \342\200\272")); });
+        dynBtn.accent(pal().amber); dynBtn.textFn([this] { return juce::String::fromUTF8(dynOpen ? "\302\253" : "\302\273"); });
         addAndMakeVisible(dynBtn); dynBtn.onClick = [this] { setDynOpen(!dynOpen); };
         stereoBtn.textFn([this] { return stereoName(); }); stereoBtn.alignLeft();
         stereoBtn.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { g.setColour(c); g.drawEllipse(r.getX() + 1, r.getCentreY() - 4.5f, 9, 9, 1.6f); g.drawEllipse(r.getRight() - 10, r.getCentreY() - 4.5f, 9, 9, 1.6f); });
@@ -100,19 +103,12 @@ public:
         shape.setTooltip(tr("Filter type of the band (Bell, Shelf, Cut, Notch, Band-pass...).", "Tipul de filtru al benzii (Bell, Shelf, Cut, Notch, Band-pass...)."));
         slopeBtn.setTooltip(tr("Slope of the filter in dB/octave (6 to 96), independent of Q. Steeper = a narrower, more surgical skirt.", "Panta filtrului \303\256n dB/octav\304\203 (6 p\303\242n\304\203 la 96), independent\304\203 de Q. Mai abrupt = poal\304\203 mai \303\256ngust\304\203, mai chirurgical\304\203."));
         prev.setTooltip(tr("Previous band.", "Banda anterioar\304\203.")); next.setTooltip(tr("Next band.", "Banda urm\304\203toare."));
-        dynBtn.setTooltip(tr("Shows or hides the dynamics controls (Threshold, Attack, Release, Ratio) and the sidechain detector. Opens by itself when dynamics is switched on.", "Arat\304\203 sau ascunde controalele de dinamic\304\203 (Threshold, Attack, Release, Ratio) \310\231i detectorul sidechain. Se deschide singur c\303\242nd porne\310\231ti dinamica."));
+        dynBtn.setTooltip(tr("\302\273 / \302\253  Shows or hides the dynamics part (Threshold, Sidechain, Ratio, Attack, Release). Opens by itself when dynamics is switched on.", "\302\273 / \302\253  Arat\304\203 sau ascunde partea de dinamic\304\203 (Threshold, Sidechain, Ratio, Attack, Release). Se deschide singur c\303\242nd porne\310\231ti dinamica."));
         stereoBtn.setTooltip(tr("Stereo placement of this band: Stereo, L, R, Mid, Side, Pan / Width, separate or linked for T and N.", "Plasarea stereo a benzii: Stereo, L, R, Mid, Side, Pan / Width, separat sau legat pentru T \310\231i N."));
         soloSeg.setTooltip(tr("Solo: Transient only, Tonal only, or the whole band (both streams). Exclusive across all bands; click again to switch off.", "Solo: doar Transient, doar Tonal sau toat\304\203 banda (ambele fluxuri). Exclusiv pe toate benzile; click din nou pentru a opri."));
         del.setTooltip(tr("Delete this band.", "\310\230terge aceast\304\203 band\304\203."));
-        dynPower.setTooltip(tr("Turns dynamics on or off for the selected stream (both streams for a combined node).", "Porne\310\231te sau opre\310\231te dinamica pe fluxul selectat (pe ambele fluxuri la un nod combinat)."));
-        kFreq->setTooltip(tr("Centre frequency of the band (10 Hz - 20 kHz). Double-click to type a value.", "Frecven\310\233a central\304\203 a benzii (10 Hz - 20 kHz). Dublu-click pentru a scrie o valoare."));
-        kQ->setTooltip(tr("Q: bandwidth / resonance of the filter (also mouse wheel over the graph).", "Q: l\304\203\310\233imea de band\304\203 / rezonan\310\233a filtrului (\310\231i din roti\310\233a mouse-ului pe grafic)."));
-        const auto g1 = tr("Inner arc: gain (-32 .. +32 dB). Outer green ring: Dynamic Range (-30 .. +30 dB): drag it left for compression, right for expansion. Double-click to type, Alt-click to reset.", "Arcul interior: gain (-32 .. +32 dB). Inelul verde exterior: Dynamic Range (-30 .. +30 dB): trage-l spre st\303\242nga pentru compresie, spre dreapta pentru expansiune. Dublu-click pentru a scrie, Alt-click pentru reset.");
-        kT->setTooltip(g1); kN->setTooltip(g1);
-        kThr->setTooltip(tr("Threshold (0 to -90 dB). Top = Auto (follows the slow average level). The green light is the detector level, the slim bar the gain change. Double-click = Auto.", "Threshold (0 p\303\242n\304\203 la -90 dB). Sus = Auto (urm\304\203re\310\231te nivelul mediu lent). Lumina verde este nivelul detectorului, bara sub\310\233ire schimbarea de gain. Dublu-click = Auto."));
-        kAtk->setTooltip(tr("Attack of the dynamics envelope. Centre (50 %) = Auto; move it away from the centre to set it by hand. Alt-click = Auto.", "Atacul anvelopei dinamice. Centru (50 %) = Auto; mut\304\203-l din centru pentru a-l seta manual. Alt-click = Auto."));
-        kRel->setTooltip(tr("Release of the dynamics envelope. Centre (50 %) = Auto; move it away from the centre to set it by hand. Alt-click = Auto.", "Revenirea anvelopei dinamice. Centru (50 %) = Auto; mut\304\203-l din centru pentru a-l seta manual. Alt-click = Auto."));
-        kRatio->setTooltip(tr("Compression / expansion ratio (1:1 .. 12:1).", "Raportul de compresie / expansiune (1:1 .. 12:1)."));
+        dynPower.setTooltip(tr("Dynamics on / off for the selected stream (both streams for a combined node).", "Porne\310\231te sau opre\310\231te dinamica pe fluxul selectat (pe ambele fluxuri la un nod combinat)."));
+        // knobs / sliders: no tooltip, the hover balloon (name + value) replaces it
         scopeSeg.setIcons({ seg_icons::broadband, seg_icons::inBand });
         scopeSeg.setItemTips({ [] { return tr("Broadband: the detector listens to the whole spectrum", "Broadband: detectorul ascult\304\203 tot spectrul"); },
                                [] { return tr("In-Band: the detector listens only to this band's frequency range", "In-Band: detectorul ascult\304\203 doar domeniul de frecven\310\233\304\203 al acestei benzi"); } });
@@ -130,12 +126,13 @@ public:
     bool dynOpen = false;     // Dynamics section (and sidechain detector) expanded
     void setDynOpen(bool o) { if (dynOpen == o) return; dynOpen = o; layoutNow(); repaint(); if (onLayoutChange) onLayoutChange(); }
     std::function<void()> onLayoutChange;
-    void setStream(int c) { c = c == 1 ? 1 : 0; if (dynCh == c) return; dynCh = c; rebind(); repaint(); }
+    void setStream(int c) { c = c == 1 ? 1 : 0; if (dynCh == c) return; dynCh = c; rebind(); layoutNow(); repaint(); }
 
-    // compact: header + one knob row; expanded: + the Dynamics section on the right and the sidechain detector under the filter knobs
-    static constexpr int kArrow = 8, kWc = 538, kWe = 596, kHc = 153, kHe = 206, kW = kWe;
-    int wantedWidth() const { return dynOpen ? kWe : kWc; }
-    int wantedHeight() const { return dynOpen ? kHe : kHc; }
+    // Constant height. Closed: header + FREQ / Q / GAIN hugging the left edge. Open (» / «): the dynamics part on the right (Threshold, Sidechain, Ratio, Attack, Release).
+    static constexpr int kArrow = 8, kWc = 460, kH = 200, kW = 660;
+    int rightX() const { return kLevelX + (combinedNow() ? 1 : 2) * FGainKnob::kW + 4; }   // where the dynamics part starts (after the gain knob(s))
+    int wantedWidth() const { return dynOpen ? juce::jmax(kWc, rightX() + 334) : kWc; }
+    int wantedHeight() const { return kH; }
     bool scOpen = false;      // legacy flag (the Settings toggle was removed); kept so a rebuild snapshot stays valid
     void setScOpen(bool o) { scOpen = o; }
     void setArrowX(int x) { arrowX = x; repaint(); }
@@ -159,7 +156,7 @@ public:
         dynPower.setOn(dynParams().on.getBool());
         const juce::Colour sc = comb ? pal().amber : (dynStream() == 0 ? transColour(pal()) : tonalColour(pal()));
         for (auto* k : { kAtk.get(), kRel.get() }) k->cfg.colour = sc;
-        dynBtn.setOn(dynOpen || anyDynOn());
+        dynBtn.setOn(dynOpen); { const auto tn = PlotComponent::typeName(typeNow()); if (tn != lastTypeName) { lastTypeName = tn; shape.setTooltip(tn + tr("  (filter type)", "  (tipul filtrului)")); } }
         repaint();
     }
     void rebind() {
@@ -228,24 +225,20 @@ public:
         auto nav = navArea(); g.setColour(bc); g.fillEllipse(nav.getCentreX() - 10.0f, nav.getY() + 0.0f, 20.0f, 20.0f);
         g.setColour(juce::Colour(0xff0a0a10)); g.setFont(mono(10.5f)); g.drawText(juce::String(plot.sel + 1), juce::Rectangle<float>(nav.getCentreX() - 10.0f, nav.getY(), 20.0f, 20.0f), juce::Justification::centred);
         if (plot.multiCount() > 1) { g.setColour(p.text3); g.setFont(ui(10.5f)); g.drawText("(" + juce::String(plot.multiCount()) + " " + tr("bands", "benzi") + ")", juce::Rectangle<float>(nav.getX() - 10, nav.getBottom() + 2.0f, nav.getWidth() + 20, 14), juce::Justification::centred); }
-        // slope label (cut bands show the Slope button in the Q slot)
-        if (isCutNow()) { g.setColour(p.light ? p.text2 : juce::Colour(0xffB9C3D1).withAlpha(0.92f)); g.setFont(uiBold(10.0f)); g.drawText("SLOPE", slopeBtn.getX() - 4, kYb + kRowOff + 6 + 64, slopeBtn.getWidth() + 8, 16, juce::Justification::centred); }
         if (!dynOpen) return;
-        const bool comb = combinedNow();
-        // Dynamics section title, divider and the sidechain detector block
-        {   const juce::Colour sc = comb ? p.amber : (dynStream() == 0 ? transColour(p) : tonalColour(p));
-            const juce::String who = comb ? juce::String::fromUTF8(FIDIU_GLYPH_T FIDIU_GLYPH_N " T+N") : (dynStream() == 0 ? juce::String::fromUTF8(FIDIU_GLYPH_T " TRANSIENT") : juce::String::fromUTF8(FIDIU_GLYPH_N " TONAL"));
-            g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("DYNAMICS", kDynX + 24, kYb, 70, 14, juce::Justification::centredLeft);
-            g.setColour(sc); g.setFont(uiSemi(10.0f)); g.drawText(who, kDynX + 24 + 66, kYb, 140, 14, juce::Justification::centredLeft); }
-        g.setColour(p.line.withAlpha(0.7f)); g.fillRect((float) kDynX - 10.0f, (float) kYb + 4.0f, 1.0f, 146.0f);
-        g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("RATIO", kDynX + 70, kYRatio, 40, 22, juce::Justification::centredLeft);
+        const bool comb = combinedNow(); const int rx = rightX(), cx0 = rx + 56;
+        g.setColour(p.line.withAlpha(0.7f)); g.fillRect((float) rx, (float) (kArrow + 40), 1.0f, (float) (kH - kArrow - 52));
         {   const auto& b = ps.b[(size_t) plot.sel]; const int so = juce::jlimit(0, 2, b.scSource.getInt());
-            g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("SIDECHAIN", 12, kYSc, 80, 14, juce::Justification::centredLeft);
-            if (so == 2 && !proc.externalSidechainBusEnabled.load()) { g.setColour(p.coral); g.setFont(mono(10.5f)); g.drawText("External: no input", 82, kYSc, 160, 14, juce::Justification::centredLeft); }
+            g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("SIDECHAIN", cx0, kYTitle, 80, 14, juce::Justification::centredLeft);
+            if (so == 2 && !proc.externalSidechainBusEnabled.load()) { g.setColour(p.coral); g.setFont(mono(10.5f)); g.drawText("External: no input", cx0 + 70, kYTitle, 196, 14, juce::Justification::centredRight); }
             else {   // the current choice in words, right-aligned on the title row: "In-Band · Split ◆"
                 juce::String v = juce::String(b.scScope.getInt() == 1 ? "In-Band" : "Broadband") + juce::String::fromUTF8("  \xc2\xb7  ") + (so == 0 ? "All" : (so == 1 ? "Split" : "External"));
-                if (so == 1) v += " " + (combinedNow() ? juce::String::fromUTF8(FIDIU_GLYPH_T FIDIU_GLYPH_N) : juce::String::fromUTF8(dynStream() == 0 ? FIDIU_GLYPH_T : FIDIU_GLYPH_N));
-                g.setColour(p.text2); g.setFont(uiSemi(10.5f)); g.drawText(v, 100, kYSc, 180, 14, juce::Justification::centredRight); } }
+                if (so == 1) v += " " + (comb ? juce::String::fromUTF8(FIDIU_GLYPH_T FIDIU_GLYPH_N) : juce::String::fromUTF8(dynStream() == 0 ? FIDIU_GLYPH_T : FIDIU_GLYPH_N));
+                g.setColour(p.text2); g.setFont(uiSemi(10.5f)); g.drawText(v, cx0 + 70, kYTitle, 196, 14, juce::Justification::centredRight); } }
+        g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("RATIO", cx0, kYRatio, 40, 22, juce::Justification::centredLeft);
+        {   const juce::Colour sc = comb ? p.amber : (dynStream() == 0 ? transColour(p) : tonalColour(p));   // which stream the dynamics controls edit: between the ATTACK and RELEASE labels
+            const juce::String who = comb ? juce::String::fromUTF8(FIDIU_GLYPH_T FIDIU_GLYPH_N " T+N") : (dynStream() == 0 ? juce::String::fromUTF8(FIDIU_GLYPH_T " TRANSIENT") : juce::String::fromUTF8(FIDIU_GLYPH_N " TONAL"));
+            g.setColour(sc); g.setFont(uiSemi(9.5f)); g.drawText(who, cx0 + 123 - 40, kYKnobs + 47, 80, 16, juce::Justification::centred); }
     }
 
     void resized() override { layoutNow(); }
@@ -253,34 +246,38 @@ public:
         const bool comb = combinedNow(); const int W = wantedWidth(); const bool cut = isCutNow();
         const int ya = kArrow + 8;                    // header row
         power.setBounds(14, ya + 4, 20, 20);
-        shape.setBounds(42, ya + 1, 88, 26); stereoBtn.setBounds(136, ya + 1, 92, 26);
-        soloSeg.setBounds(234, ya + 2, 100, 24);
-        dynBtn.setBounds(340, ya + 2, 84, 24);
+        shape.setBounds(42, ya + 1, 52, 26); stereoBtn.setBounds(100, ya + 1, 92, 26);
+        soloSeg.setBounds(198, ya + 2, 100, 24);
+        dynBtn.setBounds(304, ya + 2, 34, 24);
         const int navX = W - 12 - 26 - 6 - 64; navAreaX = navX;
         prev.setBounds(navX, ya + 4, 18, 20); next.setBounds(navX + 46, ya + 4, 18, 20);
         del.setBounds(W - 12 - 26, ya + 1, 26, 26);
-        const int yk = kYb + kRowOff;
-        kFreq->setBounds(12, yk + 6, 70, 80);
-        kQ->setVisible(!cut); slopeBtn.setVisible(cut);
-        kQ->setBounds(82, yk + 6, 70, 80); slopeBtn.setBounds(80, yk + 16, 74, 26);
-        kT->setBounds(kLevelX, yk, FGainKnob::kW, FGainKnob::kH); kN->setBounds(kLevelX + FGainKnob::kW, yk, FGainKnob::kW, FGainKnob::kH);
-        for (auto* c : std::initializer_list<juce::Component*> { &dynPower, kThr.get(), kAtk.get(), kRel.get(), kRatio.get(), &scopeSeg, &sourceSeg }) c->setVisible(dynOpen);
-        dynPower.setBounds(kDynX + 1, kYb - 2, 16, 16);
-        kThr->setBounds(kDynX - 4, kYb + 16, 70, 136); kAtk->setBounds(kDynX + 70, kYb + 22, 70, 80); kRel->setBounds(kDynX + 140, kYb + 22, 70, 80);
-        kRatio->setBounds(kDynX + 110, kYRatio, 100, 22);
-        scopeSeg.setBounds(12, kYSc + 16, 104, 24); sourceSeg.setBounds(124, kYSc + 16, 156, 24);
-        (void) comb; repaint();
+        slopeBtn.setBounds(14, kYSlope, 92, 20); slopeBtn.setEnabled(cut); slopeBtn.setAlpha(cut ? 1.0f : 0.55f);
+        // knobs: FREQ, Q and GAIN share the same bottom line (labels aligned); GAIN is the biggest
+        kFreq->setBounds(6, kYk + 32, 70, 76); kQ->setBounds(76, kYk + 32, 70, 76);
+        kT->setBounds(kLevelX, kYk, FGainKnob::kW, FGainKnob::kH); kN->setBounds(kLevelX + FGainKnob::kW, kYk, FGainKnob::kW, FGainKnob::kH);
+        const int rx = rightX(), cx0 = rx + 56;
+        for (auto* c : std::initializer_list<juce::Component*> { kThr.get(), kAtk.get(), kRel.get(), kRatio.get(), &scopeSeg, &sourceSeg }) c->setVisible(dynOpen);
+        dynPower.setVisible(true);
+        { const int kx = kLevelX + (!comb && dynCh == 1 ? FGainKnob::kW : 0); dynPower.setBounds(kx + 1, kYk + 9, 17, 17); }   // small Dynamics power at the top-left of the ring of the stream being edited
+        kThr->setBounds(rx + 6, kYTitle - 2, 44, 140);
+        scopeSeg.setBounds(cx0, kYTitle + 15, 104, 24); sourceSeg.setBounds(cx0 + 110, kYTitle + 15, 156, 24);
+        kRatio->setBounds(cx0 + 44, kYRatio, 222, 22);
+        kAtk->setBounds(cx0 + 20, kYKnobs, 70, 63); kRel->setBounds(cx0 + 156, kYKnobs, 70, 63);
+        balloon.toFront(false);
+        repaint();
     }
     // hit-testing: the transparent arrow margin must not eat clicks on the plot
     bool hitTest(int, int y) override { return !passThrough && y >= kArrow - 2; }
 
 private:
-    static constexpr int kYb = kArrow + 8 + 28 + 2, kRowOff = 9, kLevelX = 158, kDynX = 374, kYRatio = kYb + 112, kYSc = kYb + 106;
+    static constexpr int kYSlope = kArrow + 8 + 28 + 4, kYk = 72, kLevelX = 146, kYTitle = kArrow + 8 + 30, kYRatio = 98, kYKnobs = 124;
+    ValueBalloon balloon;   // the hover balloon (name + value) of every knob / slider; declared first so it outlives them
     FidiuSplitEQAudioProcessor& proc; ParamSet& ps; PlotComponent& plot; Hooks hooks;
     std::unique_ptr<FKnob> kFreq, kQ, kAtk, kRel; std::unique_ptr<FGainKnob> kT, kN; std::unique_ptr<FThreshSlider> kThr; std::unique_ptr<FRatioSlider> kRatio;
     FButton power{ "", FButton::Power }, shape{ "", FButton::Flat }, slopeBtn{ "", FButton::Mini }, prev{ "", FButton::Icon }, next{ "", FButton::Icon },
             dynBtn{ "", FButton::Mini }, stereoBtn{ "", FButton::Flat }, del{ "", FButton::Icon }, dynPower{ "", FButton::Power };
-    bool lastCombSc = false; int lastDynChSc = -1;
+    bool lastCombSc = false; int lastDynChSc = -1; juce::String lastTypeName;
     FSeg soloSeg, scopeSeg, sourceSeg; int arrowX = -1; int navAreaX = 0; bool lastComb = false, lastCut = false, lastAnyDyn = false, passThrough = false; int lastSelSeen = -1;
 
     int typeNow() const { return ps.b[(size_t) plot.sel].type.getInt(); }
@@ -309,11 +306,20 @@ private:
     }
 
     void stepBand(int d) { plot.stepFreq(d); }   // frequency order, the same as Tab / Shift+Tab
+    static std::unique_ptr<juce::Drawable> shapeIcon(int t, juce::Colour c) {
+        juce::Image img(juce::Image::ARGB, 52, 32, true); { juce::Graphics g(img); g.addTransform(juce::AffineTransform::scale(2.0f)); icons::shape(g, juce::Rectangle<float>(2.0f, 2.0f, 22.0f, 12.0f), c, t); }
+        auto d = std::make_unique<juce::DrawableImage>(); d->setImage(img); d->setTransform(juce::AffineTransform::scale(0.5f)); return d;
+    }
     void showTypeMenu() {
-        juce::PopupMenu m; const int cur = typeNow();
+        juce::PopupMenu m; const int cur = typeNow(); const auto& p = pal();
         juce::Component::SafePointer<BandPanel> sp(this);
-        for (int t = 0; t < 6; ++t) m.addItem(PlotComponent::typeName(t), true, cur == t, [sp, t] { if (sp == nullptr) return; auto& s = *sp; for (int i = 0; i < kNumBands; ++i) if (s.plot.isMulti(i)) { setBandType(s.ps.b[(size_t) i], t); s.ps.b[(size_t) i].on.commitBool(true); } if (s.hooks.commit) s.hooks.commit(); });
-        fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&shape).withMinimumWidth(shape.getWidth()));
+        for (int t = 0; t < 6; ++t) {
+            juce::PopupMenu::Item it(PlotComponent::typeName(t)); it.setTicked(cur == t);
+            it.setImage(shapeIcon(t, cur == t ? p.amber : p.text2));
+            it.setAction([sp, t] { if (sp == nullptr) return; auto& s = *sp; for (int i = 0; i < kNumBands; ++i) if (s.plot.isMulti(i)) { setBandType(s.ps.b[(size_t) i], t); s.ps.b[(size_t) i].on.commitBool(true); } if (s.hooks.commit) s.hooks.commit(); });
+            m.addItem(std::move(it));
+        }
+        fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&shape).withMinimumWidth(150));
     }
     void showSlopeMenu() {
         juce::PopupMenu m; const int cur = ps.b[(size_t) plot.sel].slope.getInt();

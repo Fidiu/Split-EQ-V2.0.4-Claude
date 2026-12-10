@@ -111,7 +111,7 @@ public:
     }
     void drawPopupMenuItem(juce::Graphics& g, const juce::Rectangle<int>& area, bool isSeparator, bool isActive, bool isHighlighted,
                            bool isTicked, bool hasSubMenu, const juce::String& text, const juce::String& shortcutKeyText,
-                           const juce::Drawable*, const juce::Colour* textColour) override {
+                           const juce::Drawable* icon, const juce::Colour* textColour) override {
         const auto& p = pal();
         if (isSeparator) { g.setColour(p.line2); g.fillRect(area.reduced(8, 0).withHeight(1).withY(area.getCentreY())); return; }
         auto r = area.reduced(4, 1);
@@ -121,6 +121,7 @@ public:
         auto tr = r.reduced(8, 0);
         if (isTicked) { g.setColour(p.sky); g.drawText(juce::String::fromUTF8("\342\234\223"), tr.removeFromLeft(14), juce::Justification::centredLeft); }
         else tr.removeFromLeft(14);
+        if (icon != nullptr) { icon->drawWithin(g, tr.removeFromLeft(30).toFloat().reduced(2.0f, 2.0f), juce::RectanglePlacement::centred, 1.0f); }
         g.setColour(!isActive ? p.text3 : p.text);
         g.drawText(text, tr, juce::Justification::centredLeft);
         if (shortcutKeyText.isNotEmpty()) { g.setColour(p.text3); g.setFont(mono(10.5f)); g.drawText(shortcutKeyText, tr, juce::Justification::centredRight); }
@@ -156,8 +157,12 @@ inline void shape(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c, i
     const float w = r.getWidth();
     switch (type) {
         case 0: p.startNewSubPath(x0, cy + h * .3f); p.cubicTo(x0 + w * .3f, cy + h * .3f, x0 + w * .3f, cy - h, x0 + w * .5f, cy - h); p.cubicTo(x0 + w * .7f, cy - h, x0 + w * .7f, cy + h * .3f, x1, cy + h * .3f); break;
-        case 1: p.startNewSubPath(x0, cy - h * .6f); p.lineTo(x0 + w * .3f, cy - h * .6f); p.cubicTo(x0 + w * .5f, cy - h * .6f, x0 + w * .5f, cy + h * .5f, x0 + w * .7f, cy + h * .5f); p.lineTo(x1, cy + h * .5f); break;
-        case 2: p.startNewSubPath(x0, cy + h * .5f); p.lineTo(x0 + w * .3f, cy + h * .5f); p.cubicTo(x0 + w * .5f, cy + h * .5f, x0 + w * .5f, cy - h * .6f, x0 + w * .7f, cy - h * .6f); p.lineTo(x1, cy - h * .6f); break;
+        case 1: {   // Low Shelf: two lines open on the left and meet on the right, with a short stub (the wide side = the shelf)
+            const float hh = h * 0.78f, xm = x0 + w * .62f;
+            p.startNewSubPath(x0, cy - hh); p.lineTo(xm, cy); p.lineTo(x0, cy + hh); p.startNewSubPath(xm, cy); p.lineTo(x1, cy); break; }
+        case 2: {   // High Shelf: the mirror image, a "<" opening to the right with a short stub on the left
+            const float hh = h * 0.78f, xm = x0 + w * .38f;
+            p.startNewSubPath(x1, cy - hh); p.lineTo(xm, cy); p.lineTo(x1, cy + hh); p.startNewSubPath(xm, cy); p.lineTo(x0, cy); break; }
         case 3: p.startNewSubPath(x0, cy + h); p.cubicTo(x0 + w * .35f, cy + h, x0 + w * .35f, cy - h * .5f, x0 + w * .5f, cy - h * .5f); p.lineTo(x1, cy - h * .5f); break;
         case 4: p.startNewSubPath(x0, cy - h * .5f); p.lineTo(x0 + w * .5f, cy - h * .5f); p.cubicTo(x0 + w * .65f, cy - h * .5f, x0 + w * .65f, cy + h, x1, cy + h); break;
         default: p.startNewSubPath(x0, cy - h * .4f); p.lineTo(x0 + w * .38f, cy - h * .4f); p.cubicTo(x0 + w * .45f, cy - h * .4f, x0 + w * .46f, cy + h, x0 + w * .5f, cy + h);
@@ -404,6 +409,46 @@ private:
 };
 
 // ----------------------------------------------------------------------------------------------
+// ValueBalloon - the small hover balloon (name in bold + value) shown ~150 ms after the pointer enters a control, below it, live while it is dragged.
+// One balloon per panel; the controls arm / release it. A control must call forget() from its destructor.
+// ----------------------------------------------------------------------------------------------
+class ValueBalloon : public juce::Component, private juce::Timer {
+public:
+    using TextFn = std::function<std::pair<juce::String, juce::String>()>;
+    ValueBalloon() { setInterceptsMouseClicks(false, false); setVisible(false); setOpaque(false); }
+    ~ValueBalloon() override { stopTimer(); }
+    void arm(juce::Component* src, juce::Rectangle<int> anchorInSrc, TextFn fn) {
+        source = src; anchor = anchorInSrc; textFn = std::move(fn); armedAt = juce::Time::getMillisecondCounterHiRes(); hiding = false; startTimerHz(60);
+    }
+    void release(const juce::Component* src) { if (source == src && source != nullptr) hiding = true; }
+    void forget(const juce::Component* src) { if (source == src) { source = nullptr; textFn = nullptr; alpha = 0.0f; setVisible(false); stopTimer(); } }
+    void paint(juce::Graphics& g) override {
+        const auto& p = pal(); auto r = getLocalBounds().toFloat().reduced(0.5f);
+        g.setOpacity(alpha);
+        g.setColour(frostedBase(p.light, p.panel2).withAlpha(0.97f * alpha)); g.fillRoundedRectangle(r, 8.0f);
+        g.setColour((p.light ? juce::Colours::black : juce::Colours::white).withAlpha(0.16f * alpha)); g.drawRoundedRectangle(r, 8.0f, 1.0f);
+        g.setColour(p.text.withAlpha(alpha)); g.setFont(uiBold(11.0f)); g.drawText(title, r.removeFromTop(r.getHeight() * 0.5f).withTrimmedTop(3.0f), juce::Justification::centred, false);
+        g.setColour(p.amber.withAlpha(alpha)); g.setFont(mono(11.5f)); g.drawText(value, r.withTrimmedBottom(2.0f), juce::Justification::centred, false);
+    }
+private:
+    juce::Component* source = nullptr; juce::Rectangle<int> anchor; TextFn textFn; double armedAt = 0.0; bool hiding = false; float alpha = 0.0f; juce::String title, value;
+    void timerCallback() override {
+        if (source == nullptr || !textFn) { stopTimer(); setVisible(false); return; }
+        if (hiding) { alpha -= 0.25f; if (alpha <= 0.0f) { alpha = 0.0f; setVisible(false); source = nullptr; textFn = nullptr; stopTimer(); return; } repaint(); return; }
+        if (juce::Time::getMillisecondCounterHiRes() - armedAt < 150.0) return;
+        const auto tv = textFn();
+        auto* par = getParentComponent(); if (par == nullptr) return;
+        const float w = juce::jmax(uiBold(11.0f).getStringWidthFloat(tv.first), mono(11.5f).getStringWidthFloat(tv.second)) + 22.0f;
+        const auto a = par->getLocalArea(source, anchor);
+        auto b = juce::Rectangle<int>((int) std::ceil(w), 34).withCentre({ a.getCentreX(), 0 }).withY(a.getBottom() + 3);
+        b = b.constrainedWithin(par->getLocalBounds().reduced(3));
+        if (tv.first != title || tv.second != value || b != getBounds()) { title = tv.first; value = tv.second; setBounds(b); repaint(); }
+        if (!isVisible()) { setVisible(true); toFront(false); }
+        if (alpha < 1.0f) { alpha = juce::jmin(1.0f, alpha + 0.3f); repaint(); }
+    }
+};
+
+// ----------------------------------------------------------------------------------------------
 // FKnob - arc knob bound to a parameter (or to custom get/set), value readout under the ring.
 // ----------------------------------------------------------------------------------------------
 class FKnob : public juce::Component, public juce::SettableTooltipClient, private juce::TextEditor::Listener {
@@ -417,6 +462,9 @@ public:
         std::function<bool()> enabledFn;               // greyed out when false
         std::function<void(float oldV, float newV)> onChanged;  // used for multi-band propagation
         std::function<void()> onCommit;
+        bool inspector = false;                        // inspector style: no value text under the ring (hover balloon instead), thin arcs, optional default-value tick above
+        bool showDefault = false;                      // inspector style: the default value as a small tick label above the ring
+        ValueBalloon* balloon = nullptr; juce::String balloonTitle;
     };
     explicit FKnob(Cfg c) : cfg(std::move(c)) {
         setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
@@ -424,7 +472,7 @@ public:
         editor.setJustification(juce::Justification::centred); editor.setFont(mono(11.0f)); editor.addListener(this);
         editor.setIndents(0, 0); editor.setBorder(juce::BorderSize<int>(0));
     }
-    ~FKnob() override { editor.removeListener(this); editor.setVisible(false); if (dragging) { dragging = false; cfg.param.end(); } }   // never leave a host change-gesture open   // no listener callbacks while the knob is being destroyed
+    ~FKnob() override { if (cfg.balloon) cfg.balloon->forget(this); editor.removeListener(this); editor.setVisible(false); if (dragging) { dragging = false; cfg.param.end(); } }   // never leave a host change-gesture open   // no listener callbacks while the knob is being destroyed
     float value() const { return cfg.param.get(); }
     void refresh() {
         const float v = cfg.param.get(); const bool a = cfg.autoParam.valid() && cfg.autoParam.getBool();
@@ -439,13 +487,14 @@ public:
         g.setOpacity(en ? 1.0f : 0.38f);
         auto b = getLocalBounds().toFloat();
         const float ring = 46.0f;
-        auto kr = juce::Rectangle<float>(b.getCentreX() - ring / 2, b.getY(), ring, ring);
+        const float topPad = cfg.inspector && cfg.showDefault ? 12.0f : 0.0f;
+        auto kr = juce::Rectangle<float>(b.getCentreX() - ring / 2, b.getY() + topPad, ring, ring);
         const float cx = kr.getCentreX(), cy = kr.getCentreY(), rad = ring / 2 - 4.0f;
         // arcs in JUCE: angle 0 = 12 o'clock, clockwise. Knob sweep: -135deg .. +135deg
         const float start = juce::degreesToRadians(-135.0f), end = juce::degreesToRadians(135.0f);
         juce::Path tk; tk.addCentredArc(cx, cy, rad, rad, 0.0f, start, end, true);
         g.setColour(juce::Colours::white.withAlpha(p.light ? 0.0f : 0.10f)); if (p.light) g.setColour(juce::Colours::black.withAlpha(0.12f));
-        g.strokePath(tk, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.strokePath(tk, juce::PathStrokeType(1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         const float n = cfg.centreAuto && aut ? 0.5f : (cfg.param.valid() ? cfg.param.norm() : 0.0f);
         const float ang = start + n * (end - start);
         const auto col = cfg.colour;
@@ -453,7 +502,7 @@ public:
         if (cfg.bipolar || cfg.centreAuto) { const float mid = 0.0f; va.addCentredArc(cx, cy, rad, rad, 0.0f, juce::jmin(mid, ang), juce::jmax(mid, ang), true); }
         else va.addCentredArc(cx, cy, rad, rad, 0.0f, start, juce::jmax(start + 0.001f, ang), true);
         g.setColour(aut && !cfg.centreAuto ? p.green : col);
-        if (!(cfg.centreAuto && aut)) g.strokePath(va, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        if (!(cfg.centreAuto && aut)) g.strokePath(va, juce::PathStrokeType(1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         // knob cap
         g.setColour(p.panel2.darker(p.light ? 0.0f : 0.15f)); g.fillEllipse(cx - rad + 5, cy - rad + 5, (rad - 5) * 2, (rad - 5) * 2);
         g.setColour(p.line2); g.drawEllipse(cx - rad + 5, cy - rad + 5, (rad - 5) * 2, (rad - 5) * 2, 1.0f);
@@ -465,9 +514,16 @@ public:
             g.fillEllipse(cx - 2.3f, cy - rad - 2.3f, 4.6f, 4.6f);
         }
         // value + label
-        auto tb = b.withTrimmedTop(ring + 1);
-        auto vr = tb.removeFromTop(17);
-        if (!editor.isVisible()) {
+        auto tb = b.withTrimmedTop(topPad + ring + 1);
+        if (cfg.inspector) {   // inspector style: the default value as a tick above the ring, no value text (the hover balloon shows it)
+            if (cfg.showDefault && cfg.param.valid() && !cfg.centreAuto) {
+                g.setColour(p.text3); g.setFont(mono(9.5f)); g.drawText(cfg.fmt ? cfg.fmt(cfg.param.defaultPlain()) : juce::String(cfg.param.defaultPlain(), 2), juce::Rectangle<float>(0.0f, b.getY(), b.getWidth(), 10.0f), juce::Justification::centred, false);
+                g.fillRect(b.getCentreX() - 0.5f, b.getY() + 10.0f, 1.0f, 2.5f);
+            }
+            tb.removeFromTop(0);
+        }
+        auto vr = cfg.inspector ? juce::Rectangle<float>() : tb.removeFromTop(17);
+        if (!cfg.inspector && !editor.isVisible()) {
             g.setColour(p.light ? p.text : juce::Colour(0xffF8FAFC)); g.setFont(mono(12.5f));   // crisp white values
             const float v = cfg.param.get();
             const auto txt = aut ? tr("Auto", "Auto") : (cfg.fmt ? cfg.fmt(v) : juce::String(v, 2));
@@ -481,7 +537,10 @@ public:
             g.setColour(aut ? p.green : p.text3); g.setFont(uiBold(8.5f)); g.drawText("AUTO", ar, juce::Justification::centred);
         }
     }
-    void resized() override { editor.setBounds(getWidth() / 2 - 29, 47, 58, 14); }
+    void resized() override { editor.setBounds(getWidth() / 2 - 29, (cfg.inspector ? (cfg.showDefault ? 12 : 0) + 48 : 47), 58, 14); }
+    juce::Rectangle<int> ringRect() const { return juce::Rectangle<int>(getWidth() / 2 - 23, cfg.inspector && cfg.showDefault ? 12 : 0, 46, 46); }
+    void mouseEnter(const juce::MouseEvent&) override { armBalloon(); }
+    void mouseExit(const juce::MouseEvent&) override { if (!dragging && cfg.balloon) cfg.balloon->release(this); }
     void mouseDown(const juce::MouseEvent& e) override {
         if (e.mods.isPopupMenu()) { hostParamMenu(*this, cfg.param, e.getPosition(), [this] { startEdit(); }); return; }
         if (cfg.autoParam.valid() && !cfg.centreAuto && e.y > getHeight() - 14) { cfg.autoParam.toggle(); if (cfg.onCommit) cfg.onCommit(); repaint(); return; }
@@ -496,7 +555,7 @@ public:
         applyNorm(startN + (float) (startY - e.y) / sens);
         if (cfg.onChanged) cfg.onChanged(old, cfg.param.get());
     }
-    void mouseUp(const juce::MouseEvent&) override { if (dragging) { dragging = false; cfg.param.end(); if (cfg.onCommit) cfg.onCommit(); } }
+    void mouseUp(const juce::MouseEvent&) override { if (dragging) { dragging = false; cfg.param.end(); if (cfg.onCommit) cfg.onCommit(); if (cfg.balloon && !isMouseOver(true)) cfg.balloon->release(this); } }
     // Called when another window takes the focus mid-drag (the mouse-up never reaches us): close the host gesture cleanly.
     void cancelInteraction() { if (dragging) { dragging = false; cfg.param.end(); } }
     void mouseDoubleClick(const juce::MouseEvent& e) override {
@@ -524,6 +583,14 @@ private:
         cfg.param.setNorm(n);
     }
     juce::TextEditor editor; bool dragging = false; int startY = 0; float startN = 0, startV = 0, lastV = -1e9f; bool lastAuto = false, lastEn = true;
+    void armBalloon() {
+        if (!cfg.balloon || !cfg.inspector) return;
+        cfg.balloon->arm(this, ringRect(), [this] {
+            const bool aut = cfg.autoParam.valid() && cfg.autoParam.getBool(); const float v = cfg.param.get();
+            auto t = cfg.balloonTitle.isNotEmpty() ? cfg.balloonTitle : cfg.label.substring(0, 1).toUpperCase() + cfg.label.substring(1).toLowerCase();
+            return std::make_pair(t, aut ? tr("Auto", "Auto") : (cfg.fmt ? cfg.fmt(v) : juce::String(v, 2)));
+        });
+    }
     void startEdit() {
         const float v = cfg.param.get();
         editor.setText(cfg.fmt ? cfg.fmt(v).upToFirstOccurrenceOf(" ", false, false).replace(juce::String::fromUTF8("\342\210\222"), "-") : juce::String(v, 2), false);

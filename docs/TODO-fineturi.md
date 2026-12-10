@@ -185,3 +185,15 @@ După fiecare lot de modificări, verifică și actualizează:
 
 ## Rând Sidechain varianta D (implementat acum, doar sintaxă)
 - Iconițe pentru domeniu (Broadband / In-Band) și sursă (All / Split ◆ ● ◆● după flux / External), tooltip pe fiecare item (RO/EN), valoarea curentă „In-Band · Split ◆" lângă titlu (înlocuită de „External: no input" când e cazul). Selectoare: 104 + 156 px. (Mutat din „DE IMPLEMENTAT".)
+
+## Simboluri Low/High Shelf (implementat, doar sintaxă)
+- icons::shape: Low Shelf = două linii deschise spre stânga care se unesc spre dreapta + liniuță; High Shelf = oglinda („<" deschis spre dreapta + liniuță stânga). Folosite la butonul de tip din inspector. Meniul de tip are doar text în codul curent (fără iconițe).
+
+## Lot Inspector 2 (implementat, doar sintaxă verificată, nerulat)
+- Inspector cu înălțime constantă (200 px): închis (460 px) = header + FREQ / Q / GAIN lipite de stânga; `»` / `«` deschide partea dreaptă (Threshold, Sidechain iconițe, Ratio, Attack, Release, "◆ TRANSIENT" între etichetele A/R). Lățimea deschisă depinde de nod combinat / split (al doilea knob de gain).
+- Tipul benzii = doar simbol + chevron (numele în tooltip); lista are simbol + text. Slope sub tip (dezactivat/estompat la tipuri fără slope). Q rămâne vizibil, gri la Low/High Cut.
+- GAIN mare (față r 28, inel 38), FREQ/Q/GAIN cu etichetele aliniate; power Dynamics mic în stânga-sus a inelului fluxului editat (vizibil mereu; pornirea deschide partea dreaptă).
+- Arcuri knob 3 -> 1,8 px (toate FKnob), arc gain 2,2 px. Inel Dynamic Range 9 px: 6 px Range (verde) + 3 px bandă GR (ambră, gradient de luminozitate). Bara subțire GR de la Threshold eliminată.
+- Threshold: tub 10 px cu gradient ca metrele OUT (coral sus -> ambră -> verde), nivelul detectorului umple de jos; handle icon "A"/liniuță rămâne mobil.
+- Balon hover (nume + valoare, ~150 ms, sub knob, live la drag, fade) pe FREQ, Q, GAIN (corp / inel = "Dynamic Range"), Threshold, Ratio, Attack, Release; valorile de sub knob-uri și tooltip-urile lungi ale lor eliminate. Valoare implicită ca tick deasupra FREQ / Q / GAIN.
+- NU implementat (de confirmat): iconițele analizor / ✕ la hover pe inel (✕ există deja în header, "bare" nu are funcție definită); culoarea GR (acum ambră); chip A mobil vs fix.
