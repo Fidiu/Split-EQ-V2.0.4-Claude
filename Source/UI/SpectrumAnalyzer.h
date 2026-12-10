@@ -204,11 +204,37 @@ private:
             a[i] = m;
         }
     }
-    void bridgeValleys(FineArr& a) const noexcept {
-        std::array<float, kFine> e{};
-        for (size_t i = 0; i < kFine; ++i) e[i] = fin(a[i], -150.0f);
-        for (size_t i = 1; i < kFine; ++i) e[i] = std::max(e[i], e[i - 1] - bridgeSlope[i]);
-        for (size_t i = kFine - 1; i-- > 0;) e[i] = std::max(e[i], e[i + 1] - bridgeSlope[i]);
+    // Resolved-tone handling for stationary tonal programme (a synth saw, an organ, a test tone comb). A column at high frequency covers 10-25 zero-padded bins; its displayed value is a power
+    // mean, which dilutes a single harmonic by 5-8 dB (the 3.5-10 kHz part of a saw sagged ~7 dB under Pro-Q 4). Columns that stand far over their local dB-average are tones: from 2.5 kHz up (full
+    // from 5 kHz) they are raised toward the column PEAK (pkDelta), so a harmonic keeps its true height. tone[] (0..1) is also what bridgeValleys uses. Programme material (musF -> 1, calibrated
+    // against Pro-Q 4 separately) is not touched: the weight is scaled by (1 - musF). Noise has no columns 16 dB over its average, so pink / white noise is unchanged (checked offline: 0.00 dB).
+    static float sstep(float t) noexcept { t = juce::jlimit(0.0f, 1.0f, t); return t * t * (3.0f - 2.0f * t); }
+    void tonePeakBlend(FineArr& a, const FineArr& pkDelta, std::array<float, kFine>& tone) const noexcept {
+        std::array<double, kFine + 1> cd{}; for (size_t i = 0; i < kFine; ++i) cd[i + 1] = cd[i] + (double) juce::jlimit(-130.0f, 30.0f, fin(a[i], -130.0f));
+        const float keep = 1.0f - musF;
+        for (size_t i = 0; i < kFine; ++i) {
+            tone[i] = 0.0f; const float v = fin(a[i], -160.0f); if (v <= -100.0f) continue;
+            const float f = std::max(10.0f, fineF[i]);
+            const float fh = juce::jlimit(0.0f, 1.0f, std::log2(f / 300.0f) / 1.4150375f), fhh = juce::jlimit(0.0f, 1.0f, std::log2(f / 6000.0f));
+            const int sh = juce::jlimit((int) (6.0f + 3.0f * fh - 2.0f * fhh), 24, (int) (700.0f / f));
+            const size_t slo = i > (size_t) sh ? i - (size_t) sh : 0, shi = std::min(kFine, i + (size_t) sh + 1);
+            const float avgDb = (float) ((cd[shi] - cd[slo]) / std::max<double>(1.0, (double) (shi - slo)));
+            const float T = sstep((v - avgDb - 8.0f) / 8.0f) * keep; tone[i] = T;
+            a[i] = v + pkDelta[i] * T * sstep(std::log2(f / 2500.0f));
+        }
+    }
+    // Tent envelope with tonal sources: the skirt of a resolved tone falls kBridgeTonalDbPerBin (30 dB/bin) instead of the 4.5 dB/bin that ties noisy valleys together, and a tonal peak gets a flat top of
+    // +-1 bin (a needle ~3 px wide, as in Pro-Q 4). Harmonics 4 bins apart or closer therefore fuse into a plateau (Pro-Q 4 does the same from ~5 px), wider ones keep deep valleys down to the floor.
+    static constexpr float kBridgeTonalDbPerBin = 30.0f;
+    void bridgeValleys(FineArr& a, const std::array<float, kFine>* tone = nullptr) const noexcept {
+        std::array<float, kFine> e{}, w{};
+        for (size_t i = 0; i < kFine; ++i) { e[i] = fin(a[i], -150.0f); w[i] = (tone && e[i] > -150.0f) ? (*tone)[i] : 0.0f; }
+        if (tone) { const auto e0 = e; for (size_t i = 0; i < kFine; ++i) for (int k = -1; k <= 1; ++k) { const long j = (long) i + k; if (j >= 0 && j < (long) kFine && w[(size_t) j] > 0.5f && e0[(size_t) j] > e[i]) e[i] = e0[(size_t) j]; } }
+        auto step = [&](size_t i, size_t from, std::array<float, kFine>& ew) {
+            const float s = bridgeSlope[i] < kBridgeTonalDbPerBin ? bridgeSlope[i] + (kBridgeTonalDbPerBin - bridgeSlope[i]) * ew[from] : bridgeSlope[i];
+            const float c = e[from] - s; if (c > e[i]) { e[i] = c; ew[i] = ew[from]; } };
+        auto ew = w; for (size_t i = 1; i < kFine; ++i) step(i, i - 1, ew);
+        ew = w; for (size_t i = kFine - 1; i-- > 0;) step(i, i + 1, ew);
         for (size_t i = 0; i < kFine; ++i) if (e[i] > kBridgeMinDb) a[i] = e[i];
     }
     std::array<float, kFftWin> histPre{}, histPost{}; FineArr workFPre{}, workFPost{}, peakF{}; std::array<float, kFine> peakHold{};   // peakHold: seconds left before a peak starts to fall
@@ -294,9 +320,11 @@ private:
     // Display-only fine spectrum: log-resolved peaks (Catmull-Rom between FFT bins at low frequencies, band RMS+peak blend above)
     void fineSpectrum(const std::array<float, kFft>& in, FineArr& out, double sr) { fineSpectrumN(in.data(), kFft, kFft, fft, window, dataLo.data(), out, sr); }
     // Hi-res path: 16384-point FFT over a history stitched from the shared 4096 ring (4x finer bins: thin harmonic peaks, deep clean valleys)
-    void fineSpectrumHi(const std::array<float, kFftWin>& in, FineArr& out, double sr) { fineSpectrumN(in.data(), kFftWin, kFftHi, fftHi, windowHi, dataHi.data(), out, sr, tabHi.data()); }
+    void fineSpectrumHi(const std::array<float, kFftWin>& in, FineArr& out, double sr, FineArr* pkDelta = nullptr) { fineSpectrumN(in.data(), kFftWin, kFftHi, fftHi, windowHi, dataHi.data(), out, sr, tabHi.data(), pkDelta); }
 
-    void fineSpectrumN(const float* in, int nWin, int N, juce::dsp::FFT& fftN, juce::dsp::WindowingFunction<float>& winN, float* data, FineArr& out, double sr, const float* tab = nullptr) {
+    // pkDelta (optional): per column, how many dB the PEAK of the column's bins sits over the value that is displayed (RMS blend). Only columns that cover several bins have one (0 elsewhere).
+    // tonePeakBlend uses it to give resolved tones (harmonic combs) their true height at high frequencies, where a power average over 10-25 bins dilutes a single harmonic by 5-8 dB.
+    void fineSpectrumN(const float* in, int nWin, int N, juce::dsp::FFT& fftN, juce::dsp::WindowingFunction<float>& winN, float* data, FineArr& out, double sr, const float* tab = nullptr, FineArr* pkDelta = nullptr) {
         std::fill(data, data + (size_t) N * 2, 0.0f);
         if (tab != nullptr) { for (int i = 0; i < nWin; ++i) data[i] = fin(in[i]) * tab[i]; }   // own window table (unity DC gain), samples nWin..N-1 stay 0 (zero-padding)
         else { for (int i = 0; i < nWin; ++i) data[i] = fin(in[i]); winN.multiplyWithWindowingTable(data, (size_t) nWin); }
@@ -320,7 +348,9 @@ private:
                 // column with several bins: mostly the RMS (mean power) so broadband noise sits at its true level, a little of the peak so tones keep (most of) their height
                 const float rms = std::sqrt(sq / (float) juce::jmax(1, n)), wr = kAggRmsWeight * aggRmsWeight(fineF[i]), m = wr * rms + (1.0f - wr) * pk;
                 v = juce::jlimit(-160.0f, 12.0f, std::log(m + 1e-9f) * 8.685889638f + kLevelOffsetDb);
+                if (pkDelta) (*pkDelta)[i] = juce::jmax(0.0f, juce::jlimit(-160.0f, 12.0f, std::log(pk + 1e-9f) * 8.685889638f + kLevelOffsetDb) - v);
             }
+            if (pkDelta && span <= 1.0f) (*pkDelta)[i] = 0.0f;
             // Soft-knee Noise Floor Gate on the RAW level (before the +4.5 dB/oct tilt): >= -122 dB untouched (tilt applied as usual), <= -128 dB sent to -150 dB
             // (dither / residual noise of other plug-ins gone), and in the 6 dB knee in between the tilted value is cross-faded to -150 dB with s = t^2, so the
             // tail of a reverb sinks smoothly to the floor instead of ending in a vertical wall.
@@ -407,7 +437,7 @@ private:
                     }
                     // always the single 8192-point Blackman-Harris analysis (no window switching); right after a gap the missing
                     // part of the window is simply zero for the first ~100 ms
-                    fineSpectrumHi(histA, ft, self.sampleRate); fineSpectrumHi(histB, fn, self.sampleRate);
+                    FineArr dT{}, dN{}; fineSpectrumHi(histA, ft, self.sampleRate, &dT); fineSpectrumHi(histB, fn, self.sampleRate, &dN);
                     // Average in the POWER domain over ~130 ms (Pro-Q style): stable harmonics are untouched, while the random bin-to-bin
                     // fluctuations of noise-like regions (Rayleigh dips / spikes of a single FFT frame) collapse onto their mean level.
                     {
@@ -418,7 +448,7 @@ private:
                             ft[i] = std::log(std::max(avgPT[i], 1e-13f)) * 4.34294482f; fn[i] = std::log(std::max(avgPN[i], 1e-13f)) * 4.34294482f;
                         }
                     }
-                    noiseComp(ft); noiseComp(fn); bridgeValleys(ft); bridgeValleys(fn);
+                    std::array<float, kFine> toneT{}, toneN{}; tonePeakBlend(ft, dT, toneT); tonePeakBlend(fn, dN, toneN); noiseComp(ft); noiseComp(fn); bridgeValleys(ft, &toneT); bridgeValleys(fn, &toneN);
                     auto upd = [&](FineArr& w, const FineArr& tg) {
                         for (size_t i = 0; i < kFine; ++i) { const float t = fin(tg[i], -124.0f), cur = fin(w[i], -124.0f); w[i] = juce::jlimit(-130.0f, 20.0f, t > cur ? cur + (t - cur) * riseTab[i] : std::max(t, cur - decDb * decayFactor(cur))); }
                         smoothLow(w);
@@ -428,8 +458,8 @@ private:
                     {
                         proc.copyAnalyzerRings(histPre.data(), histPost.data(), kFftWin);
                         FineArr fp{}, fq{};
-                        fineSpectrumHi(histPre, fp, self.sampleRate); fineSpectrumHi(histPost, fq, self.sampleRate);
-                        updateMusicMod(fp, dtMs); noiseComp(fp); noiseComp(fq); bridgeValleys(fp); bridgeValleys(fq);
+                        FineArr dP{}, dQ{}; fineSpectrumHi(histPre, fp, self.sampleRate, &dP); fineSpectrumHi(histPost, fq, self.sampleRate, &dQ);
+                        updateMusicMod(fp, dtMs); std::array<float, kFine> toneP{}, toneQ{}; tonePeakBlend(fp, dP, toneP); tonePeakBlend(fq, dQ, toneQ); noiseComp(fp); noiseComp(fq); bridgeValleys(fp, &toneP); bridgeValleys(fq, &toneQ);
                         // temporal smoothing in the POWER domain, tau ~50 ms (attack of the main curve; no jitter from the FFT window phase). The release is not touched here:
                         // the dB-domain fall (34 dB/s) in upd() is far slower than this filter, so it alone sets the decay.
                         {

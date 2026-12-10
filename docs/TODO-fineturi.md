@@ -284,3 +284,9 @@ După fiecare lot de modificări, verifică și actualizează:
 - Meniu tip filtru: simbolurile mărite ~2x (52x32 px în loc de 26x16), Inspector 4 (netestat în FL).
 - Corecții după clipurile 20261210-1714/1719 (implementate, doar sintaxă): etichete TRANS / TONAL la split (FGainKnob `labelFn`); plăcuța Dynamics cu marginea stângă la x0p−12 și Threshold mutat +6 px (handle-ul „A” nu mai atinge chevron-ul); butoanele de power Dynamics 20 px, puțin mai sus/în afară; „External: no input” și slider Ratio separate (Ratio coborât 4 px); inelul Dynamic Range ușor mai calm (alpha 0.85 / 0.40). De verificat în FL.
 - URMĂTORUL SUBIECT: revenim la spectru (calibrare/aspect vs Pro-Q 4; la Pro-Q spectrul e umplut, la noi doar linie).
+
+## Spectru pe înalte – saw 220 Hz / 1 kHz (implementat 2026-12-10, doar sintaxă, NERULAT în FL)
+- Clipuri: 20261210-1801-34 (saw 220 Hz) și 20261210-1802-37 (saw 1 kHz), Split EQ vs Pro-Q 4. Am portat în Python (`/tmp/spx/port.py`) lanțul FFT → coloane → noiseComp → bridgeValleys: modelul reproduce exact defectele (salt de la ~3.5 kHz, platou −7 dB, vale la 8–10 kHz, văi umplute pe saw 1 kHz).
+- Cauze: (1) `kBridgeOnHz` 3500 cu pantă 4.5 dB/coloană lega văile chiar și între armonici rezolvate; (2) peste ~3 kHz coloana (10–25 binuri) e medie de putere → o armonică izolată pierde 5–8 dB.
+- Fix (SpectrumAnalyzer.h): `tonePeakBlend` ridică coloanele „ton" (>16 dB peste media dB locală) spre valoarea de vârf a coloanei (2.5 kHz → 5 kHz, plin de la 5 kHz) + `bridgeValleys` cu surse tonale: pantă 30 dB/coloană și platou de ±1 coloană (armonici la ≤4 coloane se contopesc într-un platou ca la Pro-Q, cele mai late păstrează văi adânci). Totul scalat cu (1 − musF): muzica rămâne ca înainte (calibrată separat). Verificat offline: zgomot roz neschimbat (0.00 dB), sinus 1 kHz neschimbat.
+- De verificat în FL: saw 220 Hz și 1 kHz vs Pro-Q; muzică (nu trebuie să se schimbe); sinus la 5 și 10 kHz; zgomot roz.
