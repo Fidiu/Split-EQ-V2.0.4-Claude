@@ -94,6 +94,8 @@ public:
     }
 
     void applyTips() {
+        power.hostParam([this] { return ps.b[(size_t) plot.sel].on; });
+        soloSeg.setHostParams([this](int i) { auto& h = ps.b[(size_t) plot.sel]; return i == 1 ? h.soloN : h.soloT; });   // ◆ -> Solo Transient, ● -> Solo Tonal, ◆● -> Solo Transient
         power.setTooltip(tr("Turns this band on or off.", "Porne\310\231te sau opre\310\231te aceast\304\203 band\304\203."));
         shape.setTooltip(tr("Filter type of the band (Bell, Shelf, Cut, Notch, Band-pass...).", "Tipul de filtru al benzii (Bell, Shelf, Cut, Notch, Band-pass...)."));
         slopeBtn.setTooltip(tr("Slope of the filter in dB/octave (6 to 96), independent of Q. Steeper = a narrower, more surgical skirt.", "Panta filtrului \303\256n dB/octav\304\203 (6 p\303\242n\304\203 la 96), independent\304\203 de Q. Mai abrupt = poal\304\203 mai \303\256ngust\304\203, mai chirurgical\304\203."));
@@ -111,6 +113,16 @@ public:
         kAtk->setTooltip(tr("Attack of the dynamics envelope. Centre (50 %) = Auto; move it away from the centre to set it by hand. Alt-click = Auto.", "Atacul anvelopei dinamice. Centru (50 %) = Auto; mut\304\203-l din centru pentru a-l seta manual. Alt-click = Auto."));
         kRel->setTooltip(tr("Release of the dynamics envelope. Centre (50 %) = Auto; move it away from the centre to set it by hand. Alt-click = Auto.", "Revenirea anvelopei dinamice. Centru (50 %) = Auto; mut\304\203-l din centru pentru a-l seta manual. Alt-click = Auto."));
         kRatio->setTooltip(tr("Compression / expansion ratio (1:1 .. 12:1).", "Raportul de compresie / expansiune (1:1 .. 12:1)."));
+        scopeSeg.setIcons({ seg_icons::broadband, seg_icons::inBand });
+        scopeSeg.setItemTips({ [] { return tr("Broadband: the detector listens to the whole spectrum", "Broadband: detectorul ascult\304\203 tot spectrul"); },
+                               [] { return tr("In-Band: the detector listens only to this band's frequency range", "In-Band: detectorul ascult\304\203 doar domeniul de frecven\310\233\304\203 al acestei benzi"); } });
+        sourceSeg.setIcons({ seg_icons::wave,
+            [this](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { if (combinedNow()) seg_icons::splitBoth(g, r, c); else if (dynStream() == 0) seg_icons::splitT(g, r, c); else seg_icons::splitN(g, r, c); },
+            seg_icons::external });
+        sourceSeg.setItemTips({ [] { return tr("All: the detector listens to the full input signal", "All: detectorul ascult\304\203 semnalul complet de intrare"); },
+            [this] { return combinedNow() ? tr("Split: the detector listens to the isolated Transient + Tonal streams", "Split: detectorul ascult\304\203 fluxurile izolate Transient + Tonal")
+                                          : (dynStream() == 0 ? tr("Split: the detector listens only to the Transient stream", "Split: detectorul ascult\304\203 doar fluxul Transient") : tr("Split: the detector listens only to the Tonal stream", "Split: detectorul ascult\304\203 doar fluxul Tonal")); },
+            [] { return tr("External: the detector listens to the DAW sidechain input", "External: detectorul ascult\304\203 intrarea sidechain din DAW"); } });
         scopeSeg.setTooltip(tr("Sidechain detector scope: Broadband listens to the whole spectrum, In-Band only to this band.", "Domeniul detectorului sidechain: Broadband ascult\304\203 tot spectrul, In-Band doar aceast\304\203 band\304\203.")); sourceSeg.setTooltip(tr("Sidechain detector source: All (full signal), Split (the isolated stream) or External (DAW sidechain input).", "Sursa detectorului sidechain: All (semnal complet), Split (fluxul izolat) sau External (intrarea sidechain din DAW)."));
     }
 
@@ -143,7 +155,7 @@ public:
         const auto& h = ps.b[(size_t) plot.sel];
         power.setOn(h.on.getBool()); power.setWarn(!h.on.getBool());
         soloSeg.setSelected(h.soloT.getBool() && h.soloN.getBool() ? 2 : (h.soloT.getBool() ? 0 : (h.soloN.getBool() ? 1 : -1)));
-        scopeSeg.setSelected(h.scScope.getInt()); sourceSeg.setSelected(h.scSource.getInt());
+        scopeSeg.setSelected(h.scScope.getInt()); sourceSeg.setSelected(h.scSource.getInt()); if (lastCombSc != combinedNow() || lastDynChSc != dynStream()) { lastCombSc = combinedNow(); lastDynChSc = dynStream(); sourceSeg.repaint(); }
         dynPower.setOn(dynParams().on.getBool());
         const juce::Colour sc = comb ? pal().amber : (dynStream() == 0 ? transColour(pal()) : tonalColour(pal()));
         for (auto* k : { kAtk.get(), kRel.get() }) k->cfg.colour = sc;
@@ -229,7 +241,11 @@ public:
         g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("RATIO", kDynX + 70, kYRatio, 40, 22, juce::Justification::centredLeft);
         {   const auto& b = ps.b[(size_t) plot.sel]; const int so = juce::jlimit(0, 2, b.scSource.getInt());
             g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("SIDECHAIN", 12, kYSc, 80, 14, juce::Justification::centredLeft);
-            if (so == 2 && !proc.externalSidechainBusEnabled.load()) { g.setColour(p.coral); g.setFont(mono(10.5f)); g.drawText("External: no input", 82, kYSc, 160, 14, juce::Justification::centredLeft); } }
+            if (so == 2 && !proc.externalSidechainBusEnabled.load()) { g.setColour(p.coral); g.setFont(mono(10.5f)); g.drawText("External: no input", 82, kYSc, 160, 14, juce::Justification::centredLeft); }
+            else {   // the current choice in words, right-aligned on the title row: "In-Band · Split ◆"
+                juce::String v = juce::String(b.scScope.getInt() == 1 ? "In-Band" : "Broadband") + juce::String::fromUTF8("  \xc2\xb7  ") + (so == 0 ? "All" : (so == 1 ? "Split" : "External"));
+                if (so == 1) v += " " + (combinedNow() ? juce::String::fromUTF8(FIDIU_GLYPH_T FIDIU_GLYPH_N) : juce::String::fromUTF8(dynStream() == 0 ? FIDIU_GLYPH_T : FIDIU_GLYPH_N));
+                g.setColour(p.text2); g.setFont(uiSemi(10.5f)); g.drawText(v, 100, kYSc, 180, 14, juce::Justification::centredRight); } }
     }
 
     void resized() override { layoutNow(); }
@@ -252,7 +268,7 @@ public:
         dynPower.setBounds(kDynX + 1, kYb - 2, 16, 16);
         kThr->setBounds(kDynX - 4, kYb + 16, 70, 136); kAtk->setBounds(kDynX + 70, kYb + 22, 70, 80); kRel->setBounds(kDynX + 140, kYb + 22, 70, 80);
         kRatio->setBounds(kDynX + 110, kYRatio, 100, 22);
-        scopeSeg.setBounds(12, kYSc + 16, 136, 24); sourceSeg.setBounds(156, kYSc + 16, 176, 24);
+        scopeSeg.setBounds(12, kYSc + 16, 104, 24); sourceSeg.setBounds(124, kYSc + 16, 156, 24);
         (void) comb; repaint();
     }
     // hit-testing: the transparent arrow margin must not eat clicks on the plot
@@ -264,6 +280,7 @@ private:
     std::unique_ptr<FKnob> kFreq, kQ, kAtk, kRel; std::unique_ptr<FGainKnob> kT, kN; std::unique_ptr<FThreshSlider> kThr; std::unique_ptr<FRatioSlider> kRatio;
     FButton power{ "", FButton::Power }, shape{ "", FButton::Flat }, slopeBtn{ "", FButton::Mini }, prev{ "", FButton::Icon }, next{ "", FButton::Icon },
             dynBtn{ "", FButton::Mini }, stereoBtn{ "", FButton::Flat }, del{ "", FButton::Icon }, dynPower{ "", FButton::Power };
+    bool lastCombSc = false; int lastDynChSc = -1;
     FSeg soloSeg, scopeSeg, sourceSeg; int arrowX = -1; int navAreaX = 0; bool lastComb = false, lastCut = false, lastAnyDyn = false, passThrough = false; int lastSelSeen = -1;
 
     int typeNow() const { return ps.b[(size_t) plot.sel].type.getInt(); }

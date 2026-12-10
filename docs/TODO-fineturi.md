@@ -168,3 +168,20 @@ După fiecare lot de modificări, verifică și actualizează:
 - Lot 1: Masking unificat: chip Masking = on/off (fără partener deschide lista de instanțe); tabul "Split EQ - Master" deschide lista cu comutatorul Masking; bbInst arată "Nume ⇄ vs Partener" cu punct violet; Analyzer: "Schimbă..." deschide lista. MaskPop (case 8) rămâne nefolosit.
 - Lot 2: chip global SOLO / AUDIȚIE (✕ = șterge solo-urile; al doilea click = Split Mix); noduri solo: inel pulsant + insignă "S", restul noduri la ~35 %; Ctrl/Cmd+click pe solo adaugă la set. (Curba principală NU e estompată încă; reset solo la preset factory exista deja.)
 - Lot 3: noduri suprapuse: prioritate selectat → cel mai recent atins, insignă cu număr, click din nou (fără drag) rotește, Tab / Shift+Tab și ‹ › în ordinea frecvenței; noduri T/N stivuite: la hover apar ◆ (stânga) și ● (dreapta), tragi marcajul = doar fluxul acela. (Lista din click-dreapta pentru noduri suprapuse NU e făcută.)
+
+## Automatizare din DAW (click dreapta) + dublu-click reset (doar sintaxă, netestat)
+- `hostParamMenu()` (Widgets.h): click dreapta pe control cere meniul gazdei (`getHostContext()->getContextMenuForParameter`, `showNativeMenu`); dacă gazda nu are meniu → meniu propriu (Reset / Copiază / Lipește / Scrie valoarea).
+- Conectat: FKnob, FGainKnob (inel = Dynamic Range, corp = Gain), prag, raport, Power bandă, Solo ◆/● (◆● → Solo Transient), chip Masking; nod: submeniu „Automatizare" (Frecvență, Gain T/N, Q, on/off).
+- Dublu-click = reset la implicit: FKnob (centre-Auto → Auto), FGainKnob (inel → 0, corp → gain implicit); scrierea valorii e acum în meniul click-dreapta. De verificat în FL ce apare.
+
+## DE IMPLEMENTAT (aprobat de utilizator, neimplementat): rând Sidechain varianta D
+- Selectoarele Broadband/In-Band și All/Split/External devin iconițe (24 px, ~104 + ~156 px lățime): Broadband = bare spectru, In-Band = clopot cu fereastră luminată, All = undă, Split = ◆ (Transient) / ● (Tonal) după fluxul editat (◆● la nod combinat), External = săgeată în cutie.
+- Valoarea curentă scrisă în dreapta titlului SIDECHAIN: „In-Band · Split ◆".
+- Tooltip RO/EN cu numele + o propoziție la hover. Culori neschimbate (amber domeniu, sky sursă).
+- Mockup: /tmp/mock5/sidechain.png (varianta D).
+
+## Threshold: mâner iconiță (implementat, doar sintaxă)
+- Mânerul slider-ului Threshold = pătrat rotunjit cu „A" (Auto, amber) sau liniuță orizontală (manual). Textele de sub slider (AUTO / valoare dB / GR) scoase; valoarea e în tooltip. Tub mai înalt (112 px).
+
+## Rând Sidechain varianta D (implementat acum, doar sintaxă)
+- Iconițe pentru domeniu (Broadband / In-Band) și sursă (All / Split ◆ ● ◆● după flux / External), tooltip pe fiecare item (RO/EN), valoarea curentă „In-Band · Split ◆" lângă titlu (înlocuită de „External: no input" când e cazul). Selectoare: 104 + 156 px. (Mutat din „DE IMPLEMENTAT".)

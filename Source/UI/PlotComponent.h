@@ -1449,6 +1449,13 @@ public:
                 ps.b[(size_t) fs].soloT.commitBool(false); ps.b[(size_t) fs].soloN.commitBool(false);
                 ps.b[(size_t) bi].nGain.commit(0.0f); ps.b[(size_t) fs].tGain.commit(0.0f); ps.b[(size_t) fs].on.commitBool(true);
                 selectOnly(fs); if (host.commit) host.commit(); });
+            {   // host automation: each of these opens the DAW's own parameter menu (create automation clip, link to controller ...)
+                juce::PopupMenu am; const auto& bh = ps.b[(size_t) bi]; const auto at = getLocalPoint(nullptr, target.getCentre());
+                auto add = [&](const juce::String& n, PH ph) { am.addItem(n, ph.valid(), false, [this, ph, at] { hostParamMenu(*this, ph, at); }); };
+                add(tr("Frequency", "Frecven\310\233\304\203"), bh.freq); if (hasGain(bh.type.getInt())) { add(tr("Gain Transient", "Gain Transient"), bh.tGain); add(tr("Gain Tonal", "Gain Tonal"), bh.nGain); }
+                add("Q", bh.q); add(tr("Band on / off", "Band\304\203 pornit\304\203 / oprit\304\203"), bh.on);
+                m.addSubMenu(tr("Automation", "Automatizare"), am);
+            }
             m.addItem(tr("Reset Band", "Resetare band\304\203"), [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { resetBandParams(i); ps.b[(size_t) i].type.commit(0.0f); ps.b[(size_t) i].q.commit(1.0f); } if (host.commit) host.commit(); });
             m.addItem(tr("Delete", "\310\230terge"), [this] { removeSelected(); });
         fidiu::ui::showMenuIn(m, menuOptions(target));

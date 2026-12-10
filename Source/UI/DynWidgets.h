@@ -85,6 +85,7 @@ public:
     }
     void resized() override { editor.setBounds(getWidth() / 2 - 30, kRow1, 60, 16); }
     void mouseDown(const juce::MouseEvent& e) override {
+        if (e.mods.isPopupMenu()) { const bool ring = isRing(e.getPosition()); hostParamMenu(*this, ring ? cfg.range : cfg.gain, e.getPosition(), [this, ring] { editRing = ring; startEdit(); }); return; }
         if (cfg.onSelect) cfg.onSelect();
         ringDrag = isRing(e.getPosition());
         if (e.mods.isAltDown() || e.mods.isCommandDown()) {
@@ -102,7 +103,10 @@ public:
         if (ringDrag) { if (cfg.onRangeChanged) cfg.onRangeChanged(P.get()); } else if (cfg.onGainChanged) cfg.onGainChanged(old, P.get());
     }
     void mouseUp(const juce::MouseEvent&) override { if (dragging) { dragging = false; activeParam().end(); if (cfg.onCommit) cfg.onCommit(); } }
-    void mouseDoubleClick(const juce::MouseEvent& e) override { editRing = isRing(e.getPosition()); startEdit(); }
+    void mouseDoubleClick(const juce::MouseEvent& e) override {   // double-click = reset: the ring to 0 (no dynamics), the body to the default gain
+        if (isRing(e.getPosition())) { cfg.range.commit(0.0f); if (cfg.onRangeChanged) cfg.onRangeChanged(cfg.range.get()); }
+        else if (!cfg.enabledFn || cfg.enabledFn()) { const float o = cfg.gain.get(); cfg.gain.reset(); if (cfg.onGainChanged) cfg.onGainChanged(o, cfg.gain.get()); }
+        if (cfg.onCommit) cfg.onCommit(); repaint(); }
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override {
         const bool ring = isRing(e.getPosition()); const auto& P = ring ? cfg.range : cfg.gain; const float old = P.get();
         if (!ring && cfg.enabledFn && !cfg.enabledFn()) return;
@@ -160,10 +164,11 @@ public:
     explicit FThreshSlider(Cfg c) : cfg(std::move(c)) { setMouseCursor(juce::MouseCursor::UpDownResizeCursor); }
     ~FThreshSlider() override { if (dragging) { dragging = false; cfg.thresh.end(); } }
     Cfg cfg;
-    static constexpr int kTubeW = 16, kTubeTop = 4, kTubeH = 96;
+    static constexpr int kTubeW = 16, kTubeTop = 10, kTubeH = 112;
 
     void refresh() {
         const float v = cfg.thresh.get(); const bool a = cfg.autoP.getBool(); const float lv = cfg.levelFn ? cfg.levelFn() : -120.0f; const float gr = cfg.grFn ? cfg.grFn() : 0.0f;
+        if (v != lastV || a != lastA) setTooltip(tr("Threshold: ", "Prag: ") + (a ? juce::String("Auto") : fmtDb(v, 1)) + tr("  (top = Auto, drag down = manual; green light = detector level, slim bar = gain change; double-click = Auto)", "  (sus = Auto, trage \303\256n jos = manual; lumina verde = nivelul detectorului, bara sub\310\233ire = modificarea de gain; dublu-click = Auto)"));
         if (v != lastV || a != lastA || std::abs(lv - lastLv) > 0.4f || std::abs(gr - lastGr) > 0.04f) { lastV = v; lastA = a; lastLv = lv; lastGr = gr; repaint(); }
     }
     void cancelInteraction() { if (dragging) { dragging = false; cfg.thresh.end(); } }
@@ -192,22 +197,24 @@ public:
                 g.fillRoundedRectangle(lr, 4.0f);
             }
         }
-        const auto hc = aut ? p.amber : (p.light ? p.text : juce::Colours::white);
-        g.setColour(hc.withAlpha(0.28f)); g.fillRoundedRectangle(tube.getX() - 6.0f, yOf - 5.0f, tube.getWidth() + 12.0f, 10.0f, 5.0f);   // glow
-        g.setColour(hc); g.fillRoundedRectangle(tube.getX() - 4.0f, yOf - 3.0f, tube.getWidth() + 8.0f, 6.0f, 3.0f);
+        {   // the handle is an icon: a rounded square with an "A" while Auto, a horizontal dash once the threshold is set by hand (no number is shown)
+            const auto hc = aut ? p.amber : (p.light ? p.text : juce::Colours::white);
+            const auto ib = juce::Rectangle<float>(tube.getCentreX() - 12.0f, yOf - 8.0f, 24.0f, 16.0f);
+            g.setColour(hc.withAlpha(0.22f)); g.fillRoundedRectangle(ib.expanded(2.5f), 6.5f);
+            g.setColour(p.light ? p.panel : juce::Colour(0xff14161c)); g.fillRoundedRectangle(ib, 4.5f);
+            g.setColour(hc); g.drawRoundedRectangle(ib.reduced(0.5f), 4.5f, 1.4f);
+            if (aut) { g.setFont(uiSemi(11.5f)); g.drawText("A", ib, juce::Justification::centred, false); }
+            else g.fillRoundedRectangle(ib.getCentreX() - 6.0f, ib.getCentreY() - 1.0f, 12.0f, 2.0f, 1.0f);
+        }
         // gain-change bar
         const float gr = cfg.grFn ? cfg.grFn() : 0.0f;
         auto bar = juce::Rectangle<float>(tube.getRight() + 8.0f, tube.getY(), 7.0f, tube.getHeight());
         g.setColour(juce::Colours::black.withAlpha(p.light ? 0.10f : 0.38f)); g.fillRoundedRectangle(bar, 3.5f); g.setColour(p.line2); g.drawRoundedRectangle(bar.reduced(0.5f), 3.5f, 1.0f);
         const float len = (bar.getHeight() - 4.0f) * std::clamp(std::abs(gr) / 30.0f, 0.0f, 1.0f);
         if (len > 0.5f) { g.setColour(p.green); g.fillRoundedRectangle(bar.getX() + 1.5f, bar.getY() + 2.0f, bar.getWidth() - 3.0f, len, 2.0f); }
-        // texts
-        g.setColour(aut ? p.amber : (p.light ? p.text : juce::Colour(0xffF8FAFC))); g.setFont(mono(12.0f));
-        g.drawText(aut ? juce::String("AUTO") : fmtDb(cfg.thresh.get(), std::abs(cfg.thresh.get()) < 2.0f ? 1 : 1), juce::Rectangle<float>(0.0f, (float) kTubeTop + (float) kTubeH + 6.0f, (float) getWidth(), 16.0f), juce::Justification::centred, false);
-        g.setColour(std::abs(gr) > 0.05f ? p.green : p.text3); g.setFont(mono(10.5f));
-        g.drawText("GR " + fmtDb(gr).upToFirstOccurrenceOf(" ", false, false), juce::Rectangle<float>(0.0f, (float) kTubeTop + (float) kTubeH + 22.0f, (float) getWidth(), 14.0f), juce::Justification::centred, false);
     }
     void mouseDown(const juce::MouseEvent& e) override {
+        if (e.mods.isPopupMenu()) { hostParamMenu(*this, cfg.thresh, e.getPosition()); return; }
         if (e.mods.isAltDown() || e.mods.isCommandDown()) { cfg.autoP.commitBool(true); if (cfg.onChanged) cfg.onChanged(); if (cfg.onCommit) cfg.onCommit(); repaint(); return; }
         dragging = true; cfg.thresh.begin(); apply(e);
     }
@@ -259,6 +266,7 @@ public:
         g.setColour(p.text); g.setFont(mono(11.0f)); g.drawText(juce::String(cfg.ratio.get(), 1) + ":1", val, juce::Justification::centredRight, false);
     }
     void mouseDown(const juce::MouseEvent& e) override {
+        if (e.mods.isPopupMenu()) { hostParamMenu(*this, cfg.ratio, e.getPosition()); return; }
         if (e.mods.isAltDown() || e.mods.isCommandDown()) { cfg.ratio.reset(); if (cfg.onChanged) cfg.onChanged(); if (cfg.onCommit) cfg.onCommit(); return; }
         dragging = true; cfg.ratio.begin(); apply(e);
     }

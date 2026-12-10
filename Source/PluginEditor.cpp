@@ -260,6 +260,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
         if (proc.getSelectedMaskingPeerId() != 0) { ps.g.maskingOn.commitBool(true); prefs().anSC = true; prefs().save(); commit(); return; }
         if (! instOverlay) toggleInstOverlay();
         toast(tr("Pick the instance to compare against", "Alege instan\310\233a cu care compari")); };
+    chMask.hostParam([this] { return ps.g.maskingOn; });
     chSolo.setVisible(false);
     chSolo.onClick = [this] {
         bool any = false; for (auto& x : ps.b) if (x.soloT.getBool() || x.soloN.getBool()) any = true;

@@ -34,6 +34,27 @@ inline void showMenuIn(juce::PopupMenu m, juce::PopupMenu::Options o) {
     gMenuOpenCount.fetch_add(1, std::memory_order_acq_rel);
     m.showMenuAsync(o, [](int) { if (gMenuOpenCount.load() > 0) gMenuOpenCount.fetch_sub(1, std::memory_order_acq_rel); gMenuClosedAt.store(juce::Time::getMillisecondCounterHiRes(), std::memory_order_relaxed); });
 }
+// ---- Right-click on a control = the HOST's parameter menu (automation clip, link to controller, copy / paste / type in value ... whatever the DAW offers).
+// Hosts without that menu (or controls without a parameter) get a small menu of our own: reset / copy / paste / type in value.
+inline bool hostParamMenu(juce::Component& src, const PH& ph, juce::Point<int> posInSrc, std::function<void()> typeIn = {}) {
+    if (! ph.valid()) return false;
+    if (auto* ed = src.findParentComponentOfClass<juce::AudioProcessorEditor>())
+        if (auto* ctx = ed->getHostContext())
+            if (auto menu = ctx->getContextMenuForParameter(ph.p)) {
+                gMenuOpenSince.store(juce::Time::getMillisecondCounterHiRes(), std::memory_order_relaxed); gMenuOpenCount.fetch_add(1, std::memory_order_acq_rel);
+                menu->showNativeMenu(ed->getLocalPoint(&src, posInSrc));
+                if (gMenuOpenCount.load() > 0) gMenuOpenCount.fetch_sub(1, std::memory_order_acq_rel);
+                gMenuClosedAt.store(juce::Time::getMillisecondCounterHiRes(), std::memory_order_relaxed);
+                return true;
+            }
+    juce::PopupMenu m; auto* par = ph.p;
+    m.addItem(tr("Reset to default", "Resetare la implicit"), [ph] { ph.reset(); });
+    m.addItem(tr("Copy value", "Copiaz\304\203 valoarea"), [par] { juce::SystemClipboard::copyTextToClipboard(par->getText(par->getValue(), 32)); });
+    m.addItem(tr("Paste value", "Lipe\310\231te valoarea"), [ph, par] { const auto t = juce::SystemClipboard::getTextFromClipboard().trim(); if (t.isNotEmpty()) { ph.begin(); par->setValueNotifyingHost(par->getValueForText(t)); ph.end(); } });
+    if (typeIn) m.addItem(tr("Type in value...", "Scrie valoarea..."), typeIn);
+    showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&src).withTargetScreenArea(juce::Rectangle<int>(src.localPointToGlobal(posInSrc), src.localPointToGlobal(posInSrc)).expanded(1)));
+    return true;
+}
 inline void setCurrentTheme(int idx) { pal() = makePalette(idx); }
 
 // ----------------------------------------------------------------------------------------------
@@ -198,6 +219,9 @@ public:
     FButton& icon(IconFn f) { iconFn = std::move(f); return *this; }
     FButton& dot(std::function<juce::Colour()> f) { dotFn = std::move(f); return *this; }
     FButton& fgColour(std::function<juce::Colour()> f) { fgFn = std::move(f); return *this; }   // fixed text colour (e.g. the yellow range selector)
+    FButton& hostParam(std::function<PH()> f) { hostFn = std::move(f); return *this; }   // right-click opens the host's parameter menu for this parameter
+    void mouseDown(const juce::MouseEvent& e) override { if (e.mods.isPopupMenu() && hostFn) { hostParamMenu(*this, hostFn(), e.getPosition()); return; } juce::Button::mouseDown(e); }
+    void mouseUp(const juce::MouseEvent& e) override { if (e.mods.isPopupMenu() && hostFn) return; juce::Button::mouseUp(e); }
     FButton& diamondDot() { dotDiamond = true; return *this; }   // Transient marker: a diamond instead of a dot
     FButton& leading(const juce::String& s) { lead = s; return *this; }
     FButton& trailing(std::function<juce::String()> f) { trailFn = std::move(f); return *this; }
@@ -264,6 +288,7 @@ public:
         return (int) std::ceil(w);
     }
 private:
+    std::function<PH()> hostFn;
     Style style; juce::Colour acc; bool useAcc = false; std::function<juce::Colour()> accFn; IconFn iconFn;
     std::function<juce::Colour()> fgFn; bool dotDiamond = false; std::function<juce::Colour()> dotFn; juce::String lead; std::function<juce::String()> trailFn, txtFn; bool hasChevron = false, leftAlign = false, on = false, warn = false, ghost = false;
 };
@@ -271,6 +296,26 @@ private:
 // ----------------------------------------------------------------------------------------------
 // FSeg - segmented control
 // ----------------------------------------------------------------------------------------------
+// ---- small line icons for the segmented selectors (drawn in a 22 x 18 box centred in `r`)
+namespace seg_icons {
+using R = juce::Rectangle<float>;
+inline R box(R r) { return R(r.getCentreX() - 11.0f, r.getCentreY() - 9.0f, 22.0f, 18.0f); }
+inline void broadband(juce::Graphics& g, R r, juce::Colour c) { const auto b = box(r); g.setColour(c); const float h[5] = { 7, 11, 9, 12, 5 }; for (int i = 0; i < 5; ++i) g.fillRoundedRectangle(b.getX() + 2.0f + 4.2f * (float) i, b.getBottom() - 2.0f - h[i], 2.2f, h[i], 1.0f); }
+inline void inBand(juce::Graphics& g, R r, juce::Colour c) { const auto b = box(r); g.setColour(c.withAlpha(0.20f)); g.fillRoundedRectangle(b.getX() + 6.5f, b.getY() + 1.0f, 9.0f, 16.0f, 1.5f);
+    juce::Path p; p.startNewSubPath(b.getX() + 1.0f, b.getBottom() - 3.0f); p.cubicTo(b.getX() + 6.0f, b.getBottom() - 3.0f, b.getX() + 7.0f, b.getY() + 3.0f, b.getCentreX(), b.getY() + 3.0f);
+    p.cubicTo(b.getX() + 15.0f, b.getY() + 3.0f, b.getX() + 16.0f, b.getBottom() - 3.0f, b.getRight() - 1.0f, b.getBottom() - 3.0f); g.setColour(c); g.strokePath(p, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
+inline void wave(juce::Graphics& g, R r, juce::Colour c) { const auto b = box(r); juce::Path p; p.startNewSubPath(b.getX() + 1.0f, b.getCentreY());
+    for (int k = 0; k < 4; ++k) { const float x0 = b.getX() + 1.0f + 5.0f * (float) k, a = (k % 2 == 0 ? -1.0f : 1.0f) * 6.5f; p.cubicTo(x0 + 1.0f, b.getCentreY() + a, x0 + 4.0f, b.getCentreY() + a, x0 + 5.0f, b.getCentreY()); }
+    g.setColour(c); g.strokePath(p, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
+inline void diamond(juce::Graphics& g, R r, juce::Colour c, float cx, float cy, float h) { juce::Path d; d.addRectangle(-h, -h, 2 * h, 2 * h); g.setColour(c); g.fillPath(d, juce::AffineTransform::rotation(juce::MathConstants<float>::pi / 4).translated(cx, cy)); juce::ignoreUnused(r); }
+inline void splitT(juce::Graphics& g, R r, juce::Colour c) { diamond(g, r, c, r.getCentreX(), r.getCentreY(), 5.2f); }
+inline void splitN(juce::Graphics& g, R r, juce::Colour c) { g.setColour(c); g.fillEllipse(r.getCentreX() - 5.2f, r.getCentreY() - 5.2f, 10.4f, 10.4f); }
+inline void splitBoth(juce::Graphics& g, R r, juce::Colour c) { diamond(g, r, c, r.getCentreX() - 5.0f, r.getCentreY() - 2.5f, 3.6f); g.setColour(c); g.fillEllipse(r.getCentreX() + 1.6f, r.getCentreY() - 1.0f, 7.0f, 7.0f); }
+inline void external(juce::Graphics& g, R r, juce::Colour c) { const auto b = box(r); g.setColour(c); g.drawRoundedRectangle(b.getX() + 10.0f, b.getY() + 3.0f, 10.5f, 12.0f, 2.0f, 1.6f);
+    juce::Path p; p.startNewSubPath(b.getX() + 1.0f, b.getCentreY()); p.lineTo(b.getX() + 10.0f, b.getCentreY()); p.startNewSubPath(b.getX() + 7.0f, b.getCentreY() - 3.0f); p.lineTo(b.getX() + 10.0f, b.getCentreY()); p.lineTo(b.getX() + 7.0f, b.getCentreY() + 3.0f);
+    g.strokePath(p, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
+}
+
 class FSeg : public juce::Component, public juce::SettableTooltipClient {
 public:
     FSeg() { setMouseCursor(juce::MouseCursor::PointingHandCursor); }
@@ -279,6 +324,12 @@ public:
     int getSelected() const noexcept { return sel; }
     void setAccents(std::vector<juce::Colour> c) { acc = std::move(c); }
     void setSmall(bool b) { small = b; }
+    using IconFn = std::function<void(juce::Graphics&, juce::Rectangle<float>, juce::Colour)>;
+    void setIcons(std::vector<IconFn> f) { icons = std::move(f); repaint(); }                       // icons instead of the item texts
+    void setItemTips(std::vector<std::function<juce::String()>> t) { itemTips = std::move(t); }   // tooltip per item (the name of the function)
+    juce::String getTooltip() override { if (hoverIdx >= 0 && (size_t) hoverIdx < itemTips.size() && itemTips[(size_t) hoverIdx]) return itemTips[(size_t) hoverIdx](); return juce::SettableTooltipClient::getTooltip(); }
+    void mouseMove(const juce::MouseEvent& e) override { const int n = items.size(); hoverIdx = n > 0 ? juce::jlimit(0, n - 1, (int) ((float) (e.x - 2) / ((float) (getWidth() - 4) / (float) n))) : -1; }
+    void mouseExit(const juce::MouseEvent&) override { hoverIdx = -1; }
     std::function<void(int)> onChange;
     int idealWidth() const { float w = 4; for (auto& s : items) w += uiSemi(small ? 11.0f : 12.0f).getStringWidthFloat(s) + 20; return (int) w; }
     void paint(juce::Graphics& g) override {
@@ -295,18 +346,21 @@ public:
             const auto c = (size_t) i < acc.size() ? acc[(size_t) i] : p.text;
             if (on) { g.setColour(c.withAlpha(acc.empty() ? 0.0f : 0.07f).interpolatedWith(p.raise, acc.empty() ? 1.0f : 0.0f)); g.fillRoundedRectangle(b, 5.0f); if (!acc.empty()) { g.setColour(c.withAlpha(0.55f)); g.drawRoundedRectangle(b.reduced(0.5f), 5.0f, 1.0f); } }
             g.setColour(on ? (acc.empty() ? p.text : c) : p.text2);
+            if ((size_t) i < icons.size() && icons[(size_t) i]) { icons[(size_t) i](g, b, on ? (acc.empty() ? p.text : c) : p.text2); continue; }
             g.setFont(uiSemi(small ? 11.0f : 12.0f));
             g.drawText(items[i], b, juce::Justification::centred, true);
         }
     }
+    void setHostParams(std::function<PH(int)> f) { hostFn = std::move(f); }   // right-click on item i = the host menu of that item's parameter
     void mouseDown(const juce::MouseEvent& e) override {
         const int n = items.size(); if (n == 0) return;
         const int i = juce::jlimit(0, n - 1, (int) ((float) (e.x - 2) / ((float) (getWidth() - 4) / (float) n)));
+        if (e.mods.isPopupMenu()) { if (hostFn) hostParamMenu(*this, hostFn(i), e.getPosition()); return; }
         if (i != sel || reselect) { sel = i; repaint(); if (onChange) onChange(i); }
     }
     void setReselect(bool b) { reselect = b; }   // a click on the item that is already selected still calls onChange (toggle-style selectors such as Solo)
 private:
-    bool reselect = false;
+    bool reselect = false; std::function<PH(int)> hostFn; std::vector<IconFn> icons; std::vector<std::function<juce::String()>> itemTips; int hoverIdx = -1;
     juce::StringArray items; int sel = 0; std::vector<juce::Colour> acc; bool small = false;
 };
 
@@ -429,6 +483,7 @@ public:
     }
     void resized() override { editor.setBounds(getWidth() / 2 - 29, 47, 58, 14); }
     void mouseDown(const juce::MouseEvent& e) override {
+        if (e.mods.isPopupMenu()) { hostParamMenu(*this, cfg.param, e.getPosition(), [this] { startEdit(); }); return; }
         if (cfg.autoParam.valid() && !cfg.centreAuto && e.y > getHeight() - 14) { cfg.autoParam.toggle(); if (cfg.onCommit) cfg.onCommit(); repaint(); return; }
         if (e.mods.isAltDown() || e.mods.isCommandDown()) { if (cfg.centreAuto) { cfg.autoParam.commitBool(true); if (cfg.onCommit) cfg.onCommit(); repaint(); return; } const float o = cfg.param.get(); cfg.param.reset(); if (cfg.onChanged) cfg.onChanged(o, cfg.param.get()); if (cfg.onCommit) cfg.onCommit(); return; }
         dragging = true; startY = e.y; startN = cfg.centreAuto && cfg.autoParam.valid() && cfg.autoParam.getBool() ? 0.5f : cfg.param.norm(); startV = cfg.param.get(); cfg.param.begin();
@@ -445,8 +500,10 @@ public:
     // Called when another window takes the focus mid-drag (the mouse-up never reaches us): close the host gesture cleanly.
     void cancelInteraction() { if (dragging) { dragging = false; cfg.param.end(); } }
     void mouseDoubleClick(const juce::MouseEvent& e) override {
-        if (cfg.autoParam.valid() && e.y > getHeight() - 14) return;
-        startEdit();
+        if (cfg.autoParam.valid() && !cfg.centreAuto && e.y > getHeight() - 14) return;
+        if (cfg.centreAuto && cfg.autoParam.valid()) cfg.autoParam.commitBool(true);   // double-click = back to the default: Auto for the centre-Auto knobs, otherwise the default value
+        else { const float o = cfg.param.get(); cfg.param.reset(); if (cfg.onChanged) cfg.onChanged(o, cfg.param.get()); }
+        if (cfg.onCommit) cfg.onCommit(); repaint();
     }
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override {
         const float old = cfg.param.get();
