@@ -88,7 +88,7 @@ void FidiuSplitEQAudioProcessorEditor::updateGl() {
     static bool sentinelChecked = false;
     if (!sentinelChecked) {
         sentinelChecked = true;
-        if (prefs().gpu && GlGuard::crashedLastTime()) { prefs().gpu = false; prefs().save(); GlGuard::disarm(); toast(tr("GPU rendering was switched off after a previous crash - click GPU to retry", "Randarea GPU a fost oprit\304\203 dup\304\203 un crash anterior - apas\304\203 GPU ca s\304\203 re\303\256ncerci")); }
+        if (prefs().gpu && GlGuard::crashedLastTime()) { prefs().gpu = false; prefs().save(); GlGuard::disarm(); toast(tr("GPU rendering was switched off after a previous crash - Analyzer > Render to retry", "Randarea GPU a fost oprit\304\203 dup\304\203 un crash anterior - Analizor > Randare ca s\304\203 re\303\256ncerci")); }
     }
     glWanted = prefs().gpu;
     if (glWanted) { glGaveUp = false; gl->failed.store(false); }
@@ -190,7 +190,8 @@ juce::String FidiuSplitEQAudioProcessorEditor::outLabel() const { const int a = 
 // ------------------------------------------------------------------------------------------------ build
 void FidiuSplitEQAudioProcessorEditor::closeFloating() {
     juce::PopupMenu::dismissAllActiveMenus();
-    closePop(); instOverlay.reset();
+    if (popKind != 1) closePop();   // the Analyzer window stays open (it closes only with its own button)
+    instOverlay.reset();
     if (plot) { plot->deselect(); plot->bubbleShown = false; plot->bubbleZone = {}; }
     if (panel && panel->isVisible() && !panelFx.isClosing()) panelFx.hide();
     if (bubble) { bubble->cancelInteraction(); bubble->band = -1; bubble->wantShown = false; bubble->setAlpha(0.0f); bubble->setVisible(false); }
@@ -204,12 +205,14 @@ void FidiuSplitEQAudioProcessorEditor::rebuildLater() {
         // the band panel (language / theme change) is rebuilt in exactly the state it was in: selected band, Details / Settings, stream, and no fade-in again
         struct Keep { bool valid = false, dyn = false, sc = false; int sel = 0, dynCh = 1; uint32_t multi = 0; fidiu::ui::FadeSlide::State fx; } k;
         if (sp->plot && sp->panelPtr) { k.valid = true; k.sel = sp->plot->sel; k.multi = sp->plot->multi; k.dyn = sp->panelPtr->dynOpen; k.sc = sp->panelPtr->scOpen; k.dynCh = sp->panelPtr->dynCh; k.fx = sp->panelFx.getState(); }
-        sp->closePop(); sp->instOverlay.reset(); sp->build();
+        const bool keepAna = sp->popKind == 1;
+        sp->closePop(false); sp->instOverlay.reset(); sp->build();
         if (k.valid && k.multi != 0 && sp->plot && sp->panelPtr) {
             sp->panelPtr->dynCh = k.dynCh; sp->panelPtr->setScOpen(k.sc); sp->panelPtr->setDynOpen(k.dyn);
             if (!k.fx.closing) { k.fx.hasPos = false; sp->panelFx.setState(k.fx); }
             sp->resized(); sp->plot->restoreSelection(k.sel, k.multi);
         } else sp->resized();
+        if (keepAna) sp->showPop(1, sp->bbAn);   // language / theme change: the Analyzer window comes back
         sp->repaint();
     });
 }
@@ -251,12 +254,19 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     chT.setButtonText(tr("Transient", "Transient")); chT.accent(transColour(pal())); chT.dot([] { return transColour(pal()); }); chT.diamondDot();
     chN.setButtonText(tr("Tonal", "Tonal")); chN.accent(tonalColour(pal())); chN.dot([] { return tonalColour(pal()); });
     chMask.setButtonText(tr("Masking", "Mascare")); chMask.accent(pal().violet);
-    chGpu.accent(pal().green); chGpu.setTooltip(tr("Render the analyzer on the GPU (OpenGL). Lowest CPU load; switches off automatically if the driver or another plug-in has problems.", "Randare analizor pe GPU (OpenGL). Consum CPU minim; se opre\310\231te automat dac\304\203 driverul sau alt plug-in are probleme."));
-    chCpu.accent(pal().amber); chCpu.setTooltip(tr("Render everything on the CPU. Safest next to other plug-ins (e.g. Pro-Q 4).", "Randare doar pe CPU. Cea mai sigur\304\203 al\303\242turi de alte plug-in-uri (ex. Pro-Q 4)."));
-    chCpu.onClick = [this] { prefs().gpu = false; prefs().save(); updateGl(); toast(tr("Rendering: CPU", "Randare: CPU")); };
     chT.onClick = [this] { prefs().showT = !prefs().showT; prefs().save(); }; chN.onClick = [this] { prefs().showN = !prefs().showN; prefs().save(); };
-    chMask.textFn([this] { auto id = proc.getSelectedMaskingPeerId(); auto n = id ? fidiu::InstanceRegistry::getInstance().getDisplayNameForId(id) : juce::String(); return (ps.g.maskingOn.getBool() && n.isNotEmpty()) ? tr("Masking", "Mascare") + "  vs " + n : tr("Masking", "Mascare"); }); chMask.onClick = [this] { showPop(8, chMask); };
-    chGpu.onClick = [this] { prefs().gpu = true; prefs().save(); updateGl(); toast(tr("Rendering: GPU (OpenGL)", "Randare: GPU (OpenGL)")); };
+    chMask.textFn([this] { auto id = proc.getSelectedMaskingPeerId(); auto n = id ? fidiu::InstanceRegistry::getInstance().getDisplayNameForId(id) : juce::String(); return (ps.g.maskingOn.getBool() && n.isNotEmpty()) ? tr("Masking", "Mascare") + "  vs " + n : tr("Masking", "Mascare"); }); chMask.onClick = [this] {
+        if (ps.g.maskingOn.getBool()) { ps.g.maskingOn.commitBool(false); commit(); return; }
+        if (proc.getSelectedMaskingPeerId() != 0) { ps.g.maskingOn.commitBool(true); prefs().anSC = true; prefs().save(); commit(); return; }
+        if (! instOverlay) toggleInstOverlay();
+        toast(tr("Pick the instance to compare against", "Alege instan\310\233a cu care compari")); };
+    chSolo.setVisible(false);
+    chSolo.onClick = [this] {
+        bool any = false; for (auto& x : ps.b) if (x.soloT.getBool() || x.soloN.getBool()) any = true;
+        if (any) { for (auto& x : ps.b) { x.soloT.commitBool(false); x.soloN.commitBool(false); } }   // 1st click: the band solos go; the audition (if any) stays and goes on the 2nd click
+        else ps.g.audition.commit(0.0f);
+        commit(); updateSoloChip(); };
+    chSolo.setTooltip(tr("Solo / audition override. Click = clear every band solo; click again = back to Split Mix. Ctrl+click on a band's solo adds it to the set.", "Override solo / audi\310\233ie. Click = opre\310\231te toate solo-urile de band\304\203; click din nou = revii la Split Mix. Ctrl+click pe solo-ul unei benzi \303\256l adaug\304\203 la set."));
     static const int rangeModes[5] = { 0, 1, 2, 3, 4 }; juce::ignoreUnused(rangeModes);
     bRange.fgColour([] { return pal().amber; }); bRange.textFn([this] { static const char* n[5] = { "Auto", "3 dB", "6 dB", "12 dB", "30 dB" }; static const float pr[5] = { 0, 3, 6, 12, 30 }; const int m = prefs().rangeMode;
         const int cur = plot ? (int) std::lround(plot->currentRange()) : 0;   // effective range: shows the real scale while it is auto-expanded (e.g. "30 dB" when a band went past +12)
@@ -267,7 +277,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
         fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&bRange)); };
     bSketch.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::pencil(g, r, c); }); bSketch.onClick = [this] { if (plot) plot->setSketch(!plot->sketchOn()); };
     bPiano.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::piano(g, r, c); }); bPiano.onClick = [this] { if (plot) { plot->togglePiano(); layoutRoot(); } };
-    for (auto* b : { &chT, &chN, &chCpu, &chGpu, &chMask, &bRange, &bSketch, &bPiano }) root->addAndMakeVisible(*b);
+    for (auto* b : { &chT, &chN, &chMask, &chSolo, &bRange, &bSketch, &bPiano }) root->addAndMakeVisible(*b);
 
     // top bar
     bUndo.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::undo(g, r, c, false); }); bRedo.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::undo(g, r, c, true); });
@@ -298,7 +308,8 @@ void FidiuSplitEQAudioProcessorEditor::build() {
         for (int i = 0; i < 3; ++i) m.addItem(juce::String(n[i]) + "   -   " + d[i], true, i == cur, [sp, i] { if (sp == nullptr) return; sp->ps.g.phase.commit((float) i); sp->commit(); });
         fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&bbHF)); };
     bbBands.setButtonText(tr("All bands", "Toate benzile")); bbBands.onClick = [this] { showPop(4, bbBands); };
-    bbInst.dot([] { return pal().green; }); bbInst.textFn([this] { return proc.getInstanceDisplayName(); }); bbInst.onClick = [this] { toggleInstOverlay(); };
+    bbInst.dot([this] { return ps.g.maskingOn.getBool() ? pal().violet : pal().green; });
+    bbInst.textFn([this] { auto n = proc.getInstanceDisplayName(); if (ps.g.maskingOn.getBool()) { auto id = proc.getSelectedMaskingPeerId(); auto pn = id ? fidiu::InstanceRegistry::getInstance().getDisplayNameForId(id) : juce::String(); if (pn.isNotEmpty()) n += juce::String::fromUTF8("  \xe2\x87\x84  vs ") + pn; } return n; }); bbInst.onClick = [this] { toggleInstOverlay(); };
     bbAn.leading(tr("Analyzer", "Analizor")); bbAn.textFn([this] { return analyzerLabel(); }); bbAn.onClick = [this] { showPop(1, bbAn); };
     bbGd.setButtonText(tr("Global Dynamics", "Dinamic\304\203 global\304\203")); bbGd.accentFn([this] { return (ps.g.gTransOn.getBool() || ps.g.gTonalOn.getBool()) ? pal().coral : pal().text2; }); bbGd.onClick = [this] { showPop(2, bbGd); };
     bbTrack.setButtonText("Tracking Bypass"); bbTrack.accent(pal().coral); bbTrack.onClick = [] { auto& s = fidiu::GlobalTrackingBypassBus::state(); s.store(!s.load()); };
@@ -350,7 +361,7 @@ void FidiuSplitEQAudioProcessorEditor::resized() {
     if (!root) return;
     scale = 1.0f; rootW = juce::jmax(1, getWidth()); rootH = juce::jmax(1, getHeight());
     lastResizeMs = juce::Time::getMillisecondCounterHiRes(); resizeMouse = juce::Desktop::getInstance().getMainMouseSource().getScreenPosition();
-    if (pop) closePop(false);   // popups keep their pixel size and are re-opened by the user (Pro-Q 4 does the same)
+    if (pop && popKind != 1) closePop(false);   // (the Analyzer window is only re-placed) popups keep their pixel size and are re-opened by the user (Pro-Q 4 does the same)
     if (plot) { plot->suppressHover = true; plot->suppressPos = resizeMouse; plot->exitTempGrab(); }
     root->setBounds(0, 0, rootW, rootH); root->setTransform(juce::AffineTransform());
     saveSize(); layoutRoot();
@@ -363,12 +374,11 @@ void FidiuSplitEQAudioProcessorEditor::layoutRoot() {
     plot->setBounds(0, kTop, rootW - kRail, rootH - kTop - kBottom);
     meters->setBounds(rootW - kRail, kTop, kRail, rootH - kTop - kBottom);
     layoutTopBottom(); layoutPanel();
+    if (pop && popKind == 1 && popAnchor) { int ax = -1; const auto r = anaRect(*popAnchor, pop->getWidth(), pop->getHeight(), ax); if (auto* a = dynamic_cast<AnalyzerPop*>(pop.get())) { a->arrowX = ax; a->repaint(); } popFx.setTarget(r); }
     const auto pb = plot->getBounds();
     int x = pb.getX() + 14; const int y = pb.getY() + 6;
     for (auto* b : { &chT, &chN, &chMask }) { const int w = juce::jmax(60, b->idealWidth() + 8); b->setBounds(x, y, w, 24); x += w + 6; }
-    // render mode: an explicit two-way switch (the lit side is the one in use), kept apart from the layer chips
-    x += 18; renderLabelX = x; x += 52;
-    chCpu.setBounds(x, y, 52, 24); x += 54; chGpu.setBounds(x, y, 52, 24);
+    chipsRight = x; updateSoloChip();
     // the range selector sits LEFT of the dB scale column and is centred on the analyzer "0 dB" line, so the "0" label reads right next to "12 dB"
     { const int zeroY = pb.getY() + (int) std::round(plot->specZeroY()); bRange.setBounds(pb.getRight() - 46 - 58, pb.getY() + 4, 58, 22); juce::ignoreUnused(zeroY); }
     const int iconBase = pb.getBottom() - 26 - (prefs().piano ? (int) PlotComponent::kPianoH : 0);
@@ -521,19 +531,15 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
     g.setColour(p.text); g.setFont(uiBold(16.5f)); g.drawText("Split EQ", 68, 6, 100, 22, juce::Justification::centredLeft);
     g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("by Fidiu Audio", 68, 27, 110, 14, juce::Justification::centredLeft);
     g.setColour(p.text3.withAlpha(0.8f)); g.setFont(mono(9.5f)); g.drawText("v2.0.4", 68 + 82, 27, 44, 14, juce::Justification::centredLeft);   // plain text, not a pill: it must not look like a button
-    if (plot && renderLabelX > 0) {
-        const auto pb = plot->getBounds(); const bool gpuOn = plot->glActive.load();
-        g.setColour(p.text3); g.setFont(uiSemi(10.0f)); g.drawText(tr("Render", "Randare"), renderLabelX, pb.getY() + 6, 50, 24, juce::Justification::centredRight);
-        g.setColour((gpuOn ? p.green : p.amber).withAlpha(0.9f)); g.setFont(uiSemi(10.0f));
-        g.drawText(gpuOn ? tr("GPU active", "GPU activ") : (prefs().gpu ? tr("CPU (GPU waiting)", "CPU (GPU \303\256n a\310\231teptare)") : tr("CPU active", "CPU activ")), renderLabelX + 52 + 54 + 56, pb.getY() + 6, 150, 24, juce::Justification::centredLeft);
-    }
+    // coral dot on the Analyzer button: the GPU is wanted but not running (details in Analyzer > Render)
+    if (plot && prefs().gpu && ! plot->glActive.load() && (glGaveUp || gl->failed.load())) { g.setColour(p.coral); g.fillEllipse((float) bbAn.getRight() - 9.0f, (float) bbAn.getY() + 3.0f, 6.0f, 6.0f); }
     // bottom bar: frequency / dB under the mouse (Pro-Q 4 style), between "All bands" and the instance name
     if (plot && ! hoverTxt.isEmpty()) { const int x0 = bbBands.getRight() + 12, x1 = bbInst.getX() - 12; if (x1 > x0 + 80) { g.setColour(p.text); g.setFont(mono(11.5f)); g.drawText(hoverTxt, x0, bbBands.getY(), x1 - x0, 30, juce::Justification::centredLeft); } }
     // A/B highlight handled by the buttons; hint line over the plot
     if (plot) {
         const auto pb = plot->getBounds(); g.setColour(p.text3); g.setFont(ui(11.0f));
         // the hint lives in the free part of the top row of the plot (never over the frequency labels), right-aligned before the range selector
-        const int hx0 = renderLabelX + 52 + 54 + 56 + 150, hx1 = pb.getRight() - 26 - 62 - 14;
+        const int hx0 = (chSolo.isVisible() ? chSolo.getRight() : chipsRight) + 14, hx1 = pb.getRight() - 26 - 62 - 14;
         if (hx1 > hx0 + 60) { g.setFont(ui(11.0f)); g.drawText(hintText, hx0, pb.getY() + 6, hx1 - hx0, 24, juce::Justification::centredRight, true); }
     }
     if (juce::Time::getMillisecondCounterHiRes() < toastUntil) {
@@ -557,8 +563,9 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
     { const bool any = plot->anyPlaced(); if (hadBands && !any) closeFloating(); hadBands = any; }   // last band deleted / Reset / Default preset: nothing stays open
     // the scene was just published by plot->tick(): ask for exactly one GL frame per timer tick (60 Hz), and only while the editor is really on screen
     if (glWanted && !fidiu::ui::isMenuOpen() && juce::Time::getMillisecondCounterHiRes() > resizeUntilMs.load(std::memory_order_relaxed) && glContext.isAttached() && isShowing() && getPeer() != nullptr && getWidth() > 0 && getHeight() > 0) glContext.triggerRepaint();   // no timer-driven GL frame while a menu is open
+    updateSoloChip();
     if ((++uiTick & 3) == 0) {
-        panelPtr->refresh(); chT.setOn(prefs().showT); chN.setOn(prefs().showN); chMask.setOn(ps.g.maskingOn.getBool()); chGpu.setOn(plot->glActive.load()); chCpu.setOn(!plot->glActive.load()); chGpu.setButtonText("GPU"); chCpu.setButtonText("CPU");
+        panelPtr->refresh(); chT.setOn(prefs().showT); chN.setOn(prefs().showN); chMask.setOn(ps.g.maskingOn.getBool());
         bSketch.setOn(plot->sketchOn()); bPiano.setOn(prefs().piano); bA.setOn(proc.getActiveABSlot() == 0); bB.setOn(proc.getActiveABSlot() == 1);
         bDelta.setOn(ps.g.delta.getBool()); bbHF.setOn(ps.g.hf.getBool()); bbTrack.setOn(fidiu::GlobalTrackingBypassBus::state().load()); bbTrack.setWarn(bbTrack.isOn());
         bRO.setOn(prefs().ro); bEN.setOn(!prefs().ro); bbSrc.repaint(); bbAn.repaint(); bbGd.repaint(); bbOut.repaint(); bbInst.repaint(); pName.repaint(); bRange.repaint();
@@ -589,7 +596,7 @@ void FidiuSplitEQAudioProcessorEditor::cancelTransientUi() {
     if (building) return;
     const juce::ScopedValueSetter<bool> guard(building, true);     // nothing below may re-enter timers / commits
     juce::PopupMenu::dismissAllActiveMenus();
-    closePop();
+    if (popKind != 1) closePop();   // the Analyzer window also survives a focus change (clicks in the DAW or in other windows)
     if (glContext.isAttached()) { glSuspended = true; detachGl(); }   // leave the GPU to the window that has the focus (e.g. Pro-Q 4)
     if (plot) plot->cancelInteraction();
     if (bubble) bubble->cancelInteraction();
@@ -609,6 +616,14 @@ void FidiuSplitEQAudioProcessorEditor::closePop(bool animate) {
     popAnchor = nullptr; popKind = -1; if (root && ! building) root->repaint();
 }
 
+juce::Rectangle<int> FidiuSplitEQAudioProcessorEditor::anaRect(juce::Component& anchor, int w, int h, int& arrowX) const {
+    const auto ab = root->getLocalArea(&anchor, anchor.getLocalBounds());
+    const int x = juce::jlimit(10, juce::jmax(10, rootW - w - 10), ab.getCentreX() - w / 2);
+    arrowX = ab.getCentreX() - x;
+    const int y = juce::jmax(kTop + 4, ab.getY() - 26 - (h - AnalyzerPop::kArrowH));   // body bottom 26 px above the button: the axis labels stay visible
+    return { x, y, w, h };
+}
+
 void FidiuSplitEQAudioProcessorEditor::showPop(int kind, juce::Component& anchor) {
     if (popKind == kind) { closePop(); return; }
     if (popOut && popOutKind == kind && popOut->isVisible()) {                 // re-opened while fading out: reverse smoothly from the current value
@@ -620,7 +635,11 @@ void FidiuSplitEQAudioProcessorEditor::showPop(int kind, juce::Component& anchor
     closePop(); auto c = ctx(); int w = 0, h = 0; std::unique_ptr<juce::Component> p;
     switch (kind) {
         case 0: { auto s = std::make_unique<SourcePop>(c); w = SourcePop::kW; h = SourcePop::kH; s->refresh(); p = std::move(s); break; }
-        case 1: { auto a = std::make_unique<AnalyzerPop>(c, [this] { repaint(); }, [this](bool f) { prefs().freeze = f; analyzer.setFrozen(f); }); w = AnalyzerPop::kW; h = AnalyzerPop::kH; a->refresh(); p = std::move(a); break; }
+        case 1: { AnalyzerPop::Hooks hk;
+            hk.setGpu = [this](bool on) { prefs().gpu = on; prefs().save(); updateGl(); toast(on ? tr("Rendering: GPU (OpenGL)", "Randare: GPU (OpenGL)") : tr("Rendering: CPU", "Randare: CPU")); };
+            hk.renderState = [this]() -> int { if (plot && plot->glActive.load()) return 1; return (prefs().gpu && (glGaveUp || gl->failed.load())) ? 2 : 0; };
+            hk.openInstances = [this] { if (! instOverlay) toggleInstOverlay(); };
+            auto a = std::make_unique<AnalyzerPop>(c, [this] { repaint(); }, [this](bool f) { prefs().freeze = f; analyzer.setFrozen(f); }, std::move(hk)); w = AnalyzerPop::kW; h = AnalyzerPop::kH; a->refresh(); p = std::move(a); break; }
         case 2: { auto g = std::make_unique<GlobalDynPop>(c); w = GlobalDynPop::kW; h = GlobalDynPop::kH; g->refresh(); p = std::move(g); break; }
         case 3: { auto o = std::make_unique<OutputPop>(c); w = OutputPop::kW; h = OutputPop::kH; o->refresh(); p = std::move(o); break; }
         case 4: { auto o = std::make_unique<OverviewPop>(c, *plot); w = OverviewPop::kW; h = OverviewPop::kH; p = std::move(o); break; }
@@ -634,6 +653,11 @@ void FidiuSplitEQAudioProcessorEditor::showPop(int kind, juce::Component& anchor
         default: return;
     }
     const auto ab = root->getLocalArea(&anchor, anchor.getLocalBounds());
+    if (kind == 1) {   // Analyzer: above its button with an arrow, clear of the frequency labels
+        int ax = -1; const auto r = anaRect(anchor, w, h, ax); if (auto* a = dynamic_cast<AnalyzerPop*>(p.get())) a->arrowX = ax;
+        p->setBounds(r); root->addAndMakeVisible(*p); p->toFront(false); pop = std::move(p); popAnchor = &anchor; popKind = kind;
+        popFx.attach(pop.get()); popFx.setTarget(r); popFx.show(0); root->repaint(); return;
+    }
     int x = juce::jlimit(10, rootW - w - 10, ab.getCentreX() - w / 2), y;
     if (ab.getY() > rootH / 2) y = ab.getY() - h - 8; else y = ab.getBottom() + 8;
     if (kind == 5) x = rootW - w - 14;
@@ -645,15 +669,34 @@ void FidiuSplitEQAudioProcessorEditor::showPop(int kind, juce::Component& anchor
 }
 
 void FidiuSplitEQAudioProcessorEditor::mouseDown(const juce::MouseEvent& e) {
-    if (!pop) return; auto* c = e.eventComponent;
+    if (!pop || popKind == 1) return; auto* c = e.eventComponent;   // the Analyzer window ignores every outside click: only its own button closes it
+    
     if (c == pop.get() || pop->isParentOf(c) || c == popAnchor || (popAnchor && popAnchor->isParentOf(c))) return;
-    if (popKind == 1 && c != &bbInst && ! bbInst.isParentOf(c)) return;   // the Analyzer window stays open on any other click: it closes only with its own button (toggle) or the instance tab on its left
     closePop();
+}
+
+void FidiuSplitEQAudioProcessorEditor::updateSoloChip() {
+    if (! plot) return;
+    int n = 0, first = -1; bool anyT = false, anyN = false; juce::String list;
+    for (int i = 0; i < fidiu::kNumBands; ++i) { auto& h = ps.b[(size_t) i]; const bool t = h.soloT.getBool(), nn = h.soloN.getBool(); if (t || nn) { if (first < 0) first = i; ++n; anyT |= t; anyN |= nn; list << (list.isEmpty() ? "" : ", ") << (i + 1); } }
+    const int aud = ps.g.audition.getInt(); const auto& p = pal();
+    const juce::String glyphT = juce::String::fromUTF8(FIDIU_GLYPH_T), glyphN = juce::String::fromUTF8(FIDIU_GLYPH_N);
+    juce::String txt; juce::Colour col = p.amber;
+    if (n > 0) {
+        col = anyT && anyN ? p.amber : (anyT ? transColour(p) : tonalColour(p));
+        const juce::String dot = juce::String::fromUTF8("  \xc2\xb7  "), times = juce::String::fromUTF8("\xc3\x97");
+        txt = juce::String("SOLO ") + (anyT ? glyphT : juce::String()) + (anyN ? glyphN : juce::String()) + dot + (n == 1 ? juce::String(tr("Band ", "Banda ")) + juce::String(first + 1) : times + juce::String(n)) + juce::String::fromUTF8("  \xe2\x9c\x95");
+    } else if (aud != 0) { col = aud == 1 ? transColour(p) : tonalColour(p); txt = juce::String(tr("AUDITION ", "AUDI\310\232IE ")) + (aud == 1 ? glyphT : glyphN) + juce::String::fromUTF8("  \xe2\x9c\x95"); }
+    const bool show = txt.isNotEmpty();
+    if (show) { chSolo.setButtonText(txt); chSolo.accent(col); chSolo.setOn(true); if (n > 1) chSolo.setTooltip(tr("Soloed bands: ", "Benzi pe solo: ") + list + tr(". Click = clear all solos.", ". Click = opre\310\231te toate solo-urile.")); }
+    const int x = chMask.getRight() + 6, w = juce::jmax(80, chSolo.idealWidth() + 8);
+    if (chSolo.isVisible() != show) chSolo.setVisible(show);
+    if (show && chSolo.getBounds() != juce::Rectangle<int>(x, chMask.getY(), w, 24)) chSolo.setBounds(x, chMask.getY(), w, 24);
 }
 
 void FidiuSplitEQAudioProcessorEditor::toggleInstOverlay() {
     if (instOverlay) { instOverlay.reset(); return; }
-    instOverlay = std::make_unique<InstanceOverlay>(proc); { juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor> sp(this); instOverlay->onClose = [sp] { juce::MessageManager::callAsync([sp] { if (sp != nullptr && ! sp->building) sp->instOverlay.reset(); }); }; }
+    instOverlay = std::make_unique<InstanceOverlay>(proc, ps, [this] { commit(); }); { juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor> sp(this); instOverlay->onClose = [sp] { juce::MessageManager::callAsync([sp] { if (sp != nullptr && ! sp->building) sp->instOverlay.reset(); }); }; }
     root->addAndMakeVisible(*instOverlay); instOverlay->refresh(); layoutRoot();
 }
 

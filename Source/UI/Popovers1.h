@@ -143,42 +143,71 @@ private:
 // ------------------------------------------------------------------------------------------------
 class AnalyzerPop : public PopCard {
 public:
-    AnalyzerPop(Ctx c, std::function<void()> prefsChanged, std::function<void(bool)> freeze) : cx(c), changed(std::move(prefsChanged)), onFreeze(std::move(freeze)) {
+    struct Hooks { std::function<void(bool)> setGpu; std::function<int()> renderState; std::function<void()> openInstances; };   // renderState: 0 CPU, 1 GPU, 2 CPU while the GPU is wanted but unavailable
+    AnalyzerPop(Ctx c, std::function<void()> prefsChanged, std::function<void(bool)> freeze, Hooks h) : cx(c), changed(std::move(prefsChanged)), onFreeze(std::move(freeze)), hooks(std::move(h)) {
+        render.setItems({ "CPU", "GPU" }); render.setSmall(true); addAndMakeVisible(render);
+        render.setAccents({ pal().amber, pal().green });
+        render.onChange = [this](int i) { if (hooks.setGpu) hooks.setGpu(i == 1); refresh(); };
+        render.setTooltip(tr("GPU: the analyzer is drawn with OpenGL (lowest CPU load; it switches off by itself if the driver or another plug-in has problems). CPU: safest next to other plug-ins such as Pro-Q 4.", "GPU: analizorul se deseneaz\304\203 cu OpenGL (consum minim de CPU; se opre\310\231te singur dac\304\203 driverul sau alt plug-in are probleme). CPU: cea mai sigur\304\203 al\304\203turi de alte plug-in-uri, de exemplu Pro-Q 4."));
         pre.setButtonText("Pre"); post.setButtonText("Post"); sc.setButtonText("SC / Ext");
         for (auto* b : { &pre, &post, &sc, &freezeBtn, &peakBtn, &grabBtn }) { b->accent(pal().amber); addAndMakeVisible(*b); }
+        auto dotOf = [](FButton& b) { b.dot([&b] { return b.isOn() ? pal().amber : pal().text3.withAlpha(0.7f); }); };
+        dotOf(freezeBtn); dotOf(peakBtn); dotOf(grabBtn);
         pre.onClick = [this] { prefs().anPre = !prefs().anPre; prefs().save(); changed(); }; post.onClick = [this] { prefs().anPost = !prefs().anPost; prefs().save(); changed(); };
         sc.onClick = [this] { prefs().anSC = !prefs().anSC; prefs().save(); changed(); };
         freezeBtn.setButtonText(tr("Freeze", "\303\216nghea\310\233\304\203")); freezeBtn.onClick = [this] { prefs().freeze = !prefs().freeze; onFreeze(prefs().freeze); };
         peakBtn.setButtonText(tr("Peak hold", "Peak hold")); peakBtn.onClick = [this] { prefs().anPeak = !prefs().anPeak; prefs().save(); changed(); };
-        grabBtn.setButtonText("Spectrum Grab"); grabBtn.onClick = [this] { prefs().grabOn = !prefs().grabOn; prefs().save(); changed(); };
+        grabBtn.setButtonText("Grab"); grabBtn.onClick = [this] { prefs().grabOn = !prefs().grabOn; prefs().save(); changed(); };
+        grabBtn.setTooltip(tr("Spectrum Grab: hold the mouse still over the spectrum, or press and hold, to freeze it and pick a peak.", "Spectrum Grab: \310\233ine mouse-ul nemi\310\231cat peste spectru sau ap\304\203sa\310\233i lung, ca s\304\203-l \303\256nghe\310\233i \310\231i s\304\203 alegi un v\303\242rf."));
+        freezeBtn.setTooltip(tr("Freezes the analyzer display.", "\303\216nghea\310\233\304\203 afi\310\231ajul analizorului."));
+        peakBtn.setTooltip(tr("Keeps the highest level of every frequency on screen.", "P\304\203streaz\304\203 pe ecran nivelul maxim al fiec\304\203rei frecven\310\233e."));
         speed.setItems({ "Slow", "Medium", "Fast" }); speed.setSmall(true); addAndMakeVisible(speed); speed.onChange = [this](int i) { cx.ps.g.analyzerSpeed.commit((float) i); };
         tilt.setRange(0, 9, 4.5, 0.5); tilt.accent = pal().amber; addAndMakeVisible(tilt); tilt.onInput = [this](double v) { prefs().tilt = (float) v; prefs().save(); changed(); };
-        peerBtn.chevron(); peerBtn.alignLeft(); peerBtn.textFn([this] { return peerName(); }); addAndMakeVisible(peerBtn);
-        peerBtn.onClick = [this] { juce::PopupMenu m; auto peers = fidiu::InstanceRegistry::getInstance().getPeerInstances(cx.proc.getInstanceId()); const auto cur = cx.proc.getSelectedMaskingPeerId();
-            if (peers.empty()) m.addItem(tr("No other instance", "Nicio alt\304\203 instan\310\233\304\203"), false, false, [] {});
-            for (auto& pe : peers) m.addItem(pe.displayName, true, pe.id == cur, [this, pe] { cx.proc.setSelectedMaskingPeer(pe.id, pe.displayName); cx.ps.g.maskingOn.commitBool(true); });
-            fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&peerBtn).withMinimumWidth(peerBtn.getWidth())); };
-        openBtn.setButtonText(tr("Open instance", "Deschide instan\310\233\304\203")); addAndMakeVisible(openBtn);
+        peerBtn.alignLeft(); peerBtn.textFn([this] { return peerName(); }); addAndMakeVisible(peerBtn);
+        changeBtn.setButtonText(tr("Change...", "Schimb\304\203...")); changeBtn.accent(pal().violet); addAndMakeVisible(changeBtn);
+        peerBtn.onClick = changeBtn.onClick = [this] { if (hooks.openInstances) hooks.openInstances(); };
+        peerBtn.onClick = [this] { if (hooks.openInstances) hooks.openInstances(); };
+        openBtn.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour col) {   // two overlapping windows = open that instance
+            g.setColour(col); const auto a = juce::Rectangle<float>(r.getX() + 1, r.getY() + 4, 9, 9), b = juce::Rectangle<float>(r.getX() + 5, r.getY() + 1, 9, 9);
+            g.drawRoundedRectangle(a, 1.5f, 1.4f); g.drawRoundedRectangle(b, 1.5f, 1.4f); });
+        addAndMakeVisible(openBtn); openBtn.setTooltip(tr("Open the editor of the selected instance.", "Deschide editorul instan\310\233ei selectate."));
         openBtn.onClick = [this] { const auto id = cx.proc.getSelectedMaskingPeerId(); if (id) fidiu::InstanceRegistry::getInstance().openInstanceEditor(id); };
     }
-    static constexpr int kW = 252, kH = 234;
+    static constexpr int kW = 300, kArrowH = 8, kBodyH = 290, kH = kBodyH + kArrowH;   // the arrow points down to the Analyzer button of the bottom bar
     juce::String peerName() const { const auto id = cx.proc.getSelectedMaskingPeerId(); if (!id) return tr("Choose track...", "Alege pista..."); auto n = fidiu::InstanceRegistry::getInstance().getDisplayNameForId(id); return n.isEmpty() ? tr("Choose track...", "Alege pista...") : n; }
-    void refresh() { pre.setOn(prefs().anPre); post.setOn(prefs().anPost); sc.setOn(prefs().anSC); freezeBtn.setOn(prefs().freeze); peakBtn.setOn(prefs().anPeak); grabBtn.setOn(prefs().grabOn); speed.setSelected(cx.ps.g.analyzerSpeed.getInt()); tilt.setValue(prefs().tilt); repaint(); }
+    void refresh() { pre.setOn(prefs().anPre); post.setOn(prefs().anPost); sc.setOn(prefs().anSC); freezeBtn.setOn(prefs().freeze); peakBtn.setOn(prefs().anPeak); grabBtn.setOn(prefs().grabOn); speed.setSelected(cx.ps.g.analyzerSpeed.getInt()); tilt.setValue(prefs().tilt); { const int rs = hooks.renderState ? hooks.renderState() : 0; render.setSelected(rs == 1 ? 1 : 0); renderWarn = rs == 2; } repaint(); }
     void paint(juce::Graphics& g) override {
-        PopCard::paint(g); drawSection(g, tr("Analyzer", "Analizor"), { 14, 12, 200, 16 });
-        drawLabel(g, "vs", { 12, 66, 20, 24 }); drawLabel(g, tr("Speed", "Vitez\304\203"), { 12, 122, 50, 22 }); drawLabel(g, "Tilt", { 12, 148, 50, 22 });
-        g.setColour(pal().text); g.setFont(mono(10.5f)); g.drawText(juce::String(tilt.getValue(), 1) + " dB/oct", juce::Rectangle<int>(getWidth() - 80, 148, 68, 22), juce::Justification::centredRight);
-        g.setColour(pal().text3); g.setFont(ui(10.5f)); g.drawText(tr("Hold the mouse still over the spectrum, or press and hold, to start Grab.", "\310\232ine mouse-ul nemi\310\231cat peste spectru sau ap\304\203sa\310\233i lung pentru Grab."), juce::Rectangle<int>(12, 198, getWidth() - 24, 30), juce::Justification::centredLeft, true);
+        const auto& p = pal();
+        auto r = getLocalBounds().toFloat().reduced(1.0f).withTrimmedBottom((float) kArrowH);
+        const auto base = frostedBase(p.light, p.panel2).withAlpha((float) bgAlpha / 255.0f);
+        const auto edge = p.light ? juce::Colours::black.withAlpha(0.12f) : juce::Colours::white.withAlpha(0.12f);
+        g.setColour(base); g.fillRoundedRectangle(r, (float) radius); g.setColour(edge); g.drawRoundedRectangle(r, (float) radius, 1.0f);
+        if (arrowX >= 0) {   // small arrow under the card, pointing at the Analyzer button
+            const float ax = (float) juce::jlimit(radius + 8, getWidth() - radius - 8, arrowX), y0 = r.getBottom();
+            juce::Path a; a.startNewSubPath(ax - 7.0f, y0 - 0.5f); a.lineTo(ax, y0 + (float) kArrowH - 1.0f); a.lineTo(ax + 7.0f, y0 - 0.5f); a.closeSubPath();
+            g.setColour(base); g.fillPath(a); g.setColour(edge); g.strokePath(a, juce::PathStrokeType(1.0f));
+            g.setColour(base); g.fillRect(ax - 6.0f, y0 - 1.5f, 12.0f, 2.5f);
+        }
+        const auto line = [&](int y) { g.setColour(p.line.withAlpha(0.8f)); g.fillRect(12.0f, (float) y, (float) getWidth() - 24.0f, 1.0f); };
+        drawSection(g, tr("Source", "Surs\303\242"), { 14, 10, 200, 16 }); line(62);
+        drawSection(g, tr("Reference", "Referin\310\233\304\203"), { 14, 68, 200, 16 }); drawLabel(g, "vs", { 14, 90, 40, 26 }); line(124);
+        drawSection(g, tr("Response", "R\304\203spuns"), { 14, 130, 200, 16 });
+        drawLabel(g, tr("Speed", "Vitez\304\203"), { 14, 150, 54, 24 }); drawLabel(g, "Tilt", { 14, 180, 54, 22 }); drawLabel(g, tr("Render", "Randare"), { 14, 210, 54, 24 });
+        if (renderWarn) { g.setColour(p.coral); g.setFont(ui(10.5f)); g.drawText(tr("GPU unavailable, CPU in use", "GPU indisponibil, se folose\310\231te CPU"), juce::Rectangle<int>(14, 236, getWidth() - 28, 14), juce::Justification::centredLeft); }
+        g.setColour(p.amber); g.setFont(mono(11.0f)); g.drawText(juce::String(tilt.getValue(), 1) + " dB/oct", juce::Rectangle<int>(getWidth() - 12 - 76, 180, 76, 22), juce::Justification::centredRight);
+        line(254);
     }
     void resized() override {
-        const int w3 = (getWidth() - 24 - 8) / 3; pre.setBounds(12, 32, w3, 24); post.setBounds(12 + w3 + 4, 32, w3, 24); sc.setBounds(12 + 2 * (w3 + 4), 32, w3, 24);
-        peerBtn.setBounds(36, 66, getWidth() - 48, 24); openBtn.setBounds(12, 94, getWidth() - 24, 24);
-        speed.setBounds(62, 122, getWidth() - 74, 22); tilt.setBounds(48, 148, getWidth() - 48 - 84, 22);
-        { const int wb = (getWidth() - 24 - 8) / 3; freezeBtn.setBounds(12, 172, wb, 24); peakBtn.setBounds(12 + wb + 4, 172, wb, 24); grabBtn.setBounds(12 + 2 * (wb + 4), 172, wb, 24); }
+        const int W = getWidth(), g = 4, w3 = (W - 24 - 2 * g) / 3;
+        pre.setBounds(12, 28, w3, 26); post.setBounds(12 + w3 + g, 28, w3, 26); sc.setBounds(12 + 2 * (w3 + g), 28, W - 24 - 2 * (w3 + g), 26);
+        openBtn.setBounds(W - 12 - 30, 90, 30, 26); changeBtn.setBounds(W - 12 - 30 - 6 - 74, 90, 74, 26); peerBtn.setBounds(56, 90, W - 56 - 12 - 30 - 6 - 74 - 6, 26);
+        speed.setBounds(68, 150, W - 68 - 12, 24); tilt.setBounds(62, 180, W - 62 - 12 - 76 - 4, 22); render.setBounds(68, 210, W - 68 - 12, 24);
+        freezeBtn.setBounds(12, 262, w3, 26); peakBtn.setBounds(12 + w3 + g, 262, w3, 26); grabBtn.setBounds(12 + 2 * (w3 + g), 262, W - 24 - 2 * (w3 + g), 26);
     }
 private:
-    Ctx cx; std::function<void()> changed; std::function<void(bool)> onFreeze;
-    FButton pre{ "", FButton::Flat }, post{ "", FButton::Flat }, sc{ "", FButton::Flat }, freezeBtn{ "", FButton::Flat }, peakBtn{ "", FButton::Flat }, grabBtn{ "", FButton::Flat }, peerBtn{ "", FButton::Flat }, openBtn{ "", FButton::Flat };
+    Ctx cx; std::function<void()> changed; std::function<void(bool)> onFreeze; Hooks hooks; bool renderWarn = false;
+    FSeg render; FButton changeBtn{ "", FButton::Flat };
+    FButton pre{ "", FButton::Flat }, post{ "", FButton::Flat }, sc{ "", FButton::Flat }, freezeBtn{ "", FButton::Flat }, peakBtn{ "", FButton::Flat }, grabBtn{ "", FButton::Flat }, peerBtn{ "", FButton::Flat }, openBtn{ "", FButton::Icon };
     FSeg speed; FSlider tilt;
 };
 

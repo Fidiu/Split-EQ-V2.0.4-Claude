@@ -235,8 +235,17 @@ public:
         if (grab.on) { const int k = peakAt(pt); if (k >= 0) startGrabDrag(k, pt); else exitGrab(); return; }
         if (sketch.on) { sketch.pts.clear(); sketch.pts.push_back(pt); sketch.drawing = true; return; }
         // Alt+click on a (non stacked) handle = bypass band
-        const auto h = hit(pt);
+        { const auto sm = stackMarkerAt(pt);   // diamond / dot beside two stacked nodes of one split band: ONLY that stream follows the drag
+          if (sm.i >= 0 && !e.mods.isAltDown()) {
+            selectOnly(sm.i); touchStamp[(size_t) sm.i] = ++touchCounter; if (host.setDynCh) host.setDynCh(sm.s);
+            Handle hh; hh.i = sm.i; hh.s = sm.s; hh.x = sm.nodeY >= 0 ? pt.x - (pt.x - sm.x) : sm.x; hh.x = sm.x + (sm.s == 0 ? 15.0f : -15.0f); hh.y = sm.y; hh.stacked = false;
+            beginBandDrag(hh, pt, e); drag.mode = sm.s == 0 ? 'T' : 'N'; drag.s = sm.s; rotateTo = -1; return; } }
+        const auto h = hit(pt); rotateTo = -1;
         if (h.valid()) {
+            if (h.i == sel && isMulti(h.i) && multiCount() == 1 && !e.mods.isAnyModifierKeyDown()) {   // clicking the node that is already on top: a plain click (no drag) rotates to the band underneath
+                const auto ov = overlapped(h); if (!ov.empty()) { int nx = -1; for (int o : ov) if (bv[(size_t) o].freq >= bv[(size_t) h.i].freq && o != h.i) { nx = o; break; } rotateTo = nx >= 0 ? nx : ov.front(); }
+            }
+            touchStamp[(size_t) h.i] = ++touchCounter;
             if (e.mods.isAltDown() && e.mods.isCtrlDown()) { auto& b = ps.b[(size_t) h.i]; setBandType(b, (b.type.getInt() + 1) % 6); selectOnly(h.i); if (host.commit) host.commit(); return; }
             if (e.mods.isAltDown() && !e.mods.isCtrlDown() && !h.stacked) { auto& b = ps.b[(size_t) h.i]; toggleBandOn(b); selectOnly(h.i); if (host.commit) host.commit(); return; }
             if (e.mods.isCtrlDown() || e.mods.isCommandDown()) selectToggle(h.i);
@@ -304,6 +313,8 @@ public:
         if (drag.kind == Drag::Zoom) { drag = {}; return; }
         if (drag.kind == Drag::Band) {
             const auto d = drag; drag = {}; closeGestures(); tip = {};
+            if (!d.moved && !d.created && rotateTo >= 0 && bv[(size_t) rotateTo].placed) { const int r = rotateTo; rotateTo = -1; touchStamp[(size_t) r] = ++touchCounter; selectOnly(r); return; }
+            rotateTo = -1;
             if (d.moved || d.created) if (host.commit) host.commit();
             if (d.fromGrab) { if (!grab.perm) { exitGrab(); } else { grab.peaks = findPeaks(); captureGrabLayer(); grab.on = true; } }
             return;
@@ -353,7 +364,14 @@ public:
         }
         if (host.commit) host.commit();
     }
+    void stepFreq(int d) {   // previous / next placed band in FREQUENCY order (Tab / Shift+Tab and the inspector arrows share it)
+        std::vector<int> on; for (int i = 0; i < kNumBands; ++i) if (bv[(size_t) i].placed) on.push_back(i);
+        if (on.empty()) return; std::sort(on.begin(), on.end(), [this](int a, int b) { return bv[(size_t) a].freq < bv[(size_t) b].freq; });
+        int k = 0; for (size_t j = 0; j < on.size(); ++j) if (on[j] == sel) k = (int) j;
+        k = (k + d + (int) on.size()) % (int) on.size(); selectOnly(on[(size_t) k]); touchStamp[(size_t) on[(size_t) k]] = ++touchCounter;
+    }
     bool keyPressed(const juce::KeyPress& k) override {
+        if (k.getKeyCode() == juce::KeyPress::tabKey && !k.getModifiers().isCtrlDown() && !k.getModifiers().isAltDown()) { stepFreq(k.getModifiers().isShiftDown() ? -1 : 1); return true; }
         if (k.getKeyCode() >= '1' && k.getKeyCode() <= '8' && !k.getModifiers().isAnyModifierKeyDown()) { const int i = k.getKeyCode() - '1'; if (bv[(size_t) i].placed) selectOnly(i); return true; }
         if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey) { removeSelected(); return true; }
         if (k == juce::KeyPress::escapeKey) { if (grab.on) exitGrab(); if (sketch.on) setSketch(false); return true; }
@@ -814,6 +832,23 @@ public:
     }
 private:
     // Transient (diamond) / Tonal (dot) markers above / below a combined node: the same layout as the split markers of the hover preview
+    std::array<unsigned, kNumBands> touchStamp{}; unsigned touchCounter = 0; int rotateTo = -1;
+    double pickPriority(int i) const { return i == sel ? 1e12 : (isMulti(i) ? 1e11 : (double) touchStamp[(size_t) i]); }   // overlapped nodes: the selected band wins, then the most recently touched one
+    std::vector<int> overlapped(const Handle& h) const {   // OTHER bands whose nodes sit under this one (<= 8 px), in frequency order
+        std::vector<int> v; for (auto& o : handles()) if (o.i != h.i && std::hypot(o.x - h.x, o.y - h.y) <= 8.0f && std::find(v.begin(), v.end(), o.i) == v.end()) v.push_back(o.i);
+        std::sort(v.begin(), v.end(), [this](int a, int b) { return bv[(size_t) a].freq < bv[(size_t) b].freq; }); return v;
+    }
+    bool stacked2(const Handle& h) const { return h.stacked; }
+    struct StackMarker { int i = -1, s = 0; float x = 0, y = 0, nodeY = 0; };   // split band whose Transient and Tonal nodes sit on top of each other: diamond to the left, dot to the right
+    StackMarker stackMarkerAt(juce::Point<float> pt) const {
+        auto hs = handles();
+        for (auto& a : hs) { if (a.s != 0) continue;
+            for (auto& b : hs) if (b.i == a.i && b.s == 1 && std::abs(b.y - a.y) < 10.0f && std::abs(b.x - a.x) < 2.0f) {
+                if (std::hypot(pt.x - (a.x - 15.0f), pt.y - a.y) <= 8.0f) return { a.i, 0, a.x - 15.0f, a.y, a.y };
+                if (std::hypot(pt.x - (a.x + 15.0f), pt.y - a.y) <= 8.0f) return { a.i, 1, a.x + 15.0f, a.y, a.y };
+            } }
+        return {};
+    }
     struct CombMarker { int i = -1, s = 0; float x = 0, y = 0, nodeY = 0; };
     CombMarker combMarkerAt(juce::Point<float> pt) const {
         for (int i = 0; i < kNumBands; ++i) {
@@ -878,14 +913,47 @@ private:
         } else { g.setColour(off ? grey : c); g.fillEllipse(h.x - 6.8f, h.y - 6.8f, 13.6f, 13.6f); g.setColour(ring); g.drawEllipse(h.x - 6.8f, h.y - 6.8f, 13.6f, 13.6f, 2.0f); }
         g.setColour(juce::Colour(0xff0b0a10)); g.setFont(mono(9.0f)); g.drawText(juce::String(h.i + 1), juce::Rectangle<float>(h.x - 8, h.y - 6.5f, 16, 14), juce::Justification::centred);
     }
+    int soloMode(int i) const { const auto& h = ps.b[(size_t) i]; const bool t = h.soloT.getBool(), n = h.soloN.getBool(); return t && n ? 3 : (t ? 1 : (n ? 2 : 0)); }   // 0 none, 1 Transient, 2 Tonal, 3 both
     void drawHandles(juce::Graphics& g) {
         auto hs = handles();
+        // Solo feedback: bands that are soloed pulse a ring + "S" badge in the mode colour, every other node fades to ~35 %
+        bool anySolo = false; for (int i = 0; i < kNumBands; ++i) if (soloMode(i) != 0) { anySolo = true; break; }
+        auto drawOne = [&](const Handle& h) {
+            const int sm = soloMode(h.i);
+            if (anySolo && sm == 0) { g.beginTransparencyLayer(0.35f); drawHandle(g, h); g.endTransparencyLayer(); return; }
+            drawHandle(g, h);
+            if (sm != 0) {
+                const auto& pl = pal(); const auto mc = sm == 1 ? transColour(pl) : (sm == 2 ? tonalColour(pl) : pl.amber);
+                const float ph = (float) (0.5 + 0.5 * std::sin(juce::Time::getMillisecondCounterHiRes() * 0.006));
+                g.setColour(mc.withAlpha(0.35f + 0.5f * ph)); g.drawEllipse(h.x - 15.0f - 2.0f * ph, h.y - 15.0f - 2.0f * ph, 30.0f + 4.0f * ph, 30.0f + 4.0f * ph, 2.0f);
+                const auto bd = juce::Rectangle<float>(h.x + 8.0f, h.y - 20.0f, 13.0f, 13.0f);
+                g.setColour(mc); g.fillEllipse(bd); g.setColour(juce::Colour(0xff0b0a10)); g.setFont(uiSemi(9.0f)); g.drawText("S", bd, juce::Justification::centred);
+            }
+        };
         // (no line between the Transient and Tonal nodes any more: the split of the curve already shows it)
-        for (auto& h : hs) if (!isMulti(h.i)) drawHandle(g, h);
-        for (auto& h : hs) if (isMulti(h.i) && h.i != sel) drawHandle(g, h);
+        for (auto& h : hs) if (!isMulti(h.i)) drawOne(h);
+        for (auto& h : hs) if (isMulti(h.i) && h.i != sel) drawOne(h);
         std::vector<Handle> top; for (auto& h : hs) if (h.i == sel) top.push_back(h);
         std::sort(top.begin(), top.end(), [](const Handle& a, const Handle& b) { return a.s > b.s; });
-        for (auto& h : top) drawHandle(g, h);
+        for (auto& h : top) drawOne(h);
+        for (auto& h : hs) {   // overlapped bands: the pickable node carries a count badge; stacked T/N nodes show their grab markers when the mouse is near
+            const auto& pl = pal();
+            if (h.s != 1 || true) {
+                const auto ov = overlapped(h);
+                if (!ov.empty() && h.s != 1) { bool top1 = true; for (int o : ov) if (pickPriority(o) > pickPriority(h.i)) top1 = false;
+                    if (top1) { const auto bd = juce::Rectangle<float>(h.x - 21.0f, h.y - 20.0f, 13.0f, 13.0f); g.setColour(pl.text); g.fillEllipse(bd); g.setColour(juce::Colour(0xff0b0a10)); g.setFont(uiSemi(9.0f)); g.drawText(juce::String(1 + (int) ov.size()), bd, juce::Justification::centred); } }
+            }
+            if (h.s == 0 && hover.inside) for (auto& o : hs) if (o.i == h.i && o.s == 1 && std::abs(o.y - h.y) < 10.0f && std::abs(o.x - h.x) < 2.0f && std::hypot(hover.x - h.x, hover.y - h.y) < 30.0f) {
+                const auto hm = stackMarkerAt({ hover.x, hover.y });
+                for (int k = 0; k < 2; ++k) {
+                    const float mx = h.x + (k == 0 ? -15.0f : 15.0f), my = h.y; const bool hot = hm.i == h.i && hm.s == k; const auto mc = k == 0 ? transColour(pl) : tonalColour(pl);
+                    if (hot) { g.setColour(mc.withAlpha(0.28f)); g.fillEllipse(mx - 10.0f, my - 10.0f, 20.0f, 20.0f); }
+                    g.setColour(juce::Colours::black.withAlpha(0.45f)); g.fillEllipse(mx - 7.5f, my - 7.5f, 15.0f, 15.0f);
+                    if (k == 0) { juce::Path d; d.addRectangle(-3.8f, -3.8f, 7.6f, 7.6f); const auto t = juce::AffineTransform::rotation(juce::MathConstants<float>::pi / 4).translated(mx, my); g.setColour(mc); g.fillPath(d, t); g.setColour(juce::Colours::white.withAlpha(0.7f)); g.strokePath(d, juce::PathStrokeType(1.0f), t); }
+                    else { g.setColour(mc); g.fillEllipse(mx - 4.4f, my - 4.4f, 8.8f, 8.8f); g.setColour(juce::Colours::white.withAlpha(0.7f)); g.drawEllipse(mx - 4.4f, my - 4.4f, 8.8f, 8.8f, 1.0f); }
+                }
+            }
+        }
     }
     void drawPiano(juce::Graphics& g) {
         if (!prefs().piano) return; const auto& pl = pal(); const auto p = P(); const float y0 = p.getBottom(), h = kPianoH;
@@ -1110,7 +1178,8 @@ private:
     }
     Handle hit(juce::Point<float> pt) const {
         Handle best; float bd = 12.0f; auto hs = handles();
-        for (auto& h : hs) { const float d = std::hypot(h.x - pt.x, h.y - pt.y); if (d < bd || (d == bd && best.valid() && h.i == sel)) { bd = d; best = h; } }
+        for (auto& h : hs) { const float d = std::hypot(h.x - pt.x, h.y - pt.y); if (d < bd) { bd = d; best = h; } }
+        if (best.valid()) { const float lim = bd + 3.0f; for (auto& h : hs) { if (h.i == best.i) continue; if (std::hypot(h.x - pt.x, h.y - pt.y) <= lim && pickPriority(h.i) > pickPriority(best.i)) best = h; } }
         if (best.valid() && best.s < 2) { for (auto& o : hs) if (o.i == best.i && o.s != best.s && std::abs(o.y - best.y) < 10.0f) best.stacked = true; }
         return best;
     }
@@ -1135,9 +1204,10 @@ private:
         if (pt.y > p.getBottom() + (prefs().piano ? kPianoH : 0.0f)) { setMouseCursor(juce::MouseCursor::UpDownResizeCursor); tip = {}; return; }
         if (prefs().piano && pt.y >= p.getBottom()) { piano.hover = (int) std::round(hz2midi(fOf(pt.x))); tip = noteName(midi2hz(piano.hover)) + "  " + fmtHz(midi2hz(piano.hover)); tipPos = { pt.x, pt.y - 26.0f }; hover.overHandle = false; return; }
         piano.hover = -1; const auto h = hit(pt); hover.h = h; hover.overHandle = h.valid(); hover.curve = !h.valid() && curveHit(pt);
-        setMouseCursor(sketch.on ? juce::MouseCursor::CrosshairCursor : (h.valid() || markerAt(pt) >= 0 || combMarkerAt(pt).i >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor));   // OS arrow everywhere; hand only over band nodes (crosshair only while EQ Sketch is drawing)
+        setMouseCursor(sketch.on ? juce::MouseCursor::CrosshairCursor : (h.valid() || markerAt(pt) >= 0 || combMarkerAt(pt).i >= 0 || stackMarkerAt(pt).i >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor));   // OS arrow everywhere; hand only over band nodes (crosshair only while EQ Sketch is drawing)
         if (h.valid()) {
             const auto& b = bv[(size_t) h.i]; tip = fmtHz(b.freq) + "  " + noteName(b.freq) + "  " + typeName(b.type) + (hasGain(b.type) ? "  T " + sgn1(b.tG) + "  N " + sgn1(b.nG) : juce::String());
+            { const auto ov = overlapped(h); if (!ov.empty()) { tip += "   |   " + juce::String(tr("Band ", "Banda ")) + juce::String(h.i + 1) + tr(" - click again = Band ", " - click din nou = Banda ") + juce::String(ov.front() + 1); } if (stacked2(h)) tip += "   |   " + tr("grab the diamond / dot beside it = only that stream", "prinde romb / bulin\304\203 din lateral = doar acel flux"); }
             tipPos = { h.x, h.y - 22.0f }; if (host.hint) host.hint(h.s >= 2 ? hintText(1) : hintText(1));
         } else { tip = {}; }
     }

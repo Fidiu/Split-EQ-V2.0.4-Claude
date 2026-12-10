@@ -25,7 +25,7 @@ public:
     void resized() override;
     void mouseDown(const juce::MouseEvent&) override;
 
-    int renderLabelX = 0;
+    int chipsRight = 0;
     static constexpr int kW = 1440, kH = 900, kMinW = 1180, kMinH = 700, kTop = 52, kBottom = 42, kRail = 60;   // kW/kH = default size; the window is freely resizable, chrome keeps its pixel size
     int rootW = kW, rootH = kH;                     // current size of the root (== editor size, scale is always 1)
     double lastResizeMs = 0.0; juce::Point<float> resizeMouse;   // hover/Grab stay off after a resize until the mouse really moves
@@ -78,7 +78,7 @@ private:
         pPrev{ "", fidiu::ui::FButton::Icon }, pNext{ "", fidiu::ui::FButton::Icon }, pName{ "", fidiu::ui::FButton::Flat }, bReset{ "", fidiu::ui::FButton::Flat }, bDelta{ "", fidiu::ui::FButton::Flat },
         bTheme{ "", fidiu::ui::FButton::Flat }, bRO{ "RO", fidiu::ui::FButton::Mini }, bEN{ "EN", fidiu::ui::FButton::Mini }, bHelp{ "", fidiu::ui::FButton::Flat };
     // plot overlay chips
-    fidiu::ui::FButton chT{ "", fidiu::ui::FButton::Chip }, chN{ "", fidiu::ui::FButton::Chip }, chGpu{ "GPU", fidiu::ui::FButton::Chip }, chCpu{ "CPU", fidiu::ui::FButton::Chip }, chMask{ "", fidiu::ui::FButton::Chip },
+    fidiu::ui::FButton chT{ "", fidiu::ui::FButton::Chip }, chN{ "", fidiu::ui::FButton::Chip }, chMask{ "", fidiu::ui::FButton::Chip }, chSolo{ "", fidiu::ui::FButton::Chip },
         bRange{ "", fidiu::ui::FButton::Chip }, bSketch{ "", fidiu::ui::FButton::Icon }, bPiano{ "", fidiu::ui::FButton::Icon };
     // bottom bar
     fidiu::ui::FButton bbSrc{ "", fidiu::ui::FButton::Bar }, bbHF{ "", fidiu::ui::FButton::Bar }, bbBands{ "", fidiu::ui::FButton::Bar }, bbInst{ "", fidiu::ui::FButton::Bar },
@@ -125,7 +125,9 @@ private:
     fidiu::ui::Ctx ctx();
     void showPop(int kind, juce::Component& anchor);
     void closePop(bool animate = true);
+    juce::Rectangle<int> anaRect(juce::Component& anchor, int w, int h, int& arrowX) const;   // Analyzer window: above its button, arrow pointing down at it
     void toggleInstOverlay();
+    void updateSoloChip();
     void saveSize();
     void presetStep(int d);
     void showThemeMenu();

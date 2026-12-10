@@ -286,15 +286,12 @@ private:
         const int bi = plot.sel; auto& h = ps.b[(size_t) bi];
         const bool wantT = i == 0 || i == 2, wantN = i == 1 || i == 2;
         const bool already = h.soloT.getBool() == wantT && h.soloN.getBool() == wantN;
-        for (auto& x : ps.b) { x.soloT.commitBool(false); x.soloN.commitBool(false); }
-        if (!already) { h.soloT.commitBool(wantT); h.soloN.commitBool(wantN); }
+        const bool multi = juce::ModifierKeys::currentModifiers.isCtrlDown() || juce::ModifierKeys::currentModifiers.isCommandDown();   // Ctrl / Cmd + click adds this band to the solo set
+        if (!multi) for (auto& x : ps.b) { x.soloT.commitBool(false); x.soloN.commitBool(false); }
+        if (!already) { h.soloT.commitBool(wantT); h.soloN.commitBool(wantN); } else if (multi) { h.soloT.commitBool(false); h.soloN.commitBool(false); }
     }
 
-    void stepBand(int d) {
-        std::vector<int> on; for (int i = 0; i < kNumBands; ++i) if (plot.isPlaced(i)) on.push_back(i);
-        if (on.empty()) return; int k = 0; for (size_t j = 0; j < on.size(); ++j) if (on[j] == plot.sel) k = (int) j;
-        k = (k + d + (int) on.size()) % (int) on.size(); plot.selectOnly(on[(size_t) k]);
-    }
+    void stepBand(int d) { plot.stepFreq(d); }   // frequency order, the same as Tab / Shift+Tab
     void showTypeMenu() {
         juce::PopupMenu m; const int cur = typeNow();
         juce::Component::SafePointer<BandPanel> sp(this);
