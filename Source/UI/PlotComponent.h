@@ -1259,7 +1259,7 @@ private:
     }
     void dragBand(juce::Point<float> pt) {
         auto& b = ps.b[(size_t) drag.i]; const int type = b.type.getInt();
-        const double f = std::clamp(fOf(pt.x - drag.dx), 10.0, 20000.0); const float fr = (float) (std::round(f * 10.0) / 10.0);
+        const double f = std::clamp(fOf(pt.x - drag.dx), 10.0, 20000.0); const float fr = (float) f;   // no rounding while dragging: smooth on the log axis (the parameter itself snaps to 0.1 Hz)
         b.freq.set(fr);
         if (hasGain(type)) {
             const float db = std::clamp(std::round(dbOf(pt.y - drag.dy) * 10.0f) / 10.0f, -32.0f, 32.0f), d = db - drag.g0;
@@ -1425,7 +1425,7 @@ public:
             m.addSeparator();
             { juce::PopupMenu sh; for (int t = 0; t < 6; ++t) sh.addItem(typeName(t), true, type == t, [this, t] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { setBandType(ps.b[(size_t) i], t); ps.b[(size_t) i].on.commitBool(true); } if (host.commit) host.commit(); });
               m.addSubMenu(tr("Shape", "Form\304\203"), sh); }
-            { juce::PopupMenu sl; const int cur = b.slope.getInt(); for (int r = 0; r < eq::kNumSlopes; ++r) { const int t = eq::kSlopeOrder[r]; sl.addItem(juce::String(eq::kSlopeDb[t]) + " dB/oct", true, cur == t, [this, t] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) ps.b[(size_t) i].slope.commit((float) t); if (host.commit) host.commit(); }); }
+            { juce::PopupMenu sl; const int cur = b.slope.getInt(); for (int r = 0; r < eq::kNumSlopes; ++r) { const int t = eq::kSlopeOrder[r]; sl.addItem(juce::String(eq::kSlopeDb[t]) + " dB/oct", true, cur == t, [this, t] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && (ps.b[(size_t) i].type.getInt() == 3 || ps.b[(size_t) i].type.getInt() == 4)) ps.b[(size_t) i].slope.commit((float) t); if (host.commit) host.commit(); }); }
               m.addSubMenu(tr("Slope", "Pant\304\203"), sl, true); }
             { juce::PopupMenu st; static const char* en[6] = { "Stereo", "Left", "Right", "Mid", "Side", "Pan / Width" }; static const char* ro[6] = { "Stereo", "St\303\242nga", "Dreapta", "Mid", "Side", "Pan / L\304\203time" }; const int cur = b.stereo.getInt();
               for (int t = 0; t < 6; ++t) st.addItem(juce::String::fromUTF8(prefs().ro ? ro[t] : en[t]), true, cur == t, [this, t] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { ps.b[(size_t) i].stereo.commit((float) t); if (ps.b[(size_t) i].link.getBool()) ps.b[(size_t) i].nStereo.commit((float) t); } if (host.commit) host.commit(); });

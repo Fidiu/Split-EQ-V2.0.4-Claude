@@ -320,3 +320,22 @@ După fiecare lot de modificări, verifică și actualizează:
 - JUCE: `Theme.h` (`regular`=400, `semi`=500, `bold`=600, `mono`=500 = fontul cifrelor), `CMakeLists.txt` (`juce_add_binary_data`). Licență: `Resources/Fonts/DMSans-OFL.txt`.
 - Preview HTML: fonturile sunt încorporate (base64), fără rețea și fără FOUT; canvasul se redesenează după `document.fonts`; greutăți 600→500 și 700→600.
 - De verificat în FL: dimensiunile (DM Sans are înălțimea literelor mici puțin mai mică decât Inter) — dacă textul pare prea mic, se ridică `rd()` în Theme.h.
+
+## Preview HTML: meniul de tip al bubble-ului (`#nbmenu`, `typeMenu`)
+- Rânduri cu simbol SVG colorat (Bell galben, Low Shelf cer, High Shelf violet, Low/High Cut verde, Notch coral) + ✓ la tipul activ; pentru Low/High Cut apar butoanele 12 / 24 / 48 dB/oct (panta activă evidențiată), aplicate pe selecția multiplă. Meniul se poziționează în interiorul plotului, fără să iasă din fereastră.
+- Doar în preview; în pluginul JUCE meniul de tip are pictogramele, dar nu are încă butoanele rapide de pantă (în bubble există săgeata de pas).
+
+## Preview HTML: Low Cut / High Cut ca în Pro-Q 4
+- `cutMagDb(isHigh,x,q,slope)`: cascadă Butterworth cu n = POLES[slope] poli, din secțiuni de ordin 2 (+ una de ordin 1 la n impar); panta asimptotică rămâne 6 dB/oct pe pol. Q acționează doar pe cea mai ascuțită secțiune, ca raport față de 0.7071: Q=0.7071 → maxim plat (−3 dB la colț), Q mare → bump de rezonanță înainte de colț, Q mic → genunchi rotunjit. La 6 dB/oct nu există secțiune pentru Q. Fără NaN/valori extreme (limitat la −240…+24 dB).
+- Drag nod: frecvența fără rotunjire în timpul mișcării + `invalidate(120)`; cheia bulei include `b.slope`, iar bula arată panta (`12 dB/oct`) la Low/High Cut.
+- Panoul: knobul Q rămâne activ la Low/High Cut, alături de PANTĂ; schimbarea pantei (knob, `#bSlope`, meniul bulei) se aplică tuturor benzilor Low/High Cut din selecție.
+- Doar în preview; în pluginul JUCE filtrele cut păstrează calculul actual (de portat dacă vrei).
+
+- Pantele: lista exactă din Pro-Q 4 (6, 12, 18, 24, 30, 36, 48, 72, 96 dB/oct) și în preview (SLOPES + POLES = dB/6); pluginul JUCE o avea deja.
+
+## Portat în JUCE (din preview)
+- Bubble: meniul de tip (cu pictogramele mari) are la Low/High Cut și pantele rapide 12 / 24 / 48 dB/oct (aplicate pe selecția multiplă, doar pe benzile cut).
+- Q rămâne activ la Low/High Cut în panou (DSP-ul și afișajul foloseau deja Q la cut; 1.00 = Butterworth plat). Lista de pante era deja cea din Pro-Q 4 (6…96).
+- Schimbarea pantei (panou, meniul nodului, bubble) afectează doar benzile Low/High Cut din selecție.
+- Drag nod: frecvența fără rotunjire la 0.1 Hz în timpul tragerii.
+- Include și tot ce era notat mai sus: bubble Pro-Q, inspector opac la drag, tipografie DM Sans, spectru înalte (runda 2 + garda `iso`), axă 30 kHz.

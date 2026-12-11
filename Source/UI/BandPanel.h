@@ -30,7 +30,7 @@ public:
         FKnob::Cfg cf; cf.label = "FREQ"; cf.balloonTitle = "Frequency"; cf.showDefault = true; cf.colour = pal().silver; cf.fmt = [](float v) { return fmtHz(v); }; cf.parse = [](const juce::String& s, double& o) { return parseFreq(s, o); };
         cf.onChanged = prop(&BandHandles::freq, true); cf.onCommit = commitFn; kFreq = mk(cf);
         FKnob::Cfg cq; cq.label = "Q"; cq.balloonTitle = "Q"; cq.showDefault = true; cq.colour = pal().silver; cq.fmt = [](float v) { return juce::String(v, 2); };
-        cq.enabledFn = [this] { const int t = typeNow(); return t < 3 || t == 5; }; cq.onChanged = prop(&BandHandles::q, true); cq.onCommit = commitFn; kQ = mk(cq);
+        cq.enabledFn = [this] { return true; };   // Q stays active on Low / High Cut: it shapes the knee (1.00 = flat Butterworth) cq.onChanged = prop(&BandHandles::q, true); cq.onCommit = commitFn; kQ = mk(cq);
 
         // gain knobs with the Dynamic Range ring. One knob for a combined node (both gains move together), two for a split band.
         auto mkG = [&](bool trans) {
@@ -363,7 +363,7 @@ private:
     void showSlopeMenu() {
         juce::PopupMenu m; const int cur = ps.b[(size_t) plot.sel].slope.getInt();
         juce::Component::SafePointer<BandPanel> sp(this);
-        for (int r = 0; r < eq::kNumSlopes; ++r) { const int t = eq::kSlopeOrder[r]; m.addItem(juce::String(eq::kSlopeDb[t]) + " dB/oct", true, cur == t, [sp, t] { if (sp == nullptr) return; for (int i = 0; i < kNumBands; ++i) if (sp->plot.isMulti(i)) sp->ps.b[(size_t) i].slope.commit((float) t); if (sp->hooks.commit) sp->hooks.commit(); }); }
+        for (int r = 0; r < eq::kNumSlopes; ++r) { const int t = eq::kSlopeOrder[r]; m.addItem(juce::String(eq::kSlopeDb[t]) + " dB/oct", true, cur == t, [sp, t] { if (sp == nullptr) return; for (int i = 0; i < kNumBands; ++i) if (sp->plot.isMulti(i) && (sp->ps.b[(size_t) i].type.getInt() == 3 || sp->ps.b[(size_t) i].type.getInt() == 4)) sp->ps.b[(size_t) i].slope.commit((float) t); if (sp->hooks.commit) sp->hooks.commit(); }); }
         fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&slopeBtn));
     }
 

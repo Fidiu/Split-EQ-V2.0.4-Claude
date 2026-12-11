@@ -143,6 +143,14 @@ private:
             it.setAction([sp, t] { if (sp == nullptr || sp->band < 0) return; auto& h = sp->ps.b[(size_t) sp->band]; setBandType(h, t); h.on.commitBool(true); sp->done(); });
             m.addItem(std::move(it));
         }
+        if (band >= 0 && (ps.b[(size_t) band].type.getInt() == 3 || ps.b[(size_t) band].type.getInt() == 4)) {   // quick slopes for Low Cut / High Cut
+            m.addSeparator(); m.addSectionHeader(prefs().ro ? juce::String::fromUTF8("Pant\304\203") : "Slope");
+            const int curSl = ps.b[(size_t) band].slope.getInt();
+            for (int db : { 12, 24, 48 }) { int idx = 1; for (int i = 0; i < eq::kNumSlopes; ++i) if (eq::kSlopeDb[i] == db) idx = i;
+                m.addItem(juce::String(db) + " dB/oct", true, curSl == idx, [sp, idx] { if (sp == nullptr || sp->band < 0) return; auto& s = *sp;
+                    for (int i = 0; i < kNumBands; ++i) if ((i == s.band || s.plot.isMulti(i)) && (s.ps.b[(size_t) i].type.getInt() == 3 || s.ps.b[(size_t) i].type.getInt() == 4)) s.ps.b[(size_t) i].slope.commit((float) idx);
+                    s.done(); }); }
+        }
         fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetScreenArea(localAreaToGlobal(ty())).withMinimumWidth(150));
     }
     void stepSlope(int d) {

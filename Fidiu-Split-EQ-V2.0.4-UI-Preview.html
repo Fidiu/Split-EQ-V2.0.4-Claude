@@ -475,9 +475,22 @@ table.ov .grc b{position:absolute;inset:0 auto 0 0;background:var(--coral);width
 .nbub .sT.on{background:var(--amber);color:#111}.nbub .sN.on{background:var(--sky);color:#111}.nbub .sT.ring{box-shadow:inset 0 0 0 1.4px var(--amber)}.nbub .sN.ring{box-shadow:inset 0 0 0 1.4px var(--sky)}
 .nbub .tp{flex:0 0 120px;height:30px;justify-content:space-between;padding:0 10px;font:600 13px var(--font-ui)}
 .nbub input{width:100%;height:26px;box-sizing:border-box;background:#0b0c10;color:var(--text);border:1px solid var(--line2);border-radius:4px;text-align:center;font:inherit}
-.nbmenu{position:absolute;z-index:9;background:rgba(22,24,31,.99);border:1px solid var(--line2);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.55);padding:4px;font:500 13px var(--font-ui);color:var(--text)}
-.nbmenu div{padding:7px 12px;border-radius:5px;cursor:pointer;white-space:nowrap}.nbmenu div:hover{background:var(--raise,#252936)}.nbmenu div.cur{color:var(--sky)}
-.bp .k-label{font-size:11px!important}.bp .k-txt{font-size:12px!important}
+.nbmenu{position:absolute;z-index:9;min-width:176px;background:rgba(22,24,31,.99);border:1px solid var(--line2);border-radius:9px;box-shadow:0 8px 24px rgba(0,0,0,.55);padding:4px;font:500 13px var(--font-ui);color:var(--text);user-select:none}
+.nbmenu .m-item{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:6px;cursor:pointer;white-space:nowrap}
+.nbmenu .m-item:hover{background:var(--raise,#252936)}
+.nbmenu .m-item svg{width:20px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+.nbmenu .m-item .m-name{flex:1}
+.nbmenu .m-item .m-ck{width:14px;text-align:center;color:var(--sky);font-size:12px}
+.nbmenu .m-item.cur .m-name{color:var(--text)}
+.nbmenu .m-item[data-t="0"] svg{color:var(--amber)}.nbmenu .m-item[data-t="1"] svg{color:var(--sky)}.nbmenu .m-item[data-t="2"] svg{color:var(--violet)}
+.nbmenu .m-item[data-t="3"] svg,.nbmenu .m-item[data-t="4"] svg{color:var(--green)}.nbmenu .m-item[data-t="5"] svg{color:var(--coral)}
+.nbmenu .m-sep{height:1px;background:var(--line2);margin:4px 6px}
+.nbmenu .m-lbl{padding:3px 10px 2px;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--text3);font-weight:500}
+.nbmenu .m-slopes{display:flex;gap:4px;padding:3px 6px 5px}
+.nbmenu .m-slopes button{flex:1;height:24px;padding:0 4px;border:1px solid var(--line2);border-radius:6px;background:var(--panel2);color:var(--text2);font:500 11.5px var(--font-ui);cursor:pointer;white-space:nowrap}
+.nbmenu .m-slopes button:hover{background:var(--raise);color:var(--text)}
+.nbmenu .m-slopes button.on{background:color-mix(in srgb,var(--green) 16%,transparent);border-color:color-mix(in srgb,var(--green) 55%,transparent);color:var(--green)}
+.bp .k-label{font-size:11px!important}.bp .k-txt{font-size:12px!important;white-space:nowrap;margin:0 -6px}
 .nbub .f.q{position:relative}.nbub .f.q::after{content:'Ctrl';position:absolute;right:7px;top:0;font:11px var(--font-ui);color:var(--text3)}
 </style>
 
@@ -669,7 +682,7 @@ let lang='en'; const T=k=>I18N[lang][k]??I18N.en[k]??k;
 
 /* ============ model ============ */
 const TYPES=[0,1,2,3,4,5];            // Bell, LowShelf, HighShelf, LowCut, HighCut, Notch
-const SLOPES=[6,12,18,24,36,48], POLES=[1,2,3,4,6,8];
+const SLOPES=[6,12,18,24,30,36,48,72,96], POLES=SLOPES.map(d=>d/6);   /* the Pro-Q 4 slope list: 6 ... 96 dB/oct */
 const SOURCES=['Master','Drums','Vocals','Bass','Acoustic Guitar','Piano','Percussion','Distorted Guitar','Strings','Synth Lead','Synth Pad','Horn','Horn Section','Woodwinds'];
 const BAND_COLORS=['#38bdf8','#f5a113','#ff6b7d','#4ade80','#b794ff','#e0c07a','#60a5fa','#f9a8d4'];
 const hasGain=t=>t<=2;
@@ -707,14 +720,29 @@ function redo(){if(hist.i<hist.a.length-1){hist.i++;restore(hist.a[hist.i]);afte
 /* ============ response math (analog prototype; HF switch emulates bilinear cramping) ============ */
 const FS=48000;
 function xr(f,f0){return S.hf?f/f0:Math.tan(Math.PI*Math.min(f,FS*.499)/FS)/Math.tan(Math.PI*Math.min(f0,FS*.499)/FS)}
+/* Low Cut / High Cut: an n-pole Butterworth cascade (n = POLES[slope]) built from its real 2nd-order sections (+ one 1st-order section when n is odd).
+   The asymptotic slope is always 6 dB/oct per pole. Q acts on the sharpest section only, as a ratio to the Butterworth reference (q / 0.7071): Q = 0.7071 gives the
+   maximally flat curve, a higher Q lifts a resonance bump right before the corner (the knee), a lower Q rounds the knee. With 6 dB/oct (1 pole) there is no section for Q to act on.
+   A high cut is the low-pass H(x), a low cut is the same function of 1/x (high-pass); x = f / f0 (bilinear-warped when HF cramping is on). */
+function cutMagDb(isHigh,x,q,slope){
+  const n=POLES[slope]||2; if(x!==x) return 0; if(x<=0) return isHigh?0:-240; if(!isFinite(x)) return isHigh?-240:0;
+  const y=isHigh?x:1/x, y2=y*y, qs=Math.max(.05,q)/Math.SQRT1_2, secs=Math.floor(n/2); let p=0;   /* p = sum of 10*log10(|section|^-2) */
+  for(let k=1;k<=secs;k++){
+    let Q=1/(2*Math.cos((2*k-1)*Math.PI/(2*n)));          /* Butterworth section Q: the highest one belongs to k = secs */
+    if(k===secs) Q*=qs;
+    const d=(1-y2)*(1-y2)+y2/(Q*Q); p+=10*Math.log10(d)
+  }
+  if(n%2) p+=10*Math.log10(1+y2);
+  const r=-p; return isFinite(r)?Math.max(-240,Math.min(24,r)):0
+}
 function magDb(type,f0,q,g,slope,f){
   const x=xr(f,f0);
   switch(type){
     case 0:{const A=Math.pow(10,g/40);return 20*Math.log10(Math.hypot(1-x*x,x*A/q)/Math.hypot(1-x*x,x/(A*q)))}
     case 1:{const A=Math.pow(10,g/40),r=Math.sqrt(A)/q;return 20*Math.log10(A*Math.hypot(A-x*x,r*x)/Math.hypot(1-A*x*x,r*x))}
     case 2:{const A=Math.pow(10,g/40),r=Math.sqrt(A)/q;return 20*Math.log10(A*Math.hypot(1-A*x*x,r*x)/Math.hypot(A-x*x,r*x))}
-    case 3:return -10*Math.log10(1+Math.pow(1/x,2*POLES[slope]));
-    case 4:return -10*Math.log10(1+Math.pow(x,2*POLES[slope]));
+    case 3:return cutMagDb(false,x,q,slope);
+    case 4:return cutMagDb(true,x,q,slope);
     default:return 20*Math.log10(Math.abs(1-x*x)/Math.hypot(1-x*x,x/q)+1e-9);
   }}
 const bandDb=(b,f,s,gOver)=>{ if(!b.on) return 0; const g=gOver!==undefined?gOver:(s===0?b.tGain:b.nGain);
@@ -884,6 +912,8 @@ function makeKnob(o){
 /* ================= floating band controls ================= */
 const PWR='<svg viewBox="0 0 16 16"><path d="M8 2v6"/><path d="M4.6 4.2a5.5 5.5 0 1 0 6.8 0"/></svg>';
 const stChannel=()=>B().link?'T':S.stCh;
+/* slope change: the selected band and every other selected Low Cut / High Cut */
+function applySlope(v){const ks=multi.has(S.sel)?[...multi]:[S.sel];ks.forEach(k=>{const x=S.bands[k];if(x&&(x.type===3||x.type===4))x.slope=v})}
 function buildPanel(){
   const bp=$('#bp');bp.innerHTML='';UI.k={};const K=UI.k;
   const D=()=>B().dyn[S.dynCh];
@@ -914,13 +944,13 @@ function buildPanel(){
   K.tg=makeKnob({color:'var(--amber)',bipolar:true,min:-32,max:32,def:0,step:.1,get:()=>B().tGain,set:v=>{const o=B().tGain;B().tGain=v;applyOthers('tGain',o,v,'delta')},fmt:v=>fmtDb(v),enabled:()=>hasGain(B().type),onInput:()=>changed(),onCommit:commit});
   K.ng=makeKnob({color:'var(--sky)',bipolar:true,min:-32,max:32,def:0,step:.1,get:()=>B().nGain,set:v=>{const o=B().nGain;B().nGain=v;applyOthers('nGain',o,v,'delta')},fmt:v=>fmtDb(v),enabled:()=>hasGain(B().type),onInput:()=>changed(),onCommit:commit});
   K.q=makeKnob({color:'var(--silver)',min:.2,max:18,log:true,def:1,step:.01,get:()=>B().q,set:v=>{const o=B().q;B().q=v;applyOthers('q',o,v,'ratio')},fmt:v=>v.toFixed(2),enabled:()=>B().type<3||B().type===5,onInput:()=>changed(),onCommit:commit});
-  K.slope=makeKnob({color:'var(--green)',min:0,max:5,def:1,step:1,get:()=>B().slope,set:v=>B().slope=v,fmt:v=>SLOPES[v]+' dB/oct',onInput:()=>changed(),onCommit:commit});
+  K.slope=makeKnob({color:'var(--green)',min:0,max:SLOPES.length-1,def:1,step:1,get:()=>B().slope,set:v=>applySlope(v),fmt:v=>SLOPES[v]+' dB/oct',onInput:()=>changed(),onCommit:commit});
   [K.freq,K.tg,K.ng,K.q,K.slope].forEach(k=>kb.appendChild(k.el));
   /* wiring */
   const act=(fn,c=true)=>()=>{fn();changed(c)};
   $('#bOn').addEventListener('click',act(()=>{multi.forEach(i=>S.bands[i].on=!B().on)}));
   $('#bShape').addEventListener('click',e=>{const r=e.currentTarget.getBoundingClientRect();showCtx(T('types').map((n,t)=>({label:n,on:B().type===t,fn:()=>{multi.forEach(i=>S.bands[i].type=t);changed(true)}})),r.left,r.top-210)});
-  $('#bSlope').addEventListener('click',e=>{if(!(B().type===3||B().type===4))return;const r=e.currentTarget.getBoundingClientRect();showCtx(SLOPES.map((n,t)=>({label:n+' dB/oct',on:B().slope===t,fn:()=>{B().slope=t;changed(true)}})),r.left,r.top-190)});
+  $('#bSlope').addEventListener('click',e=>{if(!(B().type===3||B().type===4))return;const r=e.currentTarget.getBoundingClientRect();showCtx(SLOPES.map((n,t)=>({label:n+' dB/oct',on:B().slope===t,fn:()=>{applySlope(t);changed(true)}})),r.left,r.top-190)});
   $('#bPrev').addEventListener('click',()=>stepBand(-1));$('#bNext').addEventListener('click',()=>stepBand(1));
   $('#bDynTog').addEventListener('click',()=>{dynOpen=!dynOpen;bp.classList.toggle('dynopen',dynOpen);syncPanel();invalidate(500)});
   $('#bStereo').addEventListener('click',e=>togglePop($('#stpop'),e.currentTarget,true));
@@ -942,7 +972,7 @@ function syncPanel(){
   $('#bShape').innerHTML=typeSvg(b.type)+`<span>${T('types')[b.type]}</span>`;
   const cut=b.type===3||b.type===4;
   const sl=$('#bSlope');sl.style.visibility=cut?'visible':'hidden';sl.textContent=SLOPES[b.slope]+' dB/oct';
-  UI.k.slope.el.style.display=cut?'':'none';UI.k.q.el.style.display=cut?'none':'';
+  UI.k.slope.el.style.display=cut?'':'none';UI.k.q.el.style.display='';   /* Q stays active on cut filters: it shapes the knee */
   const on=$('#bOn');on.classList.toggle('on',b.on);on.classList.toggle('off',!b.on);
   $('#bNum').textContent=S.sel+1;
   $('#bMulti').textContent=multi.size>1?`(${multi.size} ${L('bands','benzi')})`:'';
@@ -1325,11 +1355,11 @@ cv.addEventListener('pointermove',e=>{
   if(drag){
     if(drag.kind==='zoom'){const dy=y-drag.y0,dx=x-drag.x0;const span0=Math.log(drag.v1/drag.v0),span=clamp(span0*Math.pow(2,dy/130),Math.LN2,Math.log(2000));
       const frac=Math.log(drag.fc/drag.v0)/span0;let l0=Math.log(drag.fc)-frac*span-dx/(p.x1-p.x0)*span;l0=clamp(l0,Math.log(10),Math.log(20000)-span);setView(Math.exp(l0),Math.exp(l0+span));calcColF();invalidate(300);return}
-    const b=S.bands[drag.i];drag.moved=true;const f=clamp(fOf(x-drag.dx),10,20000);b.freq=Math.round(f*10)/10;
+    const b=S.bands[drag.i];drag.moved=true;const f=clamp(fOf(x-drag.dx),10,20000);b.freq=f;   /* no rounding while dragging: smooth on the log axis */
     if(hasGain(b.type)){const db=clamp(Math.round(dbOf(y-drag.dy)*10)/10,-32,32),d=db-drag.g0;
       if(drag.mode==='T')b.tGain=db;else if(drag.mode==='N')b.nGain=db;else{b.tGain=clamp(drag.t0+d,-32,32);b.nGain=clamp(drag.n0+d,-32,32)}}
     drag.others.forEach(o=>{const c=S.bands[o.i];c.freq=clamp(o.f*(b.freq/drag.f0),10,20000);if(hasGain(c.type)){c.tGain=clamp(o.t+(b.tGain-drag.t0),-32,32);c.nGain=clamp(o.n+(b.nGain-drag.n0),-32,32)}});
-    showTip(x,y,true);changed();return}
+    showTip(x,y,true);changed();invalidate(120);return}
   if(bg){if(!bg.moved&&Math.hypot(x-bg.x,y-bg.y)>5){bg.moved=true;clearTimeout(bg.timer)}if(bg.moved)rect={x0:Math.min(bg.x,x),y0:Math.min(bg.y,y),x1:Math.max(bg.x,x),y1:Math.max(bg.y,y)};invalidate(250);return}
   if(sketch.drawing){const l=sketch.pts[sketch.pts.length-1];if(Math.hypot(x-l.x,y-l.y)>3)sketch.pts.push({x,y});invalidate(250);return}
   if(grab.on){grab.hov=peakAt(x,y);cv.style.cursor=grab.hov>=0?'grab':'default';if(grab.perm||grab.hov>=0||Math.hypot(x-grab.x0,y-grab.y0)<=190)grab.leaveAt=0;else if(!grab.leaveAt)grab.leaveAt=performance.now()+2000;invalidate(250);return}
@@ -1362,7 +1392,7 @@ cv.addEventListener('wheel',e=>{const {x,y}=ptr(e),h=hit(x,y);let target=h?h.i:-
   if(!multi.has(target))selectOnly(target);S.sel=target;const b=B(),dir=e.deltaY<0?1:-1;
   if(e.altKey){const D=b.dyn[S.dynCh];D.on=true;D.range=clamp(+(D.range+dir*.5).toFixed(1),0,18);dynOpen=true;$('#bp').classList.add('dynopen')}
   else if(e.ctrlKey||e.metaKey){if(hasGain(b.type)){if(S.showT)b.tGain=clamp(+(b.tGain+dir*.5).toFixed(1),-32,32);if(S.showN)b.nGain=clamp(+(b.nGain+dir*.5).toFixed(1),-32,32)}}
-  else if(b.type===3||b.type===4)b.slope=clamp(b.slope+dir,0,5);
+  else if(b.type===3||b.type===4)b.slope=clamp(b.slope+dir,0,SLOPES.length-1);
   else{const o=b.q;b.q=clamp(+(b.q*Math.pow(1.18,dir)).toFixed(2),.2,18);applyOthers('q',o,b.q,'ratio')}
   changed();clearTimeout(cv._wt);cv._wt=setTimeout(commit,300)},{passive:false});
 function bandNear(x){let bi=-1,bd=18;S.bands.forEach((b,i)=>{if(b.on){const d=Math.abs(xOf(b.freq)-x);if(d<bd){bd=d;bi=i}}});return bi}
@@ -1469,8 +1499,33 @@ const nbTypes=()=>[L('Bell','Clopot'),L('Low Shelf','Shelf jos'),L('High Shelf',
         if(v!=null&&isFinite(v)){if(k===0)b.freq=clamp(v,10,20000);else if(k===3)b.q=clamp(v,.1,18);else b[k===1?'tGain':'nGain']=clamp(v,-32,32);changed(true)}}nbKey='';};
     inp.addEventListener('keydown',ev=>{if(ev.key==='Enter')fin(true);else if(ev.key==='Escape')fin(false)});inp.addEventListener('blur',()=>fin(true))});
 })();
-function typeMenu(anchor){const r=anchor.getBoundingClientRect();showBandMenu(nbBand,r.left,r.bottom+2)}   /* dropdown continues with the full node (right-click) menu */
-function closeTypeMenu(){const m=$('#nbmenu');if(m)m.remove()}
+/* Filter-type dropdown of the node bubble: curve symbols (coloured, Pro-Q 4 style) + quick slopes for Low Cut / High Cut */
+const NB_ICONS=['M2 11C7 11 8 3 12 3S17 11 22 11','M2 4H7C11 4 13 12 17 12H22','M2 12H7C11 12 13 4 17 4H22','M2 14C8 14 9 4 13 4H22','M2 4H11C15 4 16 14 22 14','M2 4H8C10 4 11 14 12 14S14 4 16 4H22'];
+const NB_QUICK=[12,24,48];   /* dB/oct shortcuts, mapped to indices of SLOPES */
+function typeMenu(anchor){
+  closeTypeMenu();if(nbBand<0||!anchor)return;
+  const host=$('#tip').parentNode,b=S.bands[nbBand],names=nbTypes(),cut=b.type===3||b.type===4;
+  const each=f=>{const ks=multi.has(nbBand)?[...multi]:[nbBand];ks.forEach(k=>f(S.bands[k]))};
+  const m=document.createElement('div');m.className='nbmenu';m.id='nbmenu';
+  m.innerHTML=[0,1,2,3,4,5].map(t=>'<div class="m-item'+(b.type===t?' cur':'')+'" data-t="'+t+'"><svg viewBox="0 0 24 16" aria-hidden="true"><path d="'+NB_ICONS[t]+'"/></svg><span class="m-name">'+names[t]+'</span><span class="m-ck">'+(b.type===t?'✓':'')+'</span></div>').join('')
+    +(cut?'<div class="m-sep"></div><div class="m-lbl">'+L('Slope','Pantă')+'</div><div class="m-slopes">'+NB_QUICK.map(d=>{const si=SLOPES.indexOf(d);return'<button data-s="'+si+'"'+(b.slope===si?' class="on"':'')+'>'+d+' dB/oct</button>'}).join('')+'</div>':'');
+  m.addEventListener('pointerdown',e=>{e.stopPropagation()});
+  m.addEventListener('click',e=>{
+    const it=e.target.closest('.m-item'),sb=e.target.closest('.m-slopes button');
+    if(it){const t=+it.dataset.t;each(x=>{x.type=t;x.on=true})}
+    else if(sb){const si=+sb.dataset.s;each(x=>{x.slope=si})}
+    else return;
+    closeTypeMenu();nbKey='';changed(true)});
+  host.appendChild(m);
+  /* position in the (scaled) plot space, clamped to the window */
+  const k=SC||1,hr=host.getBoundingClientRect(),ar=anchor.getBoundingClientRect(),W=m.offsetWidth,H=m.offsetHeight,PW=host.clientWidth||CW,PH=host.clientHeight||CH;
+  let x=(ar.left-hr.left)/k,y=(ar.bottom-hr.top)/k+2;
+  if(y+H>PH-4)y=(ar.top-hr.top)/k-H-2;
+  m.style.left=Math.max(4,Math.min(PW-W-4,x))+'px';m.style.top=Math.max(4,Math.min(PH-H-4,y))+'px';
+  setTimeout(()=>{document.addEventListener('pointerdown',closeTypeMenu,{once:true});document.addEventListener('keydown',nbMenuKey)},0);
+}
+function nbMenuKey(e){if(e.key==='Escape')closeTypeMenu()}
+function closeTypeMenu(){const m=$('#nbmenu');if(m)m.remove();document.removeEventListener('keydown',nbMenuKey);document.removeEventListener('pointerdown',closeTypeMenu)}
 $('#nb').addEventListener('contextmenu',e=>{e.preventDefault();if(nbBand>=0)typeMenu($('#nb .tp'))});
 function updateBubble(now){
   const el=$('#nb');if(!el)return;
@@ -1498,11 +1553,11 @@ function updateBubble(now){
       if(sc<bs){bs=sc;bk=k;br=r}});
     nbSide=bk;el.style.left=br.x+'px';el.style.top=br.y+'px'}
   el.classList.toggle('idle',!nbOver&&!nbDrag&&!nbEdit);
-  const g=hasGain(b.type),key=[nbBand,b.freq,b.tGain,b.nGain,b.q,b.type,b.soloT,b.soloN,b.on,g,lang()].join('|');
+  const g=hasGain(b.type),key=[nbBand,b.freq,b.tGain,b.nGain,b.q,b.type,b.slope,b.soloT,b.soloN,b.on,g,lang()].join('|');
   if(key!==nbKey&&!nbEdit){nbKey=key;
     $('[data-k="0"]',el).textContent=fmtHz(b.freq);const ft=$('[data-k="1"]',el),fn=$('[data-k="2"]',el);
     ft.textContent=g?'T  '+fmtDb(b.tGain):'T  --';fn.textContent=g?'N  '+fmtDb(b.nGain):'N  --';ft.classList.toggle('dis',!g);fn.classList.toggle('dis',!g);
-    $('[data-k="3"]',el).textContent='Q: '+b.q.toFixed(3);$('.tn',el).textContent=L('More','Mai multe');
+    $('[data-k="3"]',el).textContent='Q: '+b.q.toFixed(3);$('.tn',el).textContent=(b.type===3||b.type===4)?SLOPES[b.slope]+' dB/oct':L('More','Mai multe');
     const both=!!(b.soloT&&b.soloN);$('.hp',el).classList.toggle('on',both);$('.sT',el).classList.toggle('on',!!b.soloT&&!both);$('.sN',el).classList.toggle('on',!!b.soloN&&!both);$('.sT',el).classList.toggle('ring',both);$('.sN',el).classList.toggle('ring',both);$('.pw',el).classList.toggle('on',b.on);$('.pw',el).classList.toggle('off',!b.on)}
 }
 /* ================= presets ================= */
