@@ -360,8 +360,8 @@ public:
             if (hasGain(type)) { if (prefs().showT) b.tGain.commit(std::clamp(b.tGain.get() + dir * 0.5f, -32.0f, 32.0f)); if (prefs().showN) b.nGain.commit(std::clamp(b.nGain.get() + dir * 0.5f, -32.0f, 32.0f)); }
         } else if (type == 3 || type == 4) b.slope.commit((float) eq::slopeStep(b.slope.getInt(), dir));
         else {
-            const float o = b.q.get(), nq = std::clamp(o * std::pow(1.18f, (float) dir), 0.1f, 18.0f); b.q.commit(nq);
-            for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && i != target) ps.b[(size_t) i].q.commit(std::clamp(ps.b[(size_t) i].q.get() * (nq / o), 0.1f, 18.0f));
+            const float o = b.q.get(), nq = std::clamp(o * std::pow(1.18f, (float) dir), 0.0316f, 31.6f); b.q.commit(nq);
+            for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && i != target) ps.b[(size_t) i].q.commit(std::clamp(ps.b[(size_t) i].q.get() * (nq / o), 0.0316f, 31.6f));
         }
         if (host.commit) host.commit();
     }
@@ -1183,7 +1183,7 @@ private:
 
     // -------------------- hit tests --------------------
     static bool isCut(int t) noexcept { return t == 3 || t == 4; }
-    static double cutNodeDb(double q) noexcept { return 20.0 * std::log10(std::clamp(q, 0.1, 18.0)); }   // Pro-Q 4: a cut node's height is its Q (Q 1.00 = 0 dB line)
+    static double cutNodeDb(double q) noexcept { return 20.0 * std::log10(std::clamp(q, 0.0316, 31.6)); }   // Pro-Q 4: a cut node's height is its Q (Q 1.00 = 0 dB line)
     std::vector<Handle> handles() const {
         std::vector<Handle> out; const auto& pr = prefs();
         for (int i = 0; i < kNumBands; ++i) {
@@ -1241,6 +1241,7 @@ private:
         auto& h = ps.b[(size_t) i];
         for (PH* q : { &h.solo, &h.soloT, &h.soloN, &h.slope, &h.tGain, &h.nGain, &h.stereo, &h.pan, &h.width, &h.link, &h.nStereo, &h.nPan, &h.nWidth, &h.scScope, &h.scSource })
             q->reset();
+        h.stereo.commit(0.0f); h.nStereo.commit(0.0f); h.link.commitBool(true); h.pan.commit(0.0f); h.nPan.commit(0.0f); h.width.commit(100.0f); h.nWidth.commit(100.0f);   // a new band always starts as plain Stereo (some factory slots default to Mid)
         for (auto* d : { &h.dynT, &h.dynN })
             for (PH* q : { &d->on, &d->mode, &d->range, &d->ceiling, &d->thresh, &d->ratio, &d->attack, &d->release, &d->aRange, &d->aThresh, &d->aRatio, &d->aAtt, &d->aRel }) q->reset();
     }
@@ -1282,7 +1283,7 @@ private:
             else if (drag.mode == 'T') b.tGain.set(db); else if (drag.mode == 'N') b.nGain.set(db);
             else { b.tGain.set(std::clamp(drag.t0 + d, -32.0f, 32.0f)); b.nGain.set(std::clamp(drag.n0 + d, -32.0f, 32.0f)); }
         }
-        else if (isCut(type)) b.q.set((float) std::clamp(std::pow(10.0, (double) dbOf(pt.y - drag.dy) / 20.0), 0.1, 18.0));   // vertical drag = Q (Pro-Q 4)
+        else if (isCut(type)) b.q.set((float) std::clamp(std::pow(10.0, (double) dbOf(pt.y - drag.dy) / 20.0), 0.0316, 31.6));   // vertical drag = Q (Pro-Q 4)
         for (auto& o : drag.others) {
             auto& c = ps.b[(size_t) o.i]; c.freq.set(std::clamp(o.f * (fr / (float) drag.f0), 10.0f, 30000.0f));
             if (hasGain(c.type.getInt())) { c.tGain.set(std::clamp(o.t + (b.tGain.get() - drag.t0), -32.0f, 32.0f)); c.nGain.set(std::clamp(o.n + (b.nGain.get() - drag.n0), -32.0f, 32.0f)); }

@@ -401,3 +401,12 @@ După fiecare lot de modificări, verifică și actualizează:
 - Bubble: drag pe freq/Q folosea e.y local - lastY ecran -> salt la 20k; acum getScreenY.
 - Inspector: knob-urile arata valoarea CURENTA deasupra inelului (nu default).
 - Cut: extensia peste Nyquist foloseste f0 efectiv (min(f0,0.485*sr)) -> fara cot ciudat la High Cut >20k.
+
+## 17:10 - clip comparativ cut/shelf (rezolvat)
+- Q param 0.0316..31.6 (nod cut -30..+30 dB ca Pro-Q); DSP clamp Q 0.02..40.
+- High Shelf analog-matched pe tot domeniul, inclusiv colt > Nyquist (pana la 30k): boost = inversul cut-ului (acelasi f0/Q); testat nativ: eroare < 0.9 dB fata de analog.
+- Low Shelf: |LS(g)| = g + |HS(-g)| -> acelasi design matched (inainte: legacy cu erori 3-20 dB peste 8 kHz).
+- Cut-uri: fallback numeric (Nelder-Mead + LS numerator) cand designul inchis e slab (colt aproape/peste Nyquist, Q mic); colt real pana la 30k; HC eroare < 1.2 dB, LC < 3.4 dB (>-60 dB).
+- Display: extensie analoga peste 0.45*sr si pentru High Shelf; cotul din curba cut disparut.
+- Banda noua = mereu Stereo/linked/pan 0/width 100 (resetBandParams), indiferent de default-ul slotului (banda 2 era Mid din fabrica).
+- Ramas: Low Shelf cu Q mare (>=4) si corner ~8k cade pe filtrul vechi (eroare ~10 dB la 20k).
