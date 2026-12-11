@@ -301,3 +301,8 @@ După fiecare lot de modificări, verifică și actualizează:
 - Sinus 10 kHz: vârf −6.3 vs Pro-Q −7.4; armonica 2 la 20 kHz −15.4 vs −15.3 → OK. Baza acului încă lată (~7.5–11 kHz) vs ac subțire în Pro-Q (de rezolvat).
 - Zgomot roz: la paritate (1k ≈ −43/−45, 20k ≈ −34).
 - Saw 220: platou 4–7 kHz ≈ −34 = Pro-Q, dar dip la 10–12 kHz ≈ −45 (Pro-Q ≈ −35) și fundamentala cu ~4 dB mai jos; cauza: armonicile din pieptene dens erau marcate „ton pur”. Fix: gardă `iso` (peste 3.5 kHz scăderea de ton pur se estompează pentru armonici cu vecini apropiați ca nivel). De verificat în FL.
+
+## Axa de frecvență ca la Pro-Q 4
+- Graficul se întinde până la 30 kHz (`kViewMaxHz`), fără etichete/divizări/spectru peste 20 kHz; spectrul se oprește la 20 kHz. Noduri și parametri rămân 10 Hz–20 kHz (crearea de bandă la dreapta e limitată la 20 kHz).
+- Divizare nouă la 15 Hz; etichetele 10 Hz și 15 Hz sunt ascunse (prima etichetă: 20).
+- De verificat în FL: zoom/pan la margini, creare High Cut/Shelf în zona 20–30 kHz, hover.

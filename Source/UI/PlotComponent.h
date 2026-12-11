@@ -106,7 +106,7 @@ public:
     }
     void exitTempGrab() { if (grab.on && !grab.perm) exitGrab(); }
     void exitGrab() { if (!grab.on) return; grab.on = false; grab.perm = false; grab.peaks.clear(); if (host.hint) host.hint(hintText(0)); repaint(); }
-    void resetView() { setView(10.0, 20000.0); calcColF(); }
+    void resetView() { setView(10.0, kViewMaxHz); calcColF(); }
 
     juce::String hintText(int k) const {
         switch (k) {
@@ -288,10 +288,10 @@ public:
         const auto pt = e.position; const auto p = P(); setHoverPos(pt);
         if (drag.kind == Drag::Zoom) {
             const float dy = pt.y - drag.y0, dx = pt.x - drag.x0;
-            const double span0 = std::log(drag.v1 / drag.v0), span = std::clamp(span0 * std::pow(2.0, dy / 130.0), std::log(2.0), std::log(2000.0));
+            const double span0 = std::log(drag.v1 / drag.v0), span = std::clamp(span0 * std::pow(2.0, dy / 130.0), std::log(2.0), std::log(kViewMaxHz / 10.0));
             const double frac = std::log(drag.fc / drag.v0) / span0;
             double l0 = std::log(drag.fc) - frac * span - dx / p.getWidth() * span;
-            l0 = std::clamp(l0, std::log(10.0), std::log(20000.0) - span);
+            l0 = std::clamp(l0, std::log(10.0), std::log(kViewMaxHz) - span);
             setView(std::exp(l0), std::exp(l0 + span)); calcColF(); return;
         }
         if (drag.kind == Drag::Band) {
@@ -387,7 +387,8 @@ private:
     SpectrumAnalyzer::Snapshot snapData;
     std::array<double, kNumBands> smGrT{}, smGrN{}; double smGrMs = 0.0;   // gain reduction smoothed for display: ~15 ms attack, ~70 ms release
     int cols = 2; std::vector<double> colF; std::vector<float> tiltA, specT, specN, specP, specPre, specPost, specPeak, dPeak, dPre, dT, dN, dO, dP, curT, curN, liveT, liveN, liveC;
-    double VF0 = 10.0, VF1 = 20000.0, LR = std::log(2000.0);
+    static constexpr double kViewMaxHz = 30000.0;   // the plot reaches 30 kHz like Pro-Q 4 (no labels / grid / spectrum above 20 kHz); parameters and nodes stay within 10 Hz - 20 kHz
+    double VF0 = 10.0, VF1 = kViewMaxHz, LR = std::log(kViewMaxHz / 10.0);
     float curRange = 6.0f;
     float gridTgt = 6.0f;   // the range the display is heading for: the gain labels follow it (not the animated value), so they never flip mid-glide
     // Gain labels: 3 dB -> every 1 (-3..+3); 6 dB -> every 1 (-6..+6); 12 dB -> every 3 (-12..+12); 30 dB and the 36 dB tier (a band past +-30) -> every 10 (-30..+30)
@@ -511,7 +512,7 @@ private:
             else { const int spd = juce::jlimit(0, 2, ps.g.analyzerSpeed.getInt()); static constexpr float kLo[3] = { 24.0f, 46.0f, 90.0f }, kHi[3] = { 60.0f, 100.0f, 170.0f };   // dB/s near the floor / at the top: Pro-Q 4 measured (Slow: 60 dB/s at the top easing to ~24; Fast: ~170 dB/s); Medium = geometric middle (not measured)
                    auto fl = [&](float& v) { const float u = juce::jlimit(0.0f, 1.0f, (v + 100.0f) / 70.0f); v -= (kLo[spd] + (kHi[spd] - kLo[spd]) * u) * dt; };
                    fl(specT[k]); fl(specN[k]); fl(specP[k]); fl(specPre[k]); fl(specPost[k]); fl(specPeak[k]); }
-            for (auto* v : { &specT, &specN, &specP, &specPre, &specPost, &specPeak }) if (!std::isfinite((*v)[k])) (*v)[k] = -100.0f;
+            for (auto* v : { &specT, &specN, &specP, &specPre, &specPost, &specPeak }) if (!std::isfinite((*v)[k]) || colF[k] > 20000.0) (*v)[k] = -130.0f;   // the analyzer ends at 20 kHz; the 20-30 kHz strip of the plot stays empty
             mx = std::max({ mx, specT[k], specN[k], specP[k] }); mainMax = std::max({ mainMax, specPre[k], specPost[k], specT[k], specN[k] });
         }
         specAlive = snapData.hasAudio || (mx > -121.0f);
@@ -808,10 +809,11 @@ private:
         const double span = std::log2(VF1 / VF0); const float axisY = p.getBottom() + (prefs().piano ? kPianoH : 0.0f) + 13.0f;
         for (int dec = (int) std::floor(std::log10(VF0)); dec <= (int) std::ceil(std::log10(VF1)); ++dec)
             for (int m = 1; m < 10; ++m) {
-                const double f = m * std::pow(10.0, dec); if (f < VF0 || f > VF1) continue;
+                const double f = m * std::pow(10.0, dec); if (f < VF0 || f > VF1 || f > 20000.5) continue;   // no divisions above 20 kHz
                 const float x = std::round(xOf(f)) + 0.5f; g.setColour(m == 1 ? pl.grid2 : pl.grid); g.drawLine(x, p.getY(), x, p.getBottom(), 1.0f);
-                if (m == 1 || m == 2 || m == 5 || span < 4) { g.setColour(axisCol); g.drawText(f >= 1000 ? juce::String(f / 1000.0, 0) + "k" : juce::String((int) f), juce::Rectangle<float>(x - 20, axisY - 7, 40, 14), juce::Justification::centred); }
+                if (f >= 20.0 && (m == 1 || m == 2 || m == 5 || span < 4)) { g.setColour(axisCol); g.drawText(f >= 1000 ? juce::String(f / 1000.0, 0) + "k" : juce::String((int) f), juce::Rectangle<float>(x - 20, axisY - 7, 40, 14), juce::Justification::centred); }
             }
+        if (15.0 >= VF0 && 15.0 <= VF1) { const float x = std::round(xOf(15.0)) + 0.5f; g.setColour(pl.grid); g.drawLine(x, p.getY(), x, p.getBottom(), 1.0f); }   // extra division at 15 Hz (no label, like Pro-Q 4)
         const float zy = std::round(yOf(0.0)) + 0.5f; g.setColour(juce::Colour(0x598ca0ff)); g.drawLine(p.getX(), zy, p.getRight(), zy, 1.0f);
         if (hover.inside && !drag.active()) {
             const double f = fOf(hover.x); const auto t = prefs().piano ? noteName(f) : fmtHz(f);
@@ -982,7 +984,7 @@ private:
         }
         for (int dec = (int) std::floor(std::log10(VF0)); dec <= (int) std::ceil(std::log10(VF1)); ++dec)
             for (int m = 1; m < 10; ++m) {
-                const double f = m * std::pow(10.0, dec); if (f < VF0 || f > VF1) continue;
+                const double f = m * std::pow(10.0, dec); if (f < VF0 || f > VF1 || f > 20000.5) continue;
                 const float x = std::round(xOf(f)) + 0.5f; if (std::abs(x - hover.x) < kR) g.drawLine(x, p.getY(), x, p.getBottom(), 1.0f);
             }
     }
@@ -992,7 +994,7 @@ private:
     //   35 Hz .. 13 kHz: gain <= -10 dB -> Notch (Q 16), otherwise Bell (Q 1).
     struct AutoShape { int type = 0, slope = 1; float q = 1.0f; double freq = 1000.0; float gain = 0.0f; };
     AutoShape autoShape(float x, float y) const {
-        AutoShape a; const double f = fOf(x); const float g = std::clamp(dbOf(y), -30.0f, 30.0f); a.freq = f; a.gain = g;
+        AutoShape a; const double f = std::min(20000.0, fOf(x)); const float g = std::clamp(dbOf(y), -30.0f, 30.0f); a.freq = f; a.gain = g;
         if (f < 35.0 || f > 13000.0) {
             const bool low = f < 35.0;
             if (g >= -3.0f) { a.type = low ? 1 : 2; a.q = 1.0f; }
