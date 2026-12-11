@@ -118,10 +118,12 @@ inline juce::Colour bandColour(int i) {
 struct Fonts {
     juce::Typeface::Ptr regular, semi, bold, mono;
     Fonts() {
-        regular = juce::Typeface::createSystemTypefaceFor(BinaryData::InterRegular_ttf, BinaryData::InterRegular_ttfSize);
-        semi    = juce::Typeface::createSystemTypefaceFor(BinaryData::InterSemiBold_ttf, BinaryData::InterSemiBold_ttfSize);
-        bold    = juce::Typeface::createSystemTypefaceFor(BinaryData::InterBold_ttf, BinaryData::InterBold_ttfSize);
-        mono    = juce::Typeface::createSystemTypefaceFor(BinaryData::JetBrainsMonoSemiBold_ttf, BinaryData::JetBrainsMonoSemiBold_ttfSize);
+        // DM Sans (OFL), static instances 400 / 500 / 600 at opsz 14. The digits are TABULAR (equal advance, baked into the font files) and the 0 is the plain oval (no slash, no dot),
+        // so values do not jitter while they change. Numbers use the Medium cut, as before they used the mono face.
+        regular = juce::Typeface::createSystemTypefaceFor(BinaryData::DMSansRegular_ttf, BinaryData::DMSansRegular_ttfSize);
+        semi    = juce::Typeface::createSystemTypefaceFor(BinaryData::DMSansMedium_ttf, BinaryData::DMSansMedium_ttfSize);
+        bold    = juce::Typeface::createSystemTypefaceFor(BinaryData::DMSansSemiBold_ttf, BinaryData::DMSansSemiBold_ttfSize);
+        mono    = semi;
     }
 };
 // Intentionally heap-allocated and never destroyed: a function-local static would be torn down at DLL unload, i.e. after the host / JUCE

@@ -306,3 +306,17 @@ După fiecare lot de modificări, verifică și actualizează:
 - Graficul se întinde până la 30 kHz (`kViewMaxHz`), fără etichete/divizări/spectru peste 20 kHz; spectrul se oprește la 20 kHz. Noduri și parametri rămân 10 Hz–20 kHz (crearea de bandă la dreapta e limitată la 20 kHz).
 - Divizare nouă la 15 Hz; etichetele 10 Hz și 15 Hz sunt ascunse (prima etichetă: 20).
 - De verificat în FL: zoom/pan la margini, creare High Cut/Shelf în zona 20–30 kHz, hover.
+
+## Bubble nod în stil Pro-Q 4 + inspector opac la drag
+- Bubble nou (152×80 + săgeată 7 px): rând 1 power · frecvență · căști (mici, discrete) · ✕ șterge banda; rând 2 „Q: 0.995” (drag/dublu click); rând 3 pictogramă formă · pantă „12 dB/oct” (sau numele tipului) · săgeți pas pantă (doar Low/High Cut) · ˅ meniu tip (cu pictograme mari). Culoare tentată cu culoarea benzii; săgeata arată spre nod.
+- Apare la hover indiferent dacă inspectorul e deschis (`panelCovers = false`); plasarea evită inspectorul.
+- Inspectorul nu mai devine transparent la tragerea unui nod.
+- Pictograme Low/High Shelf redesenate ca trepte (platou sus→jos și invers), linie 1.9 px.
+- De verificat în FL: poziționarea bubble-ului lângă inspector, ✕ (șterge banda), power, Q drag, meniul de tip, săgeata de pantă.
+- Încă de făcut (din mesajul user): mai puțin spațiu irosit în toate ferestrele (inspector, popover-e) — de strâns marginile.
+
+## Tipografie: DM Sans (mai subțire, mai rotunjită)
+- Inter + JetBrains Mono înlocuite cu DM Sans (OFL), instanțe statice 400 / 500 / 600 (opsz 14), în `Resources/Fonts/DMSans-*.ttf`. Cifrele sunt TABULARE (lățime egală, coaptă în fișier) și 0 este ovalul simplu (fără bară/punct; nicio caracteristică OpenType care îl schimbă).
+- JUCE: `Theme.h` (`regular`=400, `semi`=500, `bold`=600, `mono`=500 = fontul cifrelor), `CMakeLists.txt` (`juce_add_binary_data`). Licență: `Resources/Fonts/DMSans-OFL.txt`.
+- Preview HTML: fonturile sunt încorporate (base64), fără rețea și fără FOUT; canvasul se redesenează după `document.fonts`; greutăți 600→500 și 700→600.
+- De verificat în FL: dimensiunile (DM Sans are înălțimea literelor mici puțin mai mică decât Inter) — dacă textul pare prea mic, se ridică `rd()` în Theme.h.

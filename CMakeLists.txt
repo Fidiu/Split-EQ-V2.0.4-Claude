@@ -37,10 +37,9 @@ set(FIDIU_VERSION_STRING "2.0.4")
 
 juce_add_binary_data(FidiuBinaryData
     SOURCES
-        Resources/Fonts/InterRegular.ttf
-        Resources/Fonts/InterSemiBold.ttf
-        Resources/Fonts/InterBold.ttf
-        Resources/Fonts/JetBrainsMonoSemiBold.ttf
+        Resources/Fonts/DMSans-Regular.ttf
+        Resources/Fonts/DMSans-Medium.ttf
+        Resources/Fonts/DMSans-SemiBold.ttf
 )
 
 target_sources(FidiuSplitEQ

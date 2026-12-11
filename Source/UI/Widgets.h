@@ -157,18 +157,16 @@ inline void shape(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c, i
     const float w = r.getWidth();
     switch (type) {
         case 0: p.startNewSubPath(x0, cy + h * .3f); p.cubicTo(x0 + w * .3f, cy + h * .3f, x0 + w * .3f, cy - h, x0 + w * .5f, cy - h); p.cubicTo(x0 + w * .7f, cy - h, x0 + w * .7f, cy + h * .3f, x1, cy + h * .3f); break;
-        case 1: {   // Low Shelf: two lines open on the left and meet on the right, with a short stub (the wide side = the shelf)
-            const float hh = h * 0.78f, xm = x0 + w * .62f;
-            p.startNewSubPath(x0, cy - hh); p.lineTo(xm, cy); p.lineTo(x0, cy + hh); p.startNewSubPath(xm, cy); p.lineTo(x1, cy); break; }
-        case 2: {   // High Shelf: the mirror image, a "<" opening to the right with a short stub on the left
-            const float hh = h * 0.78f, xm = x0 + w * .38f;
-            p.startNewSubPath(x1, cy - hh); p.lineTo(xm, cy); p.lineTo(x1, cy + hh); p.startNewSubPath(xm, cy); p.lineTo(x0, cy); break; }
+        case 1: {   // Low Shelf: high plateau on the left, a smooth step down to a low plateau on the right
+            const float hh = h * 0.62f; p.startNewSubPath(x0, cy - hh); p.lineTo(x0 + w * .22f, cy - hh); p.cubicTo(x0 + w * .46f, cy - hh, x0 + w * .54f, cy + hh, x0 + w * .78f, cy + hh); p.lineTo(x1, cy + hh); break; }
+        case 2: {   // High Shelf: the mirror image, low plateau on the left, a smooth step up to a high plateau on the right
+            const float hh = h * 0.62f; p.startNewSubPath(x0, cy + hh); p.lineTo(x0 + w * .22f, cy + hh); p.cubicTo(x0 + w * .46f, cy + hh, x0 + w * .54f, cy - hh, x0 + w * .78f, cy - hh); p.lineTo(x1, cy - hh); break; }
         case 3: p.startNewSubPath(x0, cy + h); p.cubicTo(x0 + w * .35f, cy + h, x0 + w * .35f, cy - h * .5f, x0 + w * .5f, cy - h * .5f); p.lineTo(x1, cy - h * .5f); break;
         case 4: p.startNewSubPath(x0, cy - h * .5f); p.lineTo(x0 + w * .5f, cy - h * .5f); p.cubicTo(x0 + w * .65f, cy - h * .5f, x0 + w * .65f, cy + h, x1, cy + h); break;
         default: p.startNewSubPath(x0, cy - h * .4f); p.lineTo(x0 + w * .38f, cy - h * .4f); p.cubicTo(x0 + w * .45f, cy - h * .4f, x0 + w * .46f, cy + h, x0 + w * .5f, cy + h);
                  p.cubicTo(x0 + w * .54f, cy + h, x0 + w * .55f, cy - h * .4f, x0 + w * .62f, cy - h * .4f); p.lineTo(x1, cy - h * .4f); break;
     }
-    g.setColour(c); g.strokePath(p, juce::PathStrokeType(1.7f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour(c); g.strokePath(p, juce::PathStrokeType(1.9f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 inline void chevronDown(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) {
     juce::Path p; p.startNewSubPath(r.getX(), r.getCentreY() - 2); p.lineTo(r.getCentreX(), r.getCentreY() + 2); p.lineTo(r.getRight(), r.getCentreY() - 2);
