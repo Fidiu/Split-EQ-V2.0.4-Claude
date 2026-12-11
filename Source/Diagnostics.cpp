@@ -89,6 +89,11 @@ void fidiuTrace(const char* msg) noexcept {
     LeaveCriticalSection(&lockCs());
 }
 
+bool fidiuGuardedCall(void (*fn)(void*), void* ctx) noexcept {
+    __try { fn(ctx); return true; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
 void fidiuInstallCrashLogger() noexcept {
     static bool done = false;
     if (done) return;
@@ -100,4 +105,5 @@ void fidiuInstallCrashLogger() noexcept {
 #else
 void fidiuTrace(const char*) noexcept {}
 void fidiuInstallCrashLogger() noexcept {}
+bool fidiuGuardedCall(void (*fn)(void*), void* ctx) noexcept { fn(ctx); return true; }
 #endif

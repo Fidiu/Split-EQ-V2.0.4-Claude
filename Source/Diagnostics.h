@@ -6,3 +6,5 @@
 // The log is truncated when it grows past ~256 KB. Nothing here ever throws.
 void fidiuTrace(const char* msg) noexcept;
 void fidiuInstallCrashLogger() noexcept;
+// Runs fn(ctx) and returns false if it raised a hardware exception (access violation...). Windows: SEH __try/__except; elsewhere: plain call.
+bool fidiuGuardedCall(void (*fn)(void*), void* ctx) noexcept;

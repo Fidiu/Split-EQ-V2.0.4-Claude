@@ -228,7 +228,9 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     const juce::ScopedValueSetter<bool> buildGuard(building, true);   // timers / commits / deferred callbacks are inert while components are replaced
     closePop(false); panelFx.detach(); panelPtr = nullptr; instOverlay.reset(); bubble.reset(); panel.reset(); plot.reset(); meters.reset(); root->removeAllChildren();
     setCurrentTheme(fidiu::ui::sanitizeThemeIndex(proc.uiTheme.load()));
+    fidiuTrace("build: laf");
     laf.refreshColours(); root->setLookAndFeel(&laf);
+    fidiuTrace("build: laf set");
 
     PlotHost host;
     host.selectionChanged = [this] { if (panelPtr) { panelPtr->rebind(); panelPtr->refresh(); } layoutPanel(); repaint(); };
@@ -239,14 +241,18 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     host.hint = [this](const juce::String& s) { hintText = s; repaint(); };
     host.dynCh = [this] { return panelPtr ? panelPtr->dynCh : 1; };
     host.setDynCh = [this](int c) { if (panelPtr) panelPtr->setStream(c); };
+    fidiuTrace("build: plot ctor begin");
     plot = std::make_unique<PlotComponent>(proc, ps, analyzer, scene, host);
+    fidiuTrace("build: plot ctor done");
     plot->setThemeIndex(fidiu::ui::sanitizeThemeIndex(proc.uiTheme.load()));
     root->addAndMakeVisible(*plot);
     hintText = plot->hintText(0);
 
     BandPanel::Hooks hk; hk.commit = [this] { commit(); };
     hk.toggleStereoPop = [this](juce::Component& a) { showPop(6, a); };
+    fidiuTrace("build: panel ctor begin");
     panel = std::make_unique<BandPanel>(proc, ps, *plot, hk); panelPtr = panel.get();
+    fidiuTrace("build: panel ctor done");
     panel->onLayoutChange = [this] { layoutPanel(); };
     host.panelScreenArea = [this] { return (panel && panel->isVisible() && !panelFx.isClosing()) ? panel->getScreenBounds().reduced(BandPanel::kPad, 0).withTrimmedTop(BandPanel::kShapeTop) : juce::Rectangle<int>(); };
     root->addAndMakeVisible(*panel);
@@ -254,7 +260,9 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     panelFx.onTick = [this] { if (panel) panel->setArrowX(juce::jlimit(24, panel->wantedWidth() - 24, (int) panelCx - panel->getX())); };
     popFx.onTick = [this] { if (root) root->repaint(); }; popOutFx.onTick = popFx.onTick;
     popOutFx.onHidden = [this] { popOutFx.detach(); popOut.reset(); popOutKind = -1; if (root) root->repaint(); };
+    fidiuTrace("build: bubble ctor begin");
     bubble = std::make_unique<NodeBubble>(ps, *plot); bubble->onCommit = [this] { commit(); }; root->addAndMakeVisible(*bubble); bubbleSeen = 0;
+    fidiuTrace("build: bubble done");
     meters = std::make_unique<Meters>(proc); root->addAndMakeVisible(*meters);
 
     // chips over the plot

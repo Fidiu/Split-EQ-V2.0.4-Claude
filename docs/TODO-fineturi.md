@@ -349,3 +349,7 @@ După fiecare lot de modificări, verifică și actualizează:
 ## 2026-12-11 – interfața nu se deschide (fără crash) + jurnal de diagnostic
 - Arhiva PDB primită era goală (0 octeți); fără log nou. Ipoteza utilizatorului: problema a apărut odată cu implementarea Low/High Cut (Q activ, pante, bubble).
 - Adăugat `Source/Diagnostics.{h,cpp}`: `fidiuTrace()` scrie în `%TEMP%\FidiuSplitEQ-trace.log` (procesor, setState, createEditor, etapele constructorului editorului, fonturi, primul paint/resized) + handler vectorial care notează offset-ul în modul și stiva la orice excepție din codul pluginului. Înregistrat în CMakeLists.
+
+## 2026-12-11 (2) – jurnal real: crash la primul text după încărcarea fonturilor DM Sans
+- trace.log: `fonts: DM Sans loaded` apoi AV 0xC0000005 la +0x5155F1 (acces 0x110), în build() al editorului, la 1 ms după încărcarea fonturilor (acelasi lanț ca la crash-ul din setState: +0x4D0424 ← +0x4B7378 ← +0x4B3A26 ← +0x3756B8). Ableton a căzut separat (+0x394B5A).
+- Ipoteză: DirectWrite acceptă datele fontului dar fața e inutilizabilă → null în JUCE la primul măsurat/desen. Fix: probă SEH (`fidiuGuardedCall`) a fiecărui typeface (lățime, ascent, contur glifă); dacă pică → fontul de sistem. + breadcrumbs în build() (laf/plot/panel/bubble).

@@ -127,8 +127,29 @@ struct Fonts {
         mono    = semi;
         fidiuTrace(regular == nullptr || semi == nullptr || bold == nullptr ? "fonts: DM Sans REJECTED by the OS (using system font)" : "fonts: DM Sans loaded");
         // a typeface that the OS rejects must never leave a null pointer behind (every text draw would dereference it): fall back to the system default
-        auto safe = [](juce::Typeface::Ptr& t) { if (t == nullptr) t = juce::Typeface::createSystemTypefaceFor(juce::Font(juce::FontOptions(14.0f))); };
-        safe(regular); safe(semi); safe(bold); safe(mono);
+        // A typeface object can exist and still be unusable (the OS accepted the data but cannot build a face from it): the first text measure / glyph outline then dereferences null inside JUCE.
+        // Exercise every embedded face once under an SEH guard (width, ascent, glyph outlines); anything that faults or is empty is replaced by the system default font.
+        struct Probe { juce::Typeface::Ptr t; bool ok = false; };
+        auto usable = [](juce::Typeface::Ptr t) {
+            if (t == nullptr) return false;
+            Probe pr; pr.t = t;
+            const bool ran = fidiuGuardedCall([](void* c) {
+                auto& p = *static_cast<Probe*>(c);
+                juce::Font f(juce::FontOptions(p.t).withHeight(14.0f));
+                const float w = f.getStringWidthFloat("0.1 Hz dB");
+                const float a = f.getAscent();
+                juce::GlyphArrangement ga; ga.addLineOfText(f, "0Hz", 0.0f, 0.0f);
+                juce::Path path; ga.createPath(path);
+                p.ok = w > 1.0f && a > 1.0f && !path.isEmpty();
+            }, &pr);
+            return ran && pr.ok;
+        };
+        auto safe = [&usable](juce::Typeface::Ptr& t) {
+            if (!usable(t)) { fidiuTrace("fonts: embedded face unusable, system default used"); t = juce::Typeface::createSystemTypefaceFor(juce::Font(juce::FontOptions(14.0f))); }
+        };
+        safe(regular); safe(semi); safe(bold);
+        mono = semi;
+        fidiuTrace("fonts: probe finished");
     }
 };
 // Intentionally heap-allocated and never destroyed: a function-local static would be torn down at DLL unload, i.e. after the host / JUCE
