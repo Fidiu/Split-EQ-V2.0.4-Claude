@@ -485,14 +485,14 @@ private:
     // Column aggregation: when a pixel column covers more than one fine bin (view zoomed out / narrow plot) their mean POWER is taken (broadband noise keeps its true level,
     // no +8...12 dB "max of noise" bias); when it covers less, the curve is interpolated. [f0, f1] = the column's frequency span (geometric half-way to the neighbours).
     static float sampleFineMax(const SpectrumAnalyzer::FineArr& a, double f0, double f1) {
-        const double k = (double) (a.size() - 1) / std::log(2000.0);
+        const double k = 1.0 / SpectrumAnalyzer::kFineStepLn;   // columns per natural-log unit (10 Hz at column 0; the grid runs on past 20 kHz)
         const double t0 = std::clamp(std::log(std::max(f0, 10.0) / 10.0) * k, 0.0, (double) (a.size() - 1)), t1 = std::clamp(std::log(std::max(f1, 10.0) / 10.0) * k, 0.0, (double) (a.size() - 1));
         if (t1 - t0 <= 1.0) return sampleFine(a, std::sqrt(std::max(f0, 10.0) * std::max(f1, 10.0)));
         double s = 0.0; int n = 0; for (int i = (int) std::floor(t0); i <= (int) std::ceil(t1) && i < (int) a.size(); ++i) { s += std::pow(10.0, (double) std::clamp(a[(size_t) i], -160.0f, 40.0f) * 0.1); ++n; }
         return n > 0 ? (float) (10.0 * std::log10(s / n + 1e-16)) : -160.0f;
     }
     static float sampleFine(const SpectrumAnalyzer::FineArr& a, double f) {
-        const double t = std::clamp(std::log(f / 10.0) / std::log(2000.0), 0.0, 1.0) * (double) (a.size() - 1);
+        const double t = std::clamp(std::log(std::max(f, 10.0) / 10.0) / SpectrumAnalyzer::kFineStepLn, 0.0, (double) (a.size() - 1));
         const int i0 = (int) std::floor(t), i1 = std::min((int) a.size() - 1, i0 + 1); const float fr = (float) (t - i0);
         return a[(size_t) i0] + (a[(size_t) i1] - a[(size_t) i0]) * fr;
     }
@@ -512,7 +512,8 @@ private:
             else { const int spd = juce::jlimit(0, 2, ps.g.analyzerSpeed.getInt()); static constexpr float kLo[3] = { 24.0f, 46.0f, 90.0f }, kHi[3] = { 60.0f, 100.0f, 170.0f };   // dB/s near the floor / at the top: Pro-Q 4 measured (Slow: 60 dB/s at the top easing to ~24; Fast: ~170 dB/s); Medium = geometric middle (not measured)
                    auto fl = [&](float& v) { const float u = juce::jlimit(0.0f, 1.0f, (v + 100.0f) / 70.0f); v -= (kLo[spd] + (kHi[spd] - kLo[spd]) * u) * dt; };
                    fl(specT[k]); fl(specN[k]); fl(specP[k]); fl(specPre[k]); fl(specPost[k]); fl(specPeak[k]); }
-            for (auto* v : { &specT, &specN, &specP, &specPre, &specPost, &specPeak }) if (!std::isfinite((*v)[k]) || colF[k] > 20000.0) (*v)[k] = -130.0f;   // the analyzer ends at 20 kHz; the 20-30 kHz strip of the plot stays empty
+            for (auto* v : { &specT, &specN, &specP, &specPre, &specPost, &specPeak }) if (!std::isfinite((*v)[k])) (*v)[k] = -130.0f;
+            if (colF[k] > 20000.0) specP[k] = -130.0f;   // the coarse compensated curve ends at 20 kHz; the fine curves run on to Nyquist (no labels / grid there)
             mx = std::max({ mx, specT[k], specN[k], specP[k] }); mainMax = std::max({ mainMax, specPre[k], specPost[k], specT[k], specN[k] });
         }
         specAlive = snapData.hasAudio || (mx > -121.0f);

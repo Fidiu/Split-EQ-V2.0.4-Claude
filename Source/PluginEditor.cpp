@@ -398,8 +398,8 @@ void FidiuSplitEQAudioProcessorEditor::layoutRoot() {
     chipsRight = x; updateSoloChip();
     // the range selector sits LEFT of the dB scale column and is centred on the analyzer "0 dB" line, so the "0" label reads right next to "12 dB"
     { const int zeroY = pb.getY() + (int) std::round(plot->specZeroY()); bRange.setBounds(pb.getRight() - 46 - 58, pb.getY() + 4, 58, 22); juce::ignoreUnused(zeroY); }
-    const int iconBase = pb.getBottom() - 26 - (prefs().piano ? (int) PlotComponent::kPianoH : 0);
-    bSketch.setBounds(pb.getX() + 6, iconBase - 58, 28, 26); bPiano.setBounds(pb.getX() + 6, iconBase - 28, 28, 26);
+    // Sketch and Piano sit on the frequency-label row (bottom strip of the plot, label centre = bottom - 13), left of the "20" label: off the graph, Pro-Q 4 style
+    { const int iy = pb.getBottom() - 13 - 11; bSketch.setBounds(pb.getX() + 4, iy, 24, 22); bPiano.setBounds(pb.getX() + 30, iy, 24, 22); }
     if (instOverlay) instOverlay->setBounds(pb.getX() + 14, pb.getBottom() - InstanceOverlay::kH - 12, pb.getWidth() - 28, InstanceOverlay::kH);
 }
 

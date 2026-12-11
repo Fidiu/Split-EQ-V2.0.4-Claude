@@ -359,3 +359,16 @@ După fiecare lot de modificări, verifică și actualizează:
 - Bug: la „Q activ pe Low/High Cut" comentariul `//` a fost lipit pe aceeași linie cu `cq.onChanged...; kQ = mk(cq);` → tot restul liniei a devenit comentariu → `kQ` rămânea nul → `rebind()` îl dereferenția (acces 0x110). Reparat: comentariul pe linie separată.
 - Lecție: după editări cu python pe linii lungi, verifică că niciun `//` nu înghite cod (scan heuristic făcut, fără alte cazuri).
 - Fonturile / proba SEH / trace.log rămân (inofensive), pot fi scoase mai târziu.
+
+## 2026-12-11 (4) – discuție: spectru până la Nyquist + iconițe (NEIMPLEMENTAT, doar decizii)
+- Clip FL 11:47 (53 cadre): la noi spectrul e tăiat vertical la 20 kHz (forțat −130 peste 20k); Pro-Q continuă până la Nyquist (~24 kHz la 48k) și abia acolo are muchia verticală (slightly slanted ~2 px). Fără etichete/grilă peste 20k rămâne.
+- Plan: coloanele „fine" să acopere 10 Hz–30 kHz; date reale până la min(sr/2, 30k), podea dincolo; tilt/calibrări (pureToneDbAt, skirtDbAt, tonePeakBlend) se prelungesc constant de la 20k; muchia Nyquist ușor înclinată; sample rate din prepareToPlay.
+- Măsurat (mediană pe cadre, ±2 dB): noi sub Pro-Q cu 3–5 dB la 3–8k, ~7 dB la 11–12k, ~10 dB la 13–19k pe muzică → suspect: pureToneDbAt (13 dB la 10–20k) + −3 dB peste 12k din v3 aplicate și pe conținut care nu e ton pur. De verificat cu audio din clip (are flux audio) înainte de a atinge.
+- DECIS (utilizator): iconițele creion + pian se mută pe rândul etichetelor de frecvență, în stânga lui „20" (varianta a). De implementat la cerere.
+
+## 2026-12-11 (5) – IMPLEMENTAT: spectru până la Nyquist + iconițe pe rândul etichetelor
+- `SpectrumAnalyzer.h`: `kFine = 1024 + 55 = 1079` coloane, ACELAȘI pas ln (`kFineStepLn = ln(2000)/1023`): primele 1024 coloane (10 Hz–20 kHz) sunt identice → toate constantele „pe coloană" rămân valabile; coloanele 20–30,1 kHz continuă grila. `buildLut`: fineF/fineNF din pasul nucleului. Calibrările (pureToneDbAt, skirtDbAt, aggBias, musicLift, noiseComp) se prelungesc constant (jlimit), tilt 4.5 dB/oct continuă.
+- `nyquistCut(FineArr&, sr)`: aplicat doar pe copiile publicate în snapshot (fTrans/fTonal/fPre/fPost/fPeak): peste sr/2 curba coboară ~95 dB pe 3,5 % din frecvență (~5 coloane ≈ 2 px), apoi −150. 48 kHz → muchie la 24 kHz, 44,1 → 22,05, 96 → nicio muchie (vedere până la 30 kHz).
+- `PlotComponent.h`: `sampleFine`/`sampleFineMax` folosesc `kFineStepLn` (nu ln(2000) fix); scoasă forțarea la −130 peste 20 kHz (rămâne doar pentru `specP`, curba grosieră). Peste 20 kHz tot fără etichete/grilă.
+- `PluginEditor.cpp`: creion + pian mutate pe rândul etichetelor (centru = marginea de jos a plotului − 13), la stânga lui „20", 24×22 px.
+- NEFĂCUT (separat): diferența de nivel pe înalte pe muzică (~10 dB sub Pro-Q la 13–19 kHz).

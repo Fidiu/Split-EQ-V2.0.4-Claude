@@ -15,7 +15,10 @@ public:
     using Arr = std::array<float, kBins>;
     static constexpr int kFftWin = 8192;              // analysis window = Pro-Q 4 "Maximum" resolution (8192 points)
     static constexpr int kFftHi = 16384;              // FFT length: the 8192-sample window is zero-padded 2x (smoother interpolation, same resolution)
-    static constexpr size_t kFine = 1024;            // display-only high-resolution bins (10 Hz..20 kHz, log)
+    // Display-only high-resolution columns, log-spaced from 10 Hz. The first 1024 columns span 10 Hz..20 kHz exactly as before (all the tuned "per column" constants keep their meaning); 55 more
+    // columns with the SAME step continue to ~30 kHz so the curve can run on to Nyquist like Pro-Q 4 (48 kHz session: the wall is at 24 kHz, not at 20 kHz).
+    static constexpr size_t kFineCore = 1024, kFine = kFineCore + 55;
+    static constexpr double kFineStepLn = 7.6009024595420822 / 1023.0;   // ln(2000) / (kFineCore - 1): natural-log step between two neighbouring columns
     using FineArr = std::array<float, kFine>;
 
     struct Snapshot {
@@ -281,8 +284,8 @@ private:
         }
         auto gauss = [](float* d, int r) { const float s = (float) r * 0.55f, k = 1.0f / (2 * s * s); for (int j = -r; j <= r; ++j) d[j + r] = std::exp(-(float) (j * j) * k); };
         for (size_t i = 0; i < kFine; ++i) {
-            const float t = (float) i / (float) (kFine - 1), inv2 = 1.0f / (float) (kFine - 1);
-            fineF[i] = std::pow(10.0f, lo + t * (hi - lo)); fineNF[i] = std::pow(10.0f, lo + std::min(1.0f, t + inv2) * (hi - lo));
+            const float inv2 = 1.0f / (float) (kFineCore - 1), t = (float) i * inv2;   // the step is fixed by the 10 Hz..20 kHz core; columns beyond 20 kHz simply continue it
+            fineF[i] = std::pow(10.0f, lo + t * (hi - lo)); fineNF[i] = std::pow(10.0f, lo + (t + inv2) * (hi - lo));
             fineTilt[i] = 4.5f * std::log2(std::max(20.0f, fineF[i]) / 1000.0f);   // tilt stops at 20 Hz
         }
         buildBridgeSlope();
@@ -371,6 +374,16 @@ private:
             else if (v <= kGateBottomDb) out[i] = -150.0f;
             else { const float t = (kGateTopDb - v) / (kGateTopDb - kGateBottomDb); const float k = t * t; out[i] = tilted + (-150.0f - tilted) * k; }
         }
+    }
+
+    // Pro-Q 4 draws the spectrum right up to Nyquist (24 kHz at 48 kHz) and only there drops to the floor, in a ~2 px slanted edge, not a vertical wall at 20 kHz.
+    // Columns above Nyquist carry no data: from the last real column the curve falls ~95 dB over 3.5 % of the frequency, then sits on the floor. 96 kHz sessions never get there (view ends at 30 kHz).
+    void nyquistCut(FineArr& a, double sr) const noexcept {
+        const float nyq = (float) (0.5 * sr), w = nyq * 0.035f;
+        size_t first = kFine; for (size_t i = 0; i < kFine; ++i) if (fineF[i] > nyq) { first = i; break; }
+        if (first >= kFine) return;
+        const float ref = first > 0 ? juce::jlimit(-150.0f, 20.0f, fin(a[first - 1], -150.0f)) : -150.0f;
+        for (size_t i = first; i < kFine; ++i) { const float u = (fineF[i] - nyq) / w; a[i] = u >= 1.0f ? -150.0f : std::max(-150.0f, ref - 95.0f * u); }
     }
 
     static void combine(const Arr& t, const Arr& n, Arr& out) {
@@ -530,6 +543,8 @@ private:
                 const juce::SpinLock::ScopedLockType sl(lock);
                 const int back = 1 - frontIdx; auto& d = snap[back];
                 d.fTrans = workFT; d.fTonal = workFN; d.fPre = workFPre; d.fPost = workFPost; d.fPeak = peakF; d.trans = workT; d.tonal = workN; d.comp = workC; d.heat = workH; d.hasAudio = self.hasAudio; d.hasPeer = peerOk; d.seq = ++seqCounter;
+                { const double srNow = self.sampleRate > 8000.0 ? self.sampleRate : 48000.0;   // the curve ends at Nyquist (shown copies only; the running state is untouched)
+                  nyquistCut(d.fTrans, srNow); nyquistCut(d.fTonal, srNow); nyquistCut(d.fPre, srNow); nyquistCut(d.fPost, srNow); nyquistCut(d.fPeak, srNow); }
                 frontIdx = back;
             }
             // hop of 1024 samples on the 8192-point Blackman-Harris window (87.5 % overlap): one analysis every ~21 ms at 48 kHz, so harmonics gliding between bins
