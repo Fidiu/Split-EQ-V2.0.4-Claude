@@ -186,7 +186,16 @@ private:
         }
         // pure-tone calibration: the whole needle (flank columns have a smaller dev48 than the peak, so the flag is spread over +-8 columns) drops by kPureToneDb as one piece, no step on the flanks
         { std::array<float, kFine> pm{}; for (size_t i = 0; i < kFine; ++i) if (pk[i] > 0.0f) { const size_t l = i > 8 ? i - 8 : 0, h = std::min(kFine, i + 9); for (size_t k = l; k < h; ++k) pm[k] = std::max(pm[k], pk[i]); }
-          for (size_t i = 0; i < kFine; ++i) if (! cut[i] && pm[i] > 0.0f && a[i] > -100.0f) a[i] -= pureToneDbAt(fineF[i]) * pm[i];
+          // HF comb guard: a resolved harmonic of a dense comb (saw) is flagged 'pure' too (the valleys between harmonics lower the +-48 column average), but unlike a lone sine its neighbours 9-30 columns away are
+          // only a few dB below it. Above 3.5 kHz the pure-tone drop fades out for such columns (sine 10 kHz keeps the full drop; saw 220 plateau at 10-12 kHz no longer dips ~10 dB under Pro-Q 4).
+          std::array<float, kFine> iso{}; iso.fill(1.0f);
+          for (size_t i = 0; i < kFine; ++i) if (pm[i] > 0.0f && fineF[i] >= kBridgeOnHz && ! cut[i] && a[i] > -100.0f) {
+              float ref = -200.0f, nb = -200.0f; const long ii = (long) i;
+              for (long k = std::max(0L, ii - 30); k <= std::min((long) kFine - 1, ii + 30); ++k) { const float x = fin(a[(size_t) k], -200.0f); if (std::labs(k - ii) <= 8) ref = std::max(ref, x); else nb = std::max(nb, x); }
+              const float comb = sstep((nb - (ref - 40.0f)) / 15.0f);
+              iso[i] = 1.0f - comb * sstep(std::log2(fineF[i] / kBridgeOnHz));
+          }
+          for (size_t i = 0; i < kFine; ++i) if (! cut[i] && pm[i] > 0.0f && a[i] > -100.0f) a[i] -= pureToneDbAt(fineF[i]) * pm[i] * iso[i];
           if (musF > 0.001f) for (size_t i = 0; i < kFine; ++i) if (! cut[i] && pm[i] <= 0.0f && a[i] > -100.0f) a[i] += musF * musicLiftDb(fineF[i], curSpeed); }
         // Side-lobe skirt: replace the cut columns by the flank of the nearest kept column, falling kLeakSkirtDbPerCol per column (from both sides, the higher wins), floor -130.
         std::array<float, kFine> fw{}, bw{}; float c = -1000.0f;

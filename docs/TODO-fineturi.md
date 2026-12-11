@@ -296,3 +296,8 @@ După fiecare lot de modificări, verifică și actualizează:
 - Fustă de scurgere mai abruptă sus (`skirtDbAt`: 12 dB/col până la 3.5k, 40 dB/col de la 8k).
 - Fără „cârlig” la 20 kHz: −3 dB suplimentar pentru tonuri peste ~12 kHz (în `tonePeakBlend`).
 - Model offline vs build anterior: sinus 5k +3.0 dB, 10k ≈−5, 19k ≈−8; 1k/2k neschimbat. Lățimea bazei sinusurilor neschimbată în model (de verificat în FL). Zgomotul roz și muzica nu trebuie să se schimbe.
+
+## Spectru pe înalte – verificare în FL (Post only, 3 clipuri, 19:24–19:26 UTC)
+- Sinus 10 kHz: vârf −6.3 vs Pro-Q −7.4; armonica 2 la 20 kHz −15.4 vs −15.3 → OK. Baza acului încă lată (~7.5–11 kHz) vs ac subțire în Pro-Q (de rezolvat).
+- Zgomot roz: la paritate (1k ≈ −43/−45, 20k ≈ −34).
+- Saw 220: platou 4–7 kHz ≈ −34 = Pro-Q, dar dip la 10–12 kHz ≈ −45 (Pro-Q ≈ −35) și fundamentala cu ~4 dB mai jos; cauza: armonicile din pieptene dens erau marcate „ton pur”. Fix: gardă `iso` (peste 3.5 kHz scăderea de ton pur se estompează pentru armonici cu vecini apropiați ca nivel). De verificat în FL.
