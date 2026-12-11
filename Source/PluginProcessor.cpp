@@ -3,6 +3,7 @@
 #include "PluginEditor.h"
 #include "UI/Theme.h"
 #include "DSP/BandCount.h"
+#include "Diagnostics.h"
 
 namespace {
 // Synced snapshot from Fidiu Split EQ V1.0.3 Web Studio (Soundcheck Quick De-Box)
@@ -117,6 +118,7 @@ FidiuSplitEQAudioProcessor::FidiuSplitEQAudioProcessor()
           .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "FidiuSplitEQState", createParameterLayout())
 {
+    fidiuInstallCrashLogger(); fidiuTrace("processor ctor begin");
     for (auto& g : bandGainReductionDb) g.store(0.0f);
     for (auto& g : bandTransGrDb) g.store(0.0f);
     for (auto& g : bandTonalGrDb) g.store(0.0f);
@@ -133,6 +135,7 @@ FidiuSplitEQAudioProcessor::FidiuSplitEQAudioProcessor()
     slotBaselineHashB = presetBaselineHash;
     refreshUserPresetCount();
     loadUserPreferences();
+    fidiuTrace("processor ctor: preferences loaded");
 
     auto alive = aliveToken;
     instanceId = fidiu::InstanceRegistry::getInstance().registerInstance(
@@ -1414,6 +1417,7 @@ void FidiuSplitEQAudioProcessor::getStateInformation(juce::MemoryBlock& destData
 }
 
 void FidiuSplitEQAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
+    fidiuTrace("setStateInformation begin");
     std::unique_ptr<juce::XmlElement> xmlState(getXmlFromBinary(data, sizeInBytes));
     if (xmlState && xmlState->hasTagName(apvts.state.getType())) {
         if (xmlState->hasAttribute("uiScale")) {
@@ -1487,6 +1491,7 @@ void FidiuSplitEQAudioProcessor::setStateInformation(const void* data, int sizeI
             slotBaselineHashB = presetBaselineHash;
         }
     }
+    fidiuTrace("setStateInformation done");
 }
 
 void FidiuSplitEQAudioProcessor::applyAnalyzedBandPlan(const fidiu::AnalyzedBandPlan& plan, float strengthPct) {
@@ -1654,10 +1659,21 @@ void FidiuSplitEQAudioProcessor::undoSmartAnalyze() {
 }
 
 juce::AudioProcessorEditor* FidiuSplitEQAudioProcessor::createEditor() {
+    fidiuTrace("createEditor begin");
     if (peerFloatingWindow != nullptr) {
         peerFloatingWindow.reset();
     }
-    return new FidiuSplitEQAudioProcessorEditor(*this);
+    try {
+        auto* ed = new FidiuSplitEQAudioProcessorEditor(*this);
+        fidiuTrace("createEditor done");
+        return ed;
+    } catch (const std::exception& e) {
+        fidiuTrace((juce::String("createEditor EXCEPTION: ") + e.what()).toRawUTF8());
+        throw;
+    } catch (...) {
+        fidiuTrace("createEditor EXCEPTION (unknown)");
+        throw;
+    }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {

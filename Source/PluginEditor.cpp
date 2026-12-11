@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "Diagnostics.h"
 
 using namespace fidiu::ui;
 
@@ -40,15 +41,20 @@ void FidiuSplitEQAudioProcessorEditor::Meters::paint(juce::Graphics& g) {
 FidiuSplitEQAudioProcessorEditor::FidiuSplitEQAudioProcessorEditor(FidiuSplitEQAudioProcessor& p)
     : juce::AudioProcessorEditor(&p), proc(p), ps(p.apvts), analyzer(p)
 {
+    fidiuTrace("editor ctor begin");
     setOpaque(false);
     getProperties().set("fidiuMenuHost", true);   // menus are parented to the editor (the GL-attached component), see fidiu::ui::menuParentFor()
     setCurrentTheme(fidiu::ui::sanitizeThemeIndex(proc.uiTheme.load()));
     (void) prefs();
+    fidiuTrace("editor ctor: prefs ok");
     analyzer.start();
+    fidiuTrace("editor ctor: analyzer started");
     gl = std::make_unique<SpectrumGL>(scene, glContext);
 
     root = std::make_unique<Root>(*this); addAndMakeVisible(*root); root->addMouseListener(this, true);
+    fidiuTrace("editor ctor: root ok, build() begin");
     build();
+    fidiuTrace("editor ctor: build() done");
     tipWin = std::make_unique<juce::TooltipWindow>(this, 650); tipWin->setLookAndFeel(&laf);
     pushHistory();
 
@@ -60,6 +66,7 @@ FidiuSplitEQAudioProcessorEditor::FidiuSplitEQAudioProcessorEditor(FidiuSplitEQA
 
     updateGl();
     startTimerHz(60);
+    fidiuTrace("editor ctor done");
 }
 
 FidiuSplitEQAudioProcessorEditor::~FidiuSplitEQAudioProcessorEditor() {
@@ -354,6 +361,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
 
 // ------------------------------------------------------------------------------------------------ layout
 void FidiuSplitEQAudioProcessorEditor::resized() {
+    { static bool first = true; if (first) { first = false; fidiuTrace("editor first resized"); } }
     if (getWidth() <= 0 || getHeight() <= 0) return;   // never lay out / resize GL for an invalid size
     // isResizing: while the window is being dragged the GL context is NOT resized pixel by pixel (that re-creates the swap chain / cached images on every step and crashed FL on mouse release).
     // The context is detached on the first resized() call (the plot paints on the CPU meanwhile) and re-attached by serviceGl() 500 ms after the LAST resized().
@@ -499,7 +507,10 @@ void FidiuSplitEQAudioProcessorEditor::layoutPanel() {
 
 // ------------------------------------------------------------------------------------------------ painting
 bool FidiuSplitEQAudioProcessorEditor::glScene() const { return glAttached && glWanted && !gl->failed.load(); }
-void FidiuSplitEQAudioProcessorEditor::paint(juce::Graphics& g) { if (!glScene()) g.fillAll(pal().page); }
+void FidiuSplitEQAudioProcessorEditor::paint(juce::Graphics& g) {
+    static bool first = true; if (first) { first = false; fidiuTrace("editor first paint"); }
+    if (!glScene()) g.fillAll(pal().page);
+}
 
 void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
     const auto& p = pal();

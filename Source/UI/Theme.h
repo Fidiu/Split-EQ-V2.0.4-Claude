@@ -1,4 +1,5 @@
 #pragma once
+#include "../Diagnostics.h"
 #include <cmath>
 #include "../DSP/BandCount.h"
 // Fidiu Split EQ V2.0.4 - design tokens. Mirrors the browser preview 1:1 (default theme: "Pro Studio").
@@ -124,6 +125,7 @@ struct Fonts {
         semi    = juce::Typeface::createSystemTypefaceFor(BinaryData::DMSansMedium_ttf, BinaryData::DMSansMedium_ttfSize);
         bold    = juce::Typeface::createSystemTypefaceFor(BinaryData::DMSansSemiBold_ttf, BinaryData::DMSansSemiBold_ttfSize);
         mono    = semi;
+        fidiuTrace(regular == nullptr || semi == nullptr || bold == nullptr ? "fonts: DM Sans REJECTED by the OS (using system font)" : "fonts: DM Sans loaded");
         // a typeface that the OS rejects must never leave a null pointer behind (every text draw would dereference it): fall back to the system default
         auto safe = [](juce::Typeface::Ptr& t) { if (t == nullptr) t = juce::Typeface::createSystemTypefaceFor(juce::Font(juce::FontOptions(14.0f))); };
         safe(regular); safe(semi); safe(bold); safe(mono);

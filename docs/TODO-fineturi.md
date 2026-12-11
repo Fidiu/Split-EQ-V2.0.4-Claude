@@ -343,3 +343,9 @@ După fiecare lot de modificări, verifică și actualizează:
 ## Crash FL 2026-12-11 09:25:59 UTC (Access violation scriere la 0x110, `Fidiu Split EQ.vst3` + 0x5149B1, thread UI)
 - Cauză neidentificată (fără PDB nu se poate simboliza offset-ul). Întărit, fără să fie dovedit că era cauza: fonturile nu mai pot rămâne null (fallback), ✕ din bubble șterge banda asincron (după întoarcerea din evenimentul mouse).
 - De aflat de la user: ce făcea la crash (deschidere editor, hover pe nod, ✕ din bubble, meniu de tip, schimbare pantă, Reset, redimensionare), și dacă build-ul anterior (fără bubble/DM Sans) mergea.
+
+- Workflow: PDB nu se producea (JUCE VST3 e MODULE library: /DEBUG era doar în SHARED linker flags). Adăugat CMAKE_MODULE_LINKER_FLAGS_RELEASE și încărcare build/**/*.pdb.
+
+## 2026-12-11 – interfața nu se deschide (fără crash) + jurnal de diagnostic
+- Arhiva PDB primită era goală (0 octeți); fără log nou. Ipoteza utilizatorului: problema a apărut odată cu implementarea Low/High Cut (Q activ, pante, bubble).
+- Adăugat `Source/Diagnostics.{h,cpp}`: `fidiuTrace()` scrie în `%TEMP%\FidiuSplitEQ-trace.log` (procesor, setState, createEditor, etapele constructorului editorului, fonturi, primul paint/resized) + handler vectorial care notează offset-ul în modul și stiva la orice excepție din codul pluginului. Înregistrat în CMakeLists.

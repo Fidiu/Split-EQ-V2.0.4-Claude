@@ -46,6 +46,7 @@ target_sources(FidiuSplitEQ
     PRIVATE
         Source/PluginProcessor.cpp
         Source/PluginEditor.cpp
+        Source/Diagnostics.cpp
 )
 
 target_include_directories(FidiuSplitEQ
