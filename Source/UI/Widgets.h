@@ -515,9 +515,9 @@ public:
         }
         // value + label
         auto tb = b.withTrimmedTop(topPad + ring + 1);
-        if (cfg.inspector) {   // inspector style: the default value as a tick above the ring, no value text (the hover balloon shows it)
+        if (cfg.inspector) {   // inspector style: the CURRENT value above the ring (with a small tick), no value text (the hover balloon shows it)
             if (cfg.showDefault && cfg.param.valid() && !cfg.centreAuto) {
-                g.setColour(p.text3); g.setFont(mono(9.5f)); g.drawText(cfg.fmt ? cfg.fmt(cfg.param.defaultPlain()) : juce::String(cfg.param.defaultPlain(), 2), juce::Rectangle<float>(0.0f, b.getY(), b.getWidth(), 10.0f), juce::Justification::centred, false);
+                g.setColour(p.text3); g.setFont(mono(9.5f)); g.drawText(cfg.fmt ? cfg.fmt(cfg.param.get()) : juce::String(cfg.param.get(), 2), juce::Rectangle<float>(0.0f, b.getY(), b.getWidth(), 10.0f), juce::Justification::centred, false);
                 g.fillRect(b.getCentreX() - 0.5f, b.getY() + 10.0f, 1.0f, 2.5f);
             }
             tb.removeFromTop(0);

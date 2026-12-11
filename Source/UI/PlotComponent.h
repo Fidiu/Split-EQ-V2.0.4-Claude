@@ -459,12 +459,13 @@ private:
     float targetRange() const {
         // Tiers 3 -> 6 -> 12 -> 30 -> 36 dB. The needed tier follows the largest band gain / EQ-curve peak at once (while dragging too) and falls back when the gains come back
         // towards 0 dB. Auto picks the needed tier; a fixed preset (3 / 6 / 12 / 30) is a MINIMUM: it never clips a peak, it opens up to the needed tier and returns to the preset.
-        static const float R[5] = { 3, 6, 12, 30, 36 };
+        static const float R[4] = { 3, 6, 12, 30 };   // 30 dB is the maximum (no 36 dB tier)
         float mx = 0;
-        for (int i = 0; i < cols; ++i) { const float a = curT[(size_t) i], b2 = curN[(size_t) i]; if (std::isfinite(a)) mx = std::max(mx, std::abs(a)); if (std::isfinite(b2)) mx = std::max(mx, std::abs(b2)); }
+        for (int i = 0; i < cols; ++i) { const float a = curT[(size_t) i], b2 = curN[(size_t) i]; if (std::isfinite(a)) mx = std::max(mx, a); if (std::isfinite(b2)) mx = std::max(mx, b2); }
+        // boosts only: the deep roll-off of a cut must not force the maximum range (negative gains are covered by the band nodes below) }
         for (auto& b : bv) if (b.on && hasGain(b.type)) mx = std::max({ mx, (float) std::abs(b.tG), (float) std::abs(b.nG) });
         for (auto& b : bv) if (b.on && isCut(b.type)) mx = std::max(mx, (float) std::abs(cutNodeDb(b.q)));
-        float need = R[4]; for (float r : R) if (r >= mx * 1.08f) { need = r; break; }
+        float need = R[3]; for (float r : R) if (r >= mx * 1.08f) { need = r; break; }
         const int m = prefs().rangeMode;
         return m > 0 ? std::max(R[m - 1], need) : need;
     }
@@ -1276,7 +1277,7 @@ private:
         const double f = std::clamp(fOf(pt.x - drag.dx), 10.0, 30000.0); const float fr = (float) f;   // no rounding while dragging: smooth on the log axis (the parameter itself snaps to 0.1 Hz)
         b.freq.set(fr);
         if (hasGain(type)) {
-            const float db = std::clamp(std::round(dbOf(pt.y - drag.dy) * 10.0f) / 10.0f, -32.0f, 32.0f), d = db - drag.g0;
+            const float db = std::clamp(std::round(dbOf(pt.y - drag.dy) * 10.0f) / 10.0f, -30.0f, 30.0f), d = db - drag.g0;
             if (drag.mode == 'L') { b.tGain.set(db); b.nGain.set(db); }
             else if (drag.mode == 'T') b.tGain.set(db); else if (drag.mode == 'N') b.nGain.set(db);
             else { b.tGain.set(std::clamp(drag.t0 + d, -32.0f, 32.0f)); b.nGain.set(std::clamp(drag.n0 + d, -32.0f, 32.0f)); }

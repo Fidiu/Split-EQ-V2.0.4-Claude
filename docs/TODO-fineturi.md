@@ -392,3 +392,12 @@ După fiecare lot de modificări, verifică și actualizează:
 - C: Low Cut analog-matched (zero dublu in DC, castig potrivit la f0, fallback legacy >2.5 dB); curba cut continua analog peste 0.45*sr (fara coada plata).
 - D: fill cut sub curba pana jos cu gradient.
 - E: Q min 0.1 (param), Q efectiv cut min 0.05; popup ajutor actualizat.
+
+## Range (16:13)
+- Range max 30 dB (tier 36 scos); curba cut-ului (negativa) nu mai forteaza range-ul: se numara doar excursiile pozitive + gain-urile nodurilor + inaltimea nodului cut. Drag nod gain limitat la +-30.
+- FREQ '30 Hz' deasupra knob-ului = tick-ul valorii implicite (design inspector), valoarea reala apare la hover.
+
+## 16:19
+- Bubble: drag pe freq/Q folosea e.y local - lastY ecran -> salt la 20k; acum getScreenY.
+- Inspector: knob-urile arata valoarea CURENTA deasupra inelului (nu default).
+- Cut: extensia peste Nyquist foloseste f0 efectiv (min(f0,0.485*sr)) -> fara cot ciudat la High Cut >20k.

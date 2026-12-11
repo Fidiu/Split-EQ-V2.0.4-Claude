@@ -94,7 +94,7 @@ public:
         }
     }
     void mouseDrag(const juce::MouseEvent& e) override {
-        if (!dragging || band < 0) return; const int dy = e.y - lastY; if (dy == 0) return; lastY = e.getScreenY();
+        if (!dragging || band < 0) return; const int dy = e.getScreenY() - lastY; if (dy == 0) return; lastY = e.getScreenY();
         const float fine = e.mods.isCtrlDown() ? 0.2f : 1.0f; auto& h = ps.b[(size_t) band]; auto ph = dragId == 0 ? h.freq : h.q;
         ph.set(ph.get() * std::pow(2.0f, -(float) dy * fine / 90.0f));
         if (onCommit) onCommit();

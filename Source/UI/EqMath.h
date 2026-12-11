@@ -59,8 +59,8 @@ inline double magDbRaw(int type, double f0, double q, double g, int slope, doubl
 // Display response. Cuts continue past the digital filter's Nyquist clamp along the analog curve (Pro-Q keeps falling to the right edge).
 inline double magDb(int type, double f0, double q, double g, int slope, double f, bool hfAnalog = true, double sr = 48000.0) {
     if ((type == 3 || type == 4) && f > sr * 0.45) {
-        const double qe = std::clamp(q * 0.70710678, 0.05, 18.0), fe = sr * 0.45;
-        return magDbRaw(type, f0, q, g, slope, fe, hfAnalog, sr) + cutAnalogDb(type, f0, qe, slope, f) - cutAnalogDb(type, f0, qe, slope, fe);
+        const double qe = std::clamp(q * 0.70710678, 0.05, 18.0), fe = sr * 0.45, f0e = std::min(f0, sr * 0.485);   // f0e = the corner the DSP really uses
+        return magDbRaw(type, f0, q, g, slope, fe, hfAnalog, sr) + cutAnalogDb(type, f0e, qe, slope, f) - cutAnalogDb(type, f0e, qe, slope, fe);
     }
     return magDbRaw(type, f0, q, g, slope, f, hfAnalog, sr);
 }
