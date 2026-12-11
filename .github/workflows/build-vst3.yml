@@ -1,5 +1,5 @@
 name: Build Fidiu Split EQ V2.0.4 (VST3 + Windows Installer)
- 
+
 on:
   push:
     branches: [ main, master ]
@@ -7,11 +7,11 @@ on:
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
- 
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
- 
+
 jobs:
   build-vst3:
     name: Build VST3 (${{ matrix.os }})
@@ -23,20 +23,20 @@ jobs:
         include:
           - os: windows-latest
             artifact_name: Fidiu-Split-EQ-V2.0.4-Windows-x64-VST3
-            cmake_args: -A x64 "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /Zi" "-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=/DEBUG /OPT:REF /OPT:ICF /INCREMENTAL:NO"
- 
+            cmake_args: -A x64 "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /Zi" "-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=/DEBUG /OPT:REF /OPT:ICF /INCREMENTAL:NO" "-DCMAKE_MODULE_LINKER_FLAGS_RELEASE=/DEBUG /OPT:REF /OPT:ICF /INCREMENTAL:NO"
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
- 
+
       - name: Configure CMake (JUCE 8 + C++20)
         run: |
           cmake -B build -S . -DCMAKE_BUILD_TYPE=Release ${{ matrix.cmake_args }}
- 
+
       - name: Compile Fidiu Split EQ VST3
         run: |
           cmake --build build --config Release --target FidiuSplitEQ_VST3 --parallel 4
- 
+
       - name: Stage VST3 Bundle
         shell: bash
         run: |
@@ -48,7 +48,7 @@ jobs:
             exit 1
           fi
           cp -R "$VST3_DIR" "dist/Fidiu Split EQ.vst3"
- 
+
       - name: Build Windows Installer (Common Files\VST3)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -64,14 +64,14 @@ jobs:
           } else {
             iscc "installer/FidiuSplitEQ_Setup.iss"
           }
- 
+
       - name: Upload VST3 Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
           path: dist/Fidiu Split EQ.vst3
           if-no-files-found: error
- 
+
       - name: Upload Windows Installer (.exe)
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
@@ -79,15 +79,17 @@ jobs:
           name: Fidiu-Split-EQ-V2.0.4-Windows-Setup-Installer
           path: build/Installer/Fidiu-Split-EQ-V2.0.4-Windows-Setup.exe
           if-no-files-found: error
- 
+
       - name: Upload debug symbols (.pdb) - Windows only
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
           name: Fidiu-Split-EQ-V2.0.4-Windows-PDB-Symbols
-          path: build/**/Fidiu Split EQ.pdb
+          path: |
+            build/**/*.pdb
+            !build/**/vc143.pdb
           if-no-files-found: warn
- 
+
   release:
     needs: build-vst3
     if: startsWith(github.ref, 'refs/tags/v')
@@ -99,7 +101,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: artifacts
- 
+
       - name: Package Release Assets
         run: |
           mkdir -p release-assets
@@ -111,10 +113,9 @@ jobs:
               (cd "$dir" && zip -r "../../release-assets/${name}.zip" .)
             fi
           done
- 
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: release-assets/*
           generate_release_notes: true
- 
