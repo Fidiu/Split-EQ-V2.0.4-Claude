@@ -231,7 +231,7 @@ public:
         const float axisTop = p.getBottom() + (prefs().piano ? kPianoH : 0.0f);
         if (pt.y > axisTop && pt.x >= p.getX() && pt.x <= p.getRight()) { drag.kind = Drag::Zoom; drag.x0 = pt.x; drag.y0 = pt.y; drag.v0 = VF0; drag.v1 = VF1; drag.fc = fOf(pt.x); return; }
         if (prefs().piano && pt.y >= p.getBottom() && pt.x >= p.getX() && pt.x <= p.getRight()) {
-            const double m = std::round(hz2midi(fOf(pt.x))); ps.b[(size_t) sel].freq.commit((float) std::clamp(midi2hz(m), 10.0, 20000.0)); if (host.commit) host.commit(); return;
+            const double m = std::round(hz2midi(fOf(pt.x))); ps.b[(size_t) sel].freq.commit((float) std::clamp(midi2hz(m), 10.0, 30000.0)); if (host.commit) host.commit(); return;
         }
         if (grab.on) { const int k = peakAt(pt); if (k >= 0) startGrabDrag(k, pt); else exitGrab(); return; }
         if (sketch.on) { sketch.pts.clear(); sketch.pts.push_back(pt); sketch.drawing = true; return; }
@@ -360,8 +360,8 @@ public:
             if (hasGain(type)) { if (prefs().showT) b.tGain.commit(std::clamp(b.tGain.get() + dir * 0.5f, -32.0f, 32.0f)); if (prefs().showN) b.nGain.commit(std::clamp(b.nGain.get() + dir * 0.5f, -32.0f, 32.0f)); }
         } else if (type == 3 || type == 4) b.slope.commit((float) eq::slopeStep(b.slope.getInt(), dir));
         else {
-            const float o = b.q.get(), nq = std::clamp(o * std::pow(1.18f, (float) dir), 0.2f, 18.0f); b.q.commit(nq);
-            for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && i != target) ps.b[(size_t) i].q.commit(std::clamp(ps.b[(size_t) i].q.get() * (nq / o), 0.2f, 18.0f));
+            const float o = b.q.get(), nq = std::clamp(o * std::pow(1.18f, (float) dir), 0.1f, 18.0f); b.q.commit(nq);
+            for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && i != target) ps.b[(size_t) i].q.commit(std::clamp(ps.b[(size_t) i].q.get() * (nq / o), 0.1f, 18.0f));
         }
         if (host.commit) host.commit();
     }
@@ -463,6 +463,7 @@ private:
         float mx = 0;
         for (int i = 0; i < cols; ++i) { const float a = curT[(size_t) i], b2 = curN[(size_t) i]; if (std::isfinite(a)) mx = std::max(mx, std::abs(a)); if (std::isfinite(b2)) mx = std::max(mx, std::abs(b2)); }
         for (auto& b : bv) if (b.on && hasGain(b.type)) mx = std::max({ mx, (float) std::abs(b.tG), (float) std::abs(b.nG) });
+        for (auto& b : bv) if (b.on && isCut(b.type)) mx = std::max(mx, (float) std::abs(cutNodeDb(b.q)));
         float need = R[4]; for (float r : R) if (r >= mx * 1.08f) { need = r; break; }
         const int m = prefs().rangeMode;
         return m > 0 ? std::max(R[m - 1], need) : need;
@@ -791,6 +792,12 @@ private:
     }
     void fillBand(juce::Graphics& g, int i) {
         const auto& b = bv[(size_t) i]; const auto p = P(); const float z = yOf(0.0); const auto col = bandColour(i);
+        if (isCut(b.type)) {   // Pro-Q 4: a cut fills everything under its curve down to the bottom of the plot, fading downwards
+            SPath pa; pLine(pa, p.getX(), p.getBottom());
+            for (int k = 0; k < cols; ++k) pLine(pa, p.getX() + (float) k * kStep, std::min(p.getBottom(), yOf(std::clamp(bandDbAt(b, colF[(size_t) k], 0), -curRange * 8.0, curRange * 8.0))));
+            pLine(pa, p.getX() + (float) (cols - 1) * kStep, p.getBottom()); pa.closeSubPath();
+            const float gy = std::min(z, p.getBottom() - 6.0f); g.setGradientFill(juce::ColourGradient(col.withAlpha(0.30f), 0.0f, gy, col.withAlpha(0.05f), 0.0f, p.getBottom(), false)); g.fillPath(pa); return;
+        }
         for (int s = 0; s < 2; ++s) {
             if ((s == 0 && !prefs().showT) || (s == 1 && !prefs().showN) || (!hasGain(b.type) && s == 1)) continue;
             SPath pa; pLine(pa, p.getX(), z);
@@ -1174,12 +1181,14 @@ private:
     }
 
     // -------------------- hit tests --------------------
+    static bool isCut(int t) noexcept { return t == 3 || t == 4; }
+    static double cutNodeDb(double q) noexcept { return 20.0 * std::log10(std::clamp(q, 0.1, 18.0)); }   // Pro-Q 4: a cut node's height is its Q (Q 1.00 = 0 dB line)
     std::vector<Handle> handles() const {
         std::vector<Handle> out; const auto& pr = prefs();
         for (int i = 0; i < kNumBands; ++i) {
             const auto& b = bv[(size_t) i]; if (!b.placed || b.freq < VF0 * 0.98 || b.freq > VF1 * 1.02) continue; const float x = xOf(b.freq);
             if (hasGain(b.type)) { if (combinedBV(b)) out.push_back({ i, 3, x, yOf(b.tG) }); else { if (pr.showT) out.push_back({ i, 0, x, yOf(b.tG) }); if (pr.showN) out.push_back({ i, 1, x, yOf(b.nG) }); } }
-            else out.push_back({ i, 2, x, yOf(0.0) });
+            else out.push_back({ i, 2, x, yOf(isCut(b.type) ? cutNodeDb(b.q) : 0.0) });
         }
         return out;
     }
@@ -1213,7 +1222,7 @@ private:
         piano.hover = -1; const auto h = hit(pt); hover.h = h; hover.overHandle = h.valid(); hover.curve = !h.valid() && curveHit(pt);
         setMouseCursor(sketch.on ? juce::MouseCursor::CrosshairCursor : (h.valid() || markerAt(pt) >= 0 || combMarkerAt(pt).i >= 0 || stackMarkerAt(pt).i >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor));   // OS arrow everywhere; hand only over band nodes (crosshair only while EQ Sketch is drawing)
         if (h.valid()) {
-            const auto& b = bv[(size_t) h.i]; tip = fmtHz(b.freq) + "  " + noteName(b.freq) + "  " + typeName(b.type) + (hasGain(b.type) ? "  T " + sgn1(b.tG) + "  N " + sgn1(b.nG) : juce::String());
+            const auto& b = bv[(size_t) h.i]; tip = fmtHz(b.freq) + "  " + noteName(b.freq) + "  " + typeName(b.type) + (hasGain(b.type) ? "  T " + sgn1(b.tG) + "  N " + sgn1(b.nG) : "  Q " + juce::String(b.q, 2));
             { const auto ov = overlapped(h); if (!ov.empty()) { tip += "   |   " + juce::String(tr("Band ", "Banda ")) + juce::String(h.i + 1) + tr(" - click again = Band ", " - click din nou = Banda ") + juce::String(ov.front() + 1); } if (stacked2(h)) tip += "   |   " + tr("grab the diamond / dot beside it = only that stream", "prinde romb / bulin\304\203 din lateral = doar acel flux"); }
             tipPos = { h.x, h.y - 22.0f }; if (host.hint) host.hint(h.s >= 2 ? hintText(1) : hintText(1));
         } else { tip = {}; }
@@ -1247,7 +1256,7 @@ private:
     }
     void openGestures(int i, const std::vector<int>& others) {
         closeGestures(); auto& b = ps.b[(size_t) i];
-        for (PH* q : { &b.freq, &b.tGain, &b.nGain }) { q->begin(); openG.push_back({ *q, 0.0f }); }
+        for (PH* q : { &b.freq, &b.tGain, &b.nGain, &b.q }) { q->begin(); openG.push_back({ *q, 0.0f }); }
         for (int o : others) { auto& c = ps.b[(size_t) o]; for (PH* q : { &c.freq, &c.tGain, &c.nGain }) { q->begin(); openG.push_back({ *q, 0.0f }); } }
     }
     void closeGestures() { for (auto& g : openG) g.first.end(); openG.clear(); }
@@ -1264,7 +1273,7 @@ private:
     }
     void dragBand(juce::Point<float> pt) {
         auto& b = ps.b[(size_t) drag.i]; const int type = b.type.getInt();
-        const double f = std::clamp(fOf(pt.x - drag.dx), 10.0, 20000.0); const float fr = (float) f;   // no rounding while dragging: smooth on the log axis (the parameter itself snaps to 0.1 Hz)
+        const double f = std::clamp(fOf(pt.x - drag.dx), 10.0, 30000.0); const float fr = (float) f;   // no rounding while dragging: smooth on the log axis (the parameter itself snaps to 0.1 Hz)
         b.freq.set(fr);
         if (hasGain(type)) {
             const float db = std::clamp(std::round(dbOf(pt.y - drag.dy) * 10.0f) / 10.0f, -32.0f, 32.0f), d = db - drag.g0;
@@ -1272,11 +1281,12 @@ private:
             else if (drag.mode == 'T') b.tGain.set(db); else if (drag.mode == 'N') b.nGain.set(db);
             else { b.tGain.set(std::clamp(drag.t0 + d, -32.0f, 32.0f)); b.nGain.set(std::clamp(drag.n0 + d, -32.0f, 32.0f)); }
         }
+        else if (isCut(type)) b.q.set((float) std::clamp(std::pow(10.0, (double) dbOf(pt.y - drag.dy) / 20.0), 0.1, 18.0));   // vertical drag = Q (Pro-Q 4)
         for (auto& o : drag.others) {
-            auto& c = ps.b[(size_t) o.i]; c.freq.set(std::clamp(o.f * (fr / (float) drag.f0), 10.0f, 20000.0f));
+            auto& c = ps.b[(size_t) o.i]; c.freq.set(std::clamp(o.f * (fr / (float) drag.f0), 10.0f, 30000.0f));
             if (hasGain(c.type.getInt())) { c.tGain.set(std::clamp(o.t + (b.tGain.get() - drag.t0), -32.0f, 32.0f)); c.nGain.set(std::clamp(o.n + (b.nGain.get() - drag.n0), -32.0f, 32.0f)); }
         }
-        tip = fmtHz(b.freq.get()) + "  " + noteName(b.freq.get()) + "  " + typeName(type) + (hasGain(type) ? "  T " + sgn1(b.tGain.get()) + "  N " + sgn1(b.nGain.get()) : juce::String());
+        tip = fmtHz(b.freq.get()) + "  " + noteName(b.freq.get()) + "  " + typeName(type) + (hasGain(type) ? "  T " + sgn1(b.tGain.get()) + "  N " + sgn1(b.nGain.get()) : "  Q " + juce::String(b.q.get(), 2));
         tipPos = { pt.x, pt.y - 22.0f };
         // keep local copy fresh so the next paint reflects the change before the timer fires
         readBands(); computeCurves();

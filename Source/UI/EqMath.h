@@ -42,9 +42,32 @@ struct RespCache {
     std::array<E, 4> e{}; unsigned next = 0;
 };
 
+// Analog (s-domain) magnitude of a cut at slope index `slope`: one optional 1-pole + N biquads (first with q, rest Butterworth). q = effective (already mapped).
+inline double cutAnalogDb(int type, double f0, double q, int slope, double f) {
+    static const int onePole[9] = { 1, 0, 1, 0, 0, 0, 1, 0, 0 }, nBq[9] = { 0, 1, 1, 2, 3, 4, 2, 6, 8 };
+    const int s = std::clamp(slope, 0, 8); const double x = std::max(1e-9, f / f0), x2 = x * x; const bool hp = type == 3; double db = 0.0;
+    if (onePole[s]) db += hp ? 10.0 * std::log10(x2 / (1.0 + x2)) : -10.0 * std::log10(1.0 + x2);
+    for (int k = 0; k < nBq[s]; ++k) {
+        const double Q = k == 0 ? q : 0.70710678, d = (1.0 - x2) * (1.0 - x2) + x2 / (Q * Q);
+        db += hp ? 10.0 * std::log10(x2 * x2 / d) : -10.0 * std::log10(d);
+    }
+    return db;
+}
+
+inline double magDbRaw(int type, double f0, double q, double g, int slope, double f, bool hfAnalog, double sr);
+
+// Display response. Cuts continue past the digital filter's Nyquist clamp along the analog curve (Pro-Q keeps falling to the right edge).
 inline double magDb(int type, double f0, double q, double g, int slope, double f, bool hfAnalog = true, double sr = 48000.0) {
+    if ((type == 3 || type == 4) && f > sr * 0.45) {
+        const double qe = std::clamp(q * 0.70710678, 0.05, 18.0), fe = sr * 0.45;
+        return magDbRaw(type, f0, q, g, slope, fe, hfAnalog, sr) + cutAnalogDb(type, f0, qe, slope, f) - cutAnalogDb(type, f0, qe, slope, fe);
+    }
+    return magDbRaw(type, f0, q, g, slope, f, hfAnalog, sr);
+}
+
+inline double magDbRaw(int type, double f0, double q, double g, int slope, double f, bool hfAnalog, double sr) {
     thread_local RespCache c;
-    if (type == 3 || type == 4) q = std::clamp(q * 0.70710678, 0.2, 18.0);   // same Pro-Q style cut-Q mapping as the processor: knob 1.00 = flat Butterworth
+    if (type == 3 || type == 4) q = std::clamp(q * 0.70710678, 0.05, 18.0);   // same Pro-Q style cut-Q mapping as the processor: knob 1.00 = flat Butterworth
     for (auto& x : c.e)
         if (x.valid && x.type == type && x.slope == slope && x.f0 == f0 && x.q == q && x.g == g && x.sr == sr && x.hf == hfAnalog)
             return x.flt.getMagnitudeDb(f, sr);

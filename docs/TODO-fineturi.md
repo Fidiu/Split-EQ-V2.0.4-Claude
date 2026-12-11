@@ -377,3 +377,18 @@ După fiecare lot de modificări, verifică și actualizează:
 - Măsurat pe captură: gridline-uri ours 299,5 px/decadă (10k=928, 20k=1018), Pro-Q 314 px/dec (10k=2164, 20k=2259); muchia Pro-Q la ~24,4 kHz ✓ (a noastră ~23,4–24 kHz). Pro-Q: linia EQ galbenă merge până la 16 px de rail (2319 vs meter 2335); la noi era un gutter de 64 px pentru etichetele dB.
 - `PlotComponent.h`: `kRightPad = 16` (în loc de 64): graficul ajunge până la rail, etichetele de câștig/dB se desenează PESTE capătul din dreapta (x = W−56 / W−40..W−6), ca la Pro-Q. Domeniul rămâne 10 Hz–30 kHz.
 - Linia de pe fundul graficului (după muchie): axa analizorului limitează valorile de podea la `bottom − kSpecEndPx(2)`, dar pragul de „podea" era `bottom − 1` → conturul nu se tăia niciodată. Acum prag = `bottom − kSpecEndPx − 0.05` (CPU `fillSpectrum` + GL runs). Rulările păstrează UN punct de podea la fiecare capăt, deci muchia / acul coboară tot până jos, dar fără linie orizontală pe fund.
+
+## Comparatie High/Low Cut vs Pro-Q 4 (analiza, neimplementat)
+- Pro-Q: tragere verticala a nodului de cut schimba Q (nod ~ 20*log10(Qdisp) dB); Q observat 0.10..2.07; domeniul afisat se extinde 12->30 dB. La noi: dragBand muta doar frecventa pentru cut (fara gain), Q doar din knob/bubble/scroll; Q param 0.2..18.
+- Pro-Q: noduri cut pana la 10 Hz si 30000 Hz. La noi: clamp 10..20000.
+- Curba Pro-Q = analog 2nd-order exact (rms 0.03-0.4 dB), chiar si langa Nyquist. La noi LP 12.1k seamana cu biquad digital (bilinear), HP 9.2k cu analog (neconcludent, ±2 dB).
+- Coada plata la dreapta in curba noastra (~22.6 kHz+): clamp de frecventa/dB in evaluare; Pro-Q continua sa cada.
+- Umplere: Pro-Q umple de sub curba pana jos (gradient); noi umplem intre 0 dB si curba.
+- Optiuni: Q prin drag vertical, extindere 10..30k, analog-matched biquad, fill sub curba, Q min 0.1.
+
+## Implementat A-E (cut-uri)
+- A: nod cut la 20*log10(Q), drag vertical = Q (0.1..18), range auto include nodul; tooltip "Q x".
+- B: freq param 10..30000 (DSP clamp 0.485*sr), UI clamp 30k.
+- C: Low Cut analog-matched (zero dublu in DC, castig potrivit la f0, fallback legacy >2.5 dB); curba cut continua analog peste 0.45*sr (fara coada plata).
+- D: fill cut sub curba pana jos cu gradient.
+- E: Q min 0.1 (param), Q efectiv cut min 0.05; popup ajutor actualizat.

@@ -123,9 +123,9 @@ public:
     void update(FilterType type, double freqHz, double qVal, double gainDb, double sr, bool analogMatchedHF) noexcept {
         constexpr double pi = 3.14159265358979323846;
         const double f0 = std::clamp(freqHz, 10.0, sr * 0.485);
-        const double qBase = std::clamp(qVal, 0.2, 18.0);
+        const double qBase = std::clamp(qVal, 0.05, 18.0);
         // Cramping-free path: High Cut (low-pass), Bell and High Shelf follow the analog magnitude (Vicanek-style matched biquad)
-        if (analogMatchedHF && (type == FilterType::HighCut
+        if (analogMatchedHF && (type == FilterType::HighCut || type == FilterType::LowCut
                                 || ((type == FilterType::Bell || type == FilterType::HighShelf) && std::abs(gainDb) > 1.0e-4))) {
             if (updateMatched(type, f0, qBase, gainDb, sr)) return;   // false = fit not trustworthy for these extreme settings: legacy SVF below
         }
@@ -133,7 +133,7 @@ public:
         const double hfComp = analogMatchedHF
             ? 1.0 + 0.34 * std::pow(f0 / (sr * 0.5), 2.0)
             : 1.0;
-        const double Q = std::clamp(qBase / hfComp, 0.2, 18.0);
+        const double Q = std::clamp(qBase / hfComp, 0.05, 18.0);
         const double A = std::pow(10.0, std::clamp(gainDb, -48.0, 48.0) / 40.0);
         const double gBase = std::tan(pi * f0 / sr);
 
@@ -190,6 +190,7 @@ public:
         const double x2 = x * x, d = (1.0 - x2) * (1.0 - x2);
         switch (type) {
             case FilterType::HighCut:   return 1.0 / (d + x2 / (Q * Q));
+            case FilterType::LowCut:    return (x2 * x2) / (d + x2 / (Q * Q));
             case FilterType::Bell:      { const double kn = A / Q, kd = 1.0 / (A * Q); return (d + x2 * kn * kn) / (d + x2 * kd * kd); }
             default: { const double k = 1.0 / Q; const double n = (1.0 - A * x2), dn = (A - x2); return A * A * (n * n + k * k * A * x2) / (dn * dn + k * k * A * x2); }   // HighShelf
         }
@@ -211,12 +212,18 @@ public:
         const double A0 = (1.0 + a1d + a2d) * (1.0 + a1d + a2d), A1 = (1.0 - a1d + a2d) * (1.0 - a1d + a2d), A2 = -4.0 * a2d;
         const double w0 = 2.0 * pi * f0 / sr, s2 = std::sin(0.5 * w0) * std::sin(0.5 * w0), ph0 = 1.0 - s2, ph1 = s2, ph2 = 4.0 * ph0 * ph1;
         const double xN = (sr * 0.5) / f0;
-        const double B0 = A0;                                                       // DC: analog gain 1
+        const double B0 = type == FilterType::LowCut ? 0.0 : A0;                    // DC: analog gain 1 (Low Cut: 0)
         const double B1 = A1 * analogMag2(type, A, Q, xN);                          // Nyquist
         const double B2 = (analogMag2(type, A, Q, 1.0) * (A0 * ph0 + A1 * ph1 + A2 * ph2) - B0 * ph0 - B1 * ph1) / std::max(1e-12, ph2);   // f0
         const double s0 = std::sqrt(std::max(0.0, B0)), s1 = std::sqrt(std::max(0.0, B1));
         const double sum = 0.5 * (s0 + s1), disc = std::sqrt(std::max(0.0, sum * sum + B2));
-        const double b0d = 0.5 * (sum + disc), b2d = 0.5 * (sum - disc), b1d = 0.5 * (s0 - s1);
+        double b0d = 0.5 * (sum + disc), b2d = 0.5 * (sum - disc), b1d = 0.5 * (s0 - s1);
+        if (type == FilterType::LowCut) {   // Low Cut: exact double zero at DC, c * (1 - z^-1)^2; gain c matched to the analog magnitude at f0
+            const double dd0 = 1.0 + a1d * a1d + a2d * a2d, dd1 = 2.0 * a1d * (1.0 + a2d), dd2 = 2.0 * a2d;
+            const double Dm2 = std::max(1e-30, dd0 + dd1 * std::cos(w0) + dd2 * std::cos(2.0 * w0)), sn = std::sin(0.5 * w0), sn4 = std::max(1e-30, sn * sn * sn * sn);
+            const double c = std::sqrt(std::max(0.0, analogMag2(type, A, Q, 1.0) * Dm2 / (16.0 * sn4)));
+            b0d = c; b1d = -2.0 * c; b2d = c;
+        }
         // Self-check against the analog target on a log grid; extreme settings (shelf pole above Nyquist, very high Q, cuts right under
         // Nyquist) where the 3-point fit is poor fall back to the legacy response instead of being worse than before.
         {
@@ -226,11 +233,11 @@ public:
             for (int i = 0; i < 24; ++i) {
                 const double f = 20.0 * std::pow(0.49 * sr / 20.0, i / 23.0), w = 2.0 * pi * f / sr, c1w = std::cos(w), c2w = std::cos(2.0 * w);
                 const double ref = analogMag2(type, A, Q, f / f0);
-                if (type == FilterType::HighCut && ref < 1.0e-5) continue;                           // below -50 dB: irrelevant
+                if ((type == FilterType::HighCut || type == FilterType::LowCut) && ref < 1.0e-5) continue;                           // below -50 dB: irrelevant
                 const double num = nb0 + nb1 * c1w + nb2 * c2w, dn = std::max(1e-18, da0 + da1 * c1w + da2 * c2w);
                 worst = std::max(worst, std::abs(10.0 * std::log10(std::max(1e-12, num / dn) / std::max(1e-12, ref))));
             }
-            if (!(worst < 1.25) || !std::isfinite(worst)) return false;
+            if (!(worst < (type == FilterType::LowCut ? 2.5 : 1.25)) || !std::isfinite(worst)) return false;
         }
         // digital biquad -> TPT SVF parameters
         const double den = 1.0 - a1d + a2d;
@@ -363,12 +370,12 @@ public:
             const int ns = shelfStages[sIdx];
             if (ns >= 2) {
                 numBiquads = ns;
-                const double stageQ = std::clamp(qVal * shelfScale[sIdx] * 0.65, 0.2, 18.0);
+                const double stageQ = std::clamp(qVal * shelfScale[sIdx] * 0.65, 0.1, 18.0);
                 const double stageGain = gainDb / static_cast<double>(ns);
                 for (int k = 0; k < ns; ++k) biquads[(size_t) k].update(type, freqHz, stageQ, stageGain, sr, analogMatchedHF);
             } else {
                 numBiquads = 1;
-                const double effQ = std::clamp(qVal * shelfScale[sIdx], 0.2, 18.0);
+                const double effQ = std::clamp(qVal * shelfScale[sIdx], 0.1, 18.0);
                 biquads[0].update(type, freqHz, effQ, gainDb, sr, analogMatchedHF);
             }
             return;
@@ -379,7 +386,7 @@ public:
         static constexpr int    bellStages[9] = { 1,    1,   1,    2,    3,    4,    3,    6,    8 };
         static constexpr double bellQScale[9] = { 0.74, 1.0, 1.24, 1.14, 1.28, 1.42, 1.21, 1.70, 1.98 };
         numBiquads = bellStages[sIdx];
-        const double effQ = std::clamp(qVal * bellQScale[sIdx], 0.2, 18.0);
+        const double effQ = std::clamp(qVal * bellQScale[sIdx], 0.1, 18.0);
         if (numBiquads == 1) {
             biquads[0].update(type, freqHz, effQ, gainDb, sr, analogMatchedHF);
         } else {
@@ -604,7 +611,7 @@ public:
         relCoeffTonal = std::exp(-1.0 / std::max(1.0, std::max(15.0, tonalDyn.releaseMs) * 0.001 * sr));
 
         targetLogFreq = std::log(std::clamp(s.freqHz, 10.0, sr * 0.485));
-        targetQ = std::clamp(s.q, 0.2, 18.0);
+        targetQ = std::clamp(s.q, 0.05, 18.0);
         targetTransGain = std::clamp(s.transientGainDb, -32.0, 32.0);
         targetTonalGain = std::clamp(s.tonalGainDb, -32.0, 32.0);
 
