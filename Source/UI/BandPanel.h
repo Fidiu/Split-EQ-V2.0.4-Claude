@@ -30,7 +30,9 @@ public:
         FKnob::Cfg cf; cf.label = "FREQ"; cf.balloonTitle = "Frequency"; cf.showDefault = true; cf.colour = pal().silver; cf.fmt = [](float v) { return fmtHz(v); }; cf.parse = [](const juce::String& s, double& o) { return parseFreq(s, o); };
         cf.onChanged = prop(&BandHandles::freq, true); cf.onCommit = commitFn; kFreq = mk(cf);
         FKnob::Cfg cq; cq.label = "Q"; cq.balloonTitle = "Q"; cq.showDefault = true; cq.colour = pal().silver; cq.fmt = [](float v) { return juce::String(v, 2); };
-        cq.enabledFn = [this] { return true; };   // Q stays active on Low / High Cut: it shapes the knee (1.00 = flat Butterworth) cq.onChanged = prop(&BandHandles::q, true); cq.onCommit = commitFn; kQ = mk(cq);
+        cq.enabledFn = [this] { return true; };
+        // Q stays active on Low / High Cut: it shapes the knee (1.00 = flat Butterworth)
+        cq.onChanged = prop(&BandHandles::q, true); cq.onCommit = commitFn; kQ = mk(cq);
 
         // gain knobs with the Dynamic Range ring. One knob for a combined node (both gains move together), two for a split band.
         auto mkG = [&](bool trans) {

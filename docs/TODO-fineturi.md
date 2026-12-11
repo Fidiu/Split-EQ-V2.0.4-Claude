@@ -353,3 +353,9 @@ După fiecare lot de modificări, verifică și actualizează:
 ## 2026-12-11 (2) – jurnal real: crash la primul text după încărcarea fonturilor DM Sans
 - trace.log: `fonts: DM Sans loaded` apoi AV 0xC0000005 la +0x5155F1 (acces 0x110), în build() al editorului, la 1 ms după încărcarea fonturilor (acelasi lanț ca la crash-ul din setState: +0x4D0424 ← +0x4B7378 ← +0x4B3A26 ← +0x3756B8). Ableton a căzut separat (+0x394B5A).
 - Ipoteză: DirectWrite acceptă datele fontului dar fața e inutilizabilă → null în JUCE la primul măsurat/desen. Fix: probă SEH (`fidiuGuardedCall`) a fiecărui typeface (lățime, ascent, contur glifă); dacă pică → fontul de sistem. + breadcrumbs în build() (laf/plot/panel/bubble).
+
+## 2026-12-11 (3) – CAUZA REALĂ a „interfața nu se deschide" (găsită cu PDB + trace.log)
+- Simbolizare: +0x5159F1 = `BandPanel::rebind()` +0xB1, apelat din ctor `BandPanel` (ultima linie), din `build()`. Fonturile erau OK (proba SEH a trecut).
+- Bug: la „Q activ pe Low/High Cut" comentariul `//` a fost lipit pe aceeași linie cu `cq.onChanged...; kQ = mk(cq);` → tot restul liniei a devenit comentariu → `kQ` rămânea nul → `rebind()` îl dereferenția (acces 0x110). Reparat: comentariul pe linie separată.
+- Lecție: după editări cu python pe linii lungi, verifică că niciun `//` nu înghite cod (scan heuristic făcut, fără alte cazuri).
+- Fonturile / proba SEH / trace.log rămân (inofensive), pot fi scoase mai târziu.
