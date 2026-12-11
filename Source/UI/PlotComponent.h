@@ -21,6 +21,7 @@ struct PlotHost {
 class PlotComponent : public juce::Component {
 public:
     static constexpr float kPianoH = 22.0f;
+    static constexpr float kRightPad = 16.0f;   // like the 14 px on the left: the plot runs on up to the meters; the dB labels are drawn over its right end (Pro-Q 4)
     struct BV {
         bool on = false, placed = false, split = false; int type = 0; double freq = 1000, q = 1, tG = 0, nG = 0; int slope = 1;
         bool dTon = false, dNon = false; double grT = 0, grN = 0, rngT = 0, rngN = 0, ceilT = 0, ceilN = 0;
@@ -151,7 +152,7 @@ public:
     void resized() override { allocCols(); }
     juce::Rectangle<float> P() const {
         const float b = 26.0f + (prefs().piano ? kPianoH : 0.0f);
-        return { 14.0f, 34.0f, (float) getWidth() - 14.0f - 64.0f, (float) getHeight() - 34.0f - b };
+        return { 14.0f, 34.0f, (float) getWidth() - 14.0f - kRightPad, (float) getHeight() - 34.0f - b };
     }
 
     // =================================== painting ===================================
@@ -584,7 +585,7 @@ private:
             for (int i = 0; i < cols; ++i) { const float px = (float) getX() + p.getX() + (float) i * kStep; float py = (float) getY() + yS(arr[(size_t) i]); if (!finXY(px, py)) py = L.baseline; L.pts.push_back({ px, std::min(py, L.baseline) }); }
             // The CPU path cuts the contour wherever the curve sits at the floor (fillSpectrum). The GL strip is continuous, so a curve that is mostly at the floor (a lone sine needle)
             // would draw a line along the bottom edge. When any point is at the floor: one fill-only layer (all points, unchanged area) + line-only layers, one per run above the floor.
-            const float floorY = (float) getY() + p.getBottom() - 1.0f;
+            const float floorY = (float) getY() + p.getBottom() - kSpecEndPx - 0.05f;   // see fillSpectrum: the axis clamps floor values to bottom - kSpecEndPx
             bool anyFloor = false; for (const auto& q : L.pts) if (q.y >= floorY) { anyFloor = true; break; }
             if (!anyFloor) { scene.layers.push_back(std::move(L)); return; }
             { GLLayer F = L; F.lineAlpha = 0.0f; scene.layers.push_back(std::move(F)); }
@@ -592,9 +593,10 @@ private:
             while (i0 < np && madeRuns < 48) {
                 if (L.pts[i0].y >= floorY) { ++i0; continue; }
                 size_t j0 = i0; while (j0 < np && L.pts[j0].y < floorY) ++j0;
-                if (j0 - i0 >= 2) {
+                if (j0 - i0 >= 1) {
+                    const size_t a0 = i0 > 0 ? i0 - 1 : i0, b0 = j0 < np ? j0 + 1 : j0;   // one floor point at each end: the cliff / needle still reaches the bottom
                     GLLayer R; R.colour = L.colour; R.fillAlpha = 0.0f; R.lineAlpha = L.lineAlpha; R.lineWidth = L.lineWidth; R.baseline = L.baseline; R.fillBottomMul = L.fillBottomMul; R.gradTop = L.gradTop;
-                    R.pts.assign(L.pts.begin() + (std::ptrdiff_t) i0, L.pts.begin() + (std::ptrdiff_t) j0); scene.layers.push_back(std::move(R)); ++madeRuns;
+                    R.pts.assign(L.pts.begin() + (std::ptrdiff_t) a0, L.pts.begin() + (std::ptrdiff_t) b0); scene.layers.push_back(std::move(R)); ++madeRuns;
                 }
                 i0 = j0;
             }
@@ -667,14 +669,16 @@ private:
         smoothCurve(arrIn, smBuf); const std::vector<float>& arr = smBuf.size() >= (size_t) cols ? smBuf : arrIn;
         const auto p = P(); SPath line; SPath area;
         { bool vis = false; for (int i = 0; i < cols && !vis; ++i) vis = std::isfinite(arr[(size_t) i]) && arr[(size_t) i] > -120.0f; if (!vis) return; }   // everything under the visible floor: draw nothing
-        const float floorY = p.getBottom() - 1.0f;
+        const float floorY = p.getBottom() - kSpecEndPx - 0.05f;   // floor values are clamped to bottom - kSpecEndPx: that is where "at the floor" starts
         std::vector<juce::Point<float>> all, run; all.reserve((size_t) cols); run.reserve((size_t) cols);
+        bool prevFloor = false; juce::Point<float> pf;
         auto flush = [&] { if (run.size() >= 2) { addCurve(line.path, run, true); line.started = true; } run.clear(); };
         for (int i = 0; i < cols; ++i) {
             const float x = p.getX() + (float) i * kStep, y = yS(arr[(size_t) i]); if (!finXY(x, y)) continue;
             all.push_back({ x, y });
-            if (y >= floorY) flush();                                                    // at / below the floor: no contour (the run is cut here)
-            else run.push_back({ x, y });
+            // at / below the floor: no contour along the bottom edge; the run keeps ONE floor point at each end so a cliff / needle still drops to the bottom (Pro-Q 4)
+            if (y >= floorY) { if (!run.empty()) run.push_back({ x, y }); flush(); prevFloor = true; pf = { x, y }; }
+            else { if (run.empty() && prevFloor) run.push_back(pf); run.push_back({ x, y }); prevFloor = false; }
         }
         flush();
         if (all.size() >= 2) {                                                            // area: bottom-left corner, curved top, bottom-right corner
@@ -803,7 +807,7 @@ private:
             const float y = std::round(yOf(v)) + 0.5f; g.setColour(pl.grid); g.drawLine(p.getX(), y, p.getRight(), y, 1.0f);
             if (std::abs(y - specZeroY()) < 15.0f && v != 0) continue;   // Pro-Q 4: the range selector sits where the top gain label would be, so that label is not drawn
             g.setColour(v == 0 ? pl.amber : pl.amber.withAlpha(0.78f));
-            g.drawText(v > 0 ? "+" + juce::String(v) : (v < 0 ? juce::String::fromUTF8("\342\210\222") + juce::String(-v) : "0"), juce::Rectangle<float>(p.getRight() + 8, y - 7, 34, 14), juce::Justification::centredLeft);
+            g.drawText(v > 0 ? "+" + juce::String(v) : (v < 0 ? juce::String::fromUTF8("\342\210\222") + juce::String(-v) : "0"), juce::Rectangle<float>((float) getWidth() - 56.0f, y - 7, 34, 14), juce::Justification::centredLeft);
         }
         g.setColour(axisCol);
         for (int d = 0; d >= -120; d -= 10) g.drawText(juce::String(d), juce::Rectangle<float>((float) getWidth() - 40, yS(d) - 7, 34, 14), juce::Justification::centredRight);

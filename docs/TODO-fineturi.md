@@ -372,3 +372,8 @@ După fiecare lot de modificări, verifică și actualizează:
 - `PlotComponent.h`: `sampleFine`/`sampleFineMax` folosesc `kFineStepLn` (nu ln(2000) fix); scoasă forțarea la −130 peste 20 kHz (rămâne doar pentru `specP`, curba grosieră). Peste 20 kHz tot fără etichete/grilă.
 - `PluginEditor.cpp`: creion + pian mutate pe rândul etichetelor (centru = marginea de jos a plotului − 13), la stânga lui „20", 24×22 px.
 - NEFĂCUT (separat): diferența de nivel pe înalte pe muzică (~10 dB sub Pro-Q la 13–19 kHz).
+
+## 2026-12-11 (6) – feedback după test: muchia OK; spațiu dreapta + linia de la bază
+- Măsurat pe captură: gridline-uri ours 299,5 px/decadă (10k=928, 20k=1018), Pro-Q 314 px/dec (10k=2164, 20k=2259); muchia Pro-Q la ~24,4 kHz ✓ (a noastră ~23,4–24 kHz). Pro-Q: linia EQ galbenă merge până la 16 px de rail (2319 vs meter 2335); la noi era un gutter de 64 px pentru etichetele dB.
+- `PlotComponent.h`: `kRightPad = 16` (în loc de 64): graficul ajunge până la rail, etichetele de câștig/dB se desenează PESTE capătul din dreapta (x = W−56 / W−40..W−6), ca la Pro-Q. Domeniul rămâne 10 Hz–30 kHz.
+- Linia de pe fundul graficului (după muchie): axa analizorului limitează valorile de podea la `bottom − kSpecEndPx(2)`, dar pragul de „podea" era `bottom − 1` → conturul nu se tăia niciodată. Acum prag = `bottom − kSpecEndPx − 0.05` (CPU `fillSpectrum` + GL runs). Rulările păstrează UN punct de podea la fiecare capăt, deci muchia / acul coboară tot până jos, dar fără linie orizontală pe fund.
