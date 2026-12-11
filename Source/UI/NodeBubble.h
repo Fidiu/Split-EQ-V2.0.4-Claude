@@ -84,7 +84,8 @@ public:
         switch (k) {
             case 2: toggleBandOn(h); done(); break;
             case 3: { const bool cur = h.soloT.getBool() && h.soloN.getBool(); if (!(e.mods.isCtrlDown() || e.mods.isCommandDown())) for (auto& x : ps.b) { x.soloT.commitBool(false); x.soloN.commitBool(false); } h.soloT.commitBool(!cur); h.soloN.commitBool(!cur); done(); break; }
-            case 4: { const int bi = band; plot.selectOnly(bi); plot.removeSelected(); break; }
+            case 4: { const int bi = band;   // deferred: the band (and the panel / bubble state that depends on it) is removed after this mouse event has returned
+                juce::MessageManager::callAsync([sp = juce::Component::SafePointer<NodeBubble>(this), bi] { if (sp == nullptr || ! sp->plot.isPlaced(bi)) return; sp->plot.selectOnly(bi); sp->plot.removeSelected(); }); break; }
             case 0: dragId = 0; dragging = true; h.freq.begin(); break;
             case 1: dragId = 1; dragging = true; h.q.begin(); break;
             case 5: case 7: typeMenu(); break;

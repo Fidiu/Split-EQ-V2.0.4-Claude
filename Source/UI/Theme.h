@@ -124,6 +124,9 @@ struct Fonts {
         semi    = juce::Typeface::createSystemTypefaceFor(BinaryData::DMSansMedium_ttf, BinaryData::DMSansMedium_ttfSize);
         bold    = juce::Typeface::createSystemTypefaceFor(BinaryData::DMSansSemiBold_ttf, BinaryData::DMSansSemiBold_ttfSize);
         mono    = semi;
+        // a typeface that the OS rejects must never leave a null pointer behind (every text draw would dereference it): fall back to the system default
+        auto safe = [](juce::Typeface::Ptr& t) { if (t == nullptr) t = juce::Typeface::createSystemTypefaceFor(juce::Font(juce::FontOptions(14.0f))); };
+        safe(regular); safe(semi); safe(bold); safe(mono);
     }
 };
 // Intentionally heap-allocated and never destroyed: a function-local static would be torn down at DLL unload, i.e. after the host / JUCE

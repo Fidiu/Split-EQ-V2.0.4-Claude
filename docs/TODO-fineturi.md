@@ -339,3 +339,7 @@ După fiecare lot de modificări, verifică și actualizează:
 - Schimbarea pantei (panou, meniul nodului, bubble) afectează doar benzile Low/High Cut din selecție.
 - Drag nod: frecvența fără rotunjire la 0.1 Hz în timpul tragerii.
 - Include și tot ce era notat mai sus: bubble Pro-Q, inspector opac la drag, tipografie DM Sans, spectru înalte (runda 2 + garda `iso`), axă 30 kHz.
+
+## Crash FL 2026-12-11 09:25:59 UTC (Access violation scriere la 0x110, `Fidiu Split EQ.vst3` + 0x5149B1, thread UI)
+- Cauză neidentificată (fără PDB nu se poate simboliza offset-ul). Întărit, fără să fie dovedit că era cauza: fonturile nu mai pot rămâne null (fallback), ✕ din bubble șterge banda asincron (după întoarcerea din evenimentul mouse).
+- De aflat de la user: ce făcea la crash (deschidere editor, hover pe nod, ✕ din bubble, meniu de tip, schimbare pantă, Reset, redimensionare), și dacă build-ul anterior (fără bubble/DM Sans) mergea.
