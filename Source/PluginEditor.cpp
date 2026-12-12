@@ -442,24 +442,21 @@ void FidiuSplitEQAudioProcessorEditor::updateCompact() {
 }
 
 void FidiuSplitEQAudioProcessorEditor::layoutTopBottom() {
-    int x = 266;   // brand plate occupies 0..250
+    int x = 196;   // logo plate occupies 8..178; everything else starts right after it
     auto put = [&](juce::Component& c, int w) { c.setBounds(x, 12, w, 28); x += w + 6; };
     put(bUndo, 30); put(bRedo, 30); x += 4; put(bA, 30); put(bB, 30); put(bCopy, bCopy.idealWidth() + 8);
-    // Mini mode (or a narrow window): the "All bands" button gives way; Help and the gear (theme / language) always stay on the right plate
+    // Mini mode (or a narrow window): the "All bands" button gives way; the gear (theme / language) and Help always stay on the right
     const bool hideSec = miniUi || narrowUi;
     bbBands.setVisible(!hideSec); bTheme.setVisible(false); bDelta.setVisible(true);
-    // right plate: Help + gear
-    const int helpW = bHelp.idealWidth() + 10, plateW = helpW + 34 + 40;
-    const int rpx1 = rootW - 10, rpx0 = rpx1 - plateW;
-    bGear.setBounds(rpx1 - 12 - 28, 12, 28, 28); bHelp.setBounds(bGear.getX() - 4 - helpW, 12, helpW, 28); bTheme.setBounds(bGear.getBounds());
-    plateRight = { rpx0, -2, plateW, kTop - 4 + 2 };
-    int rightStart = rpx0 - 12;
-    {   // preset plate: narrower, centred on the window when there is room, otherwise squeezed between the left group and the right plate
-        const int leftEnd = x + 12 + 18; const int availW = juce::jmax(150, rightStart - 18 - leftEnd);
-        const int pw = juce::jmin(240, availW); int px = (rootW - pw) / 2; px = juce::jlimit(leftEnd, juce::jmax(leftEnd, rightStart - 18 - pw), px);
+    // right group, no plates: settings gear, then Help at the very end
+    const int helpW = bHelp.idealWidth() + 10;
+    bHelp.setBounds(rootW - 14 - helpW, 12, helpW, 28); bGear.setBounds(bHelp.getX() - 6 - 28, 12, 28, 28); bTheme.setBounds(bGear.getBounds());
+    const int rightStart = bGear.getX() - 12;
+    {   // preset field (fine border, no plate): starts after Copy, 250 px wide when there is room
+        const int availW = juce::jmax(150, rightStart - 14 - (x + 20));
+        const int pw = juce::jmin(250, availW); const int px = x + 20;
         pPrev.setBounds(px, 12, 28, 28); pName.setBounds(px + 32, 12, pw - 64, 28); pNext.setBounds(px + pw - 28, 12, 28, 28);
-        platePreset = { px - 22, -2, pw + 44, kTop - 4 + 2 };
-        chipRoomX0 = px + pw + 22 + 14; chipRoomX1 = rightStart - 6;
+        chipRoomX0 = px + pw + 18; chipRoomX1 = rightStart - 6;
     }
     int bx = 12; const int by = rootH - kBottom + 6; auto put2 = [&](juce::Component& c, int w) { c.setBounds(bx, by, w, 30); bx += w + 4; };
     put2(bbSrc, bbSrc.idealWidth() + 8); put2(bbHF, bbHF.idealWidth() + 8); put2(bDelta, bDelta.idealWidth() + 10); if (!hideSec) put2(bbBands, bbBands.idealWidth() + 8);
@@ -586,25 +583,20 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
         for (auto* c : { (juce::Component*) &bbHF, (juce::Component*) &bbBands, (juce::Component*) &bbAn, (juce::Component*) &bbGd, (juce::Component*) &bbTrack, (juce::Component*) &bbOut })
             if (c->isVisible()) g.fillRect(c->getX() - 3, rootH - kBottom + 13, 1, 16);
     }
-    {   juce::Path plate; const float x0 = 10.0f, x1 = 250.0f, y1 = (float) kTop - 4.0f; plate.startNewSubPath(x0, -2.0f); plate.lineTo(x1, -2.0f); plate.lineTo(x1, y1 - 16.0f); plate.quadraticTo(x1, y1, x1 - 16.0f, y1); plate.lineTo(x0 + 16.0f, y1); plate.quadraticTo(x0, y1, x0, y1 - 16.0f); plate.closeSubPath();
+    {   // logo plate (170 px, floating 8 px from the edge): oblique, slightly concave right side, rounded corners, a faint gold -> blue sheen (the logo's colours)
+        const float x0 = 8.0f, y0 = 4.0f, x1 = 178.0f, y1 = 48.0f, r = 10.0f, sl = 26.0f, cv = 7.0f;
+        juce::Path plate; plate.startNewSubPath(x0 + r, y0); plate.lineTo(x1 - 5.0f, y0); plate.quadraticTo(x1, y0, x1 - 0.6f, y0 + 5.0f);
+        const int n = 20; for (int k = 1; k <= (int) (n * 0.8f); ++k) { const float t = (float) k / (float) n; plate.lineTo(x1 - sl * t - cv * std::sin(juce::MathConstants<float>::pi * t), y0 + (y1 - y0) * t); }
+        { const float t = 0.8f; const float px = x1 - sl * t - cv * std::sin(juce::MathConstants<float>::pi * t), py = y0 + (y1 - y0) * t; const float cx = x1 - sl - 0.0f; plate.quadraticTo(cx, y1, cx - 11.0f, y1); juce::ignoreUnused(px, py); }
+        plate.lineTo(x0 + r, y1); plate.quadraticTo(x0, y1, x0, y1 - r); plate.lineTo(x0, y0 + r); plate.quadraticTo(x0, y0, x0 + r, y0); plate.closeSubPath();
         juce::DropShadow(juce::Colours::black.withAlpha(0.45f), 12, { 0, 3 }).drawForPath(g, plate);
-        juce::ColourGradient pg(p.panel2.brighter(p.light ? 0.0f : 0.08f), 0, 0, p.panel, 0, y1, false); g.setGradientFill(pg); g.fillPath(plate);
+        juce::ColourGradient pg(p.panel2.brighter(p.light ? 0.0f : 0.08f), 0, y0, p.panel, 0, y1, false); g.setGradientFill(pg); g.fillPath(plate);
+        { juce::Graphics::ScopedSaveState ss(g); g.reduceClipRegion(plate);
+          juce::ColourGradient sheen(p.amber.withAlpha(p.light ? 0.10f : 0.17f), x0, 0.0f, p.sky.withAlpha(0.0f), x1, 0.0f, false); sheen.addColour(0.55, p.sky.withAlpha(p.light ? 0.04f : 0.06f)); g.setGradientFill(sheen); g.fillPath(plate); }
         g.setColour(p.light ? juce::Colours::black.withAlpha(0.12f) : juce::Colours::white.withAlpha(0.10f)); g.strokePath(plate, juce::PathStrokeType(1.0f)); }
-    {   // preset plate and right plate (Pro-Q 4 style: slanted sides, hanging from the top edge)
-        auto drawPlate = [&](juce::Rectangle<int> r) {
-            if (r.isEmpty()) return; const float x0 = (float) r.getX(), x1 = (float) r.getRight(), y1 = (float) r.getBottom() - 2.0f, sl = 14.0f;
-            juce::Path pl; pl.startNewSubPath(x0, -2.0f); pl.lineTo(x1, -2.0f); pl.lineTo(x1 - sl, y1); pl.lineTo(x0 + sl, y1); pl.closeSubPath(); pl = pl.createPathWithRoundedCorners(7.0f);
-            juce::DropShadow(juce::Colours::black.withAlpha(0.40f), 10, { 0, 3 }).drawForPath(g, pl);
-            juce::ColourGradient pg(p.panel2.brighter(p.light ? 0.0f : 0.08f), 0, 0, p.panel, 0, y1, false); g.setGradientFill(pg); g.fillPath(pl);
-            g.setColour(p.light ? juce::Colours::black.withAlpha(0.12f) : juce::Colours::white.withAlpha(0.10f)); g.strokePath(pl, juce::PathStrokeType(1.0f)); };
-        drawPlate(platePreset);
-        { auto r = plateRight; r.setRight(rootW + 14); drawPlate(r); }   // the right plate runs off the window edge (its outer slant is hidden)
-    }
-    // brand: split logo + "Split EQ" + "by Fidiu Audio" + version
-    drawSplitLogo(g, { 24.0f, 7.0f, 34.0f, 34.0f });
-    g.setColour(p.text); g.setFont(uiBold(16.5f)); g.drawText("Split EQ", 68, 6, 100, 22, juce::Justification::centredLeft);
-    g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("by Fidiu Audio", 68, 27, 110, 14, juce::Justification::centredLeft);
-    g.setColour(p.text3.withAlpha(0.8f)); g.setFont(mono(9.5f)); g.drawText("v2.0.4", 68 + 82, 27, 44, 14, juce::Justification::centredLeft);   // plain text, not a pill: it must not look like a button
+    drawSplitLogo(g, { 18.0f, 11.0f, 30.0f, 30.0f });
+    g.setColour(p.text); g.setFont(uiBold(16.0f)); g.drawText("Split EQ", 56, 9, 110, 20, juce::Justification::centredLeft);
+    g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("by Fidiu Audio", 56, 28, 110, 14, juce::Justification::centredLeft);
     // coral dot on the Analyzer button: the GPU is wanted but not running (details in Analyzer > Render)
     if (plot && prefs().gpu && ! plot->glActive.load() && (glGaveUp || gl->failed.load())) { g.setColour(p.coral); g.fillEllipse((float) bbAn.getRight() - 9.0f, (float) bbAn.getY() + 3.0f, 6.0f, 6.0f); }
     // bottom bar: frequency / dB under the mouse (Pro-Q 4 style), between "All bands" and the instance name
@@ -627,6 +619,11 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
     if (building || isShuttingDown.load(std::memory_order_acquire)) return;
     { const double nowMs = juce::Time::getMillisecondCounterHiRes(); serviceGl(nowMs); watchFocus(nowMs); }
     if (!plot || !panelPtr || !meters) return;
+    {   // hidden editor (tab switched, window minimised or covered): no UI work at all, only a slow poll until it is shown again
+        const bool visible = isShowing() && getPeer() != nullptr;
+        if (!visible) { if (!slowTimer) { slowTimer = true; startTimer(120); } return; }
+        if (slowTimer) { slowTimer = false; startTimerHz(60); }
+    }
     { const auto t = plot->hoverReadout(); if (t != hoverTxt) { hoverTxt = t; if (root) root->repaint(bbBands.getRight(), bbBands.getY(), juce::jmax(0, bbInst.getX() - bbBands.getRight()), 30); } }
     plot->glActive.store(glScene());
     analyzer.setActive(prefs().anPre || prefs().anPost || prefs().anSC); analyzer.setFrozen(prefs().freeze);

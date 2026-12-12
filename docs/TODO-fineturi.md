@@ -663,3 +663,22 @@ Decizii:
 ## 22:30 - Implementat: indicator Threshold (calibrare Pro-Q) + pasul 3 toolbar
 - Level light al sliderului Threshold: scara liniara, gol la -85 dB, plin la -24 dB (masurat pe Pro-Q 4: -52 dB ~56 %, -40 ~75 %, -30 ~90 %); urcare rapida (~25 ms), mentinere ~1.8 s dupa disparitia semnalului, apoi cadere ~0.3 s (tau 100 ms). Scara pozitiei pragului (tOf) neschimbata. De confirmat in FL cu sinus 1 kHz la -30 dBFS (tinta ~90 %); daca difera, ajustez offsetul.
 - Pasul 3 (varianta prudenta): graficul NU isi muta originea; liniile verticale ale grilei se prelungesc in banda de sus (PlotComponent::drawHeaderGrid + liniile din drawGrid pornesc de sus), iar linia de margine de sub header a fost scoasa, deci graficul pare continuu sub placi. Inaltimea utila a scalei dB neschimbata.
+
+## 22:50 - About + placa logo mai ingusta (NOTAT, neimplementat)
+- Versiunea (v2.0.4) iese de pe placa cu logo si se muta intr-o sectiune noua din Help numita "About" (EN) / "Despre" (RO), care arata versiunea Split EQ.
+- Placa cu logo se restrange (fara textul de versiune; poate si fara "by Fidiu Audio" daca nu mai incape/trebuie).
+- Toate elementele din toolbar (Undo/Redo/A/B/Copy, placa preset etc.) se muta spre stanga, in spatiul eliberat; chipurile Transient/Tonal/Mask raman intre placa preset si placa dreapta.
+
+## 23:03 - Toolbar final (DESIGN APROBAT, neimplementat)
+- Doar placa logo ramane (latime ~170 px, plutitoare ~8 px de margine, toate colturile rotunjite, latura dreapta oblica si usor concava, voal auriu-albastru, logo + "Split EQ" + "by Fidiu Audio").
+- Placa de preset si placa din dreapta dispar: presetul = camp cu margine fina, `‹ nume ›`; setari (roata) apoi Help la capatul din dreapta; Undo/Redo/A/B/Copy si chipurile Transient/Tonal/Masking mutate spre stanga.
+- v2.0.4 trece in Help > About ("Despre").
+- Mockup final: logo8.png.
+
+## 23:25 - Implementat: performanta (A, B, C) + toolbar final
+- A) Cache pentru curbele benzilor (PlotComponent::bandCurve): raspunsul unei benzi se recalculeaza doar cand se schimba parametrii ei / grila de coloane / sr / HF. Inainte: toate benzile x 2 fluxuri x coloane la fiecare tick de 60 Hz (~8 ms cu 24 benzi, masurat izolat).
+- B) Repaint-ul graficului nu mai e necondiționat la 60 Hz: 60 Hz cand se misca ceva (hover, drag, animatii, dinamica live), altfel 30 Hz (CPU cu audio) sau 15 Hz (repaus / GPU).
+- C) Editor ascuns (tab schimbat, fereastra minimizata/acoperita): timer-ul UI trece la ~8 Hz si nu face nicio munca; reia la 60 Hz cand redevine vizibil.
+- D) (audio: procesorul) NU s-a facut, la cerere.
+- Toolbar: placa logo noua (170 px, plutitoare, colturi rotunjite, latura dreapta oblica concava, voal auriu-albastru, "by Fidiu Audio", fara versiune); placile de preset si dreapta eliminate; preset = camp cu margine fina; Undo/Redo/A/B/Copy + preset + chipuri mutate spre stanga; dreapta: roata setari apoi Help la capat.
+- Help: tab nou "About" / "Despre" (versiunea 2.0.4, nr. preseturi, format).

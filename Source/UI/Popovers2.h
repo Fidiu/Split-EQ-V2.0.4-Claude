@@ -110,7 +110,7 @@ class HelpPop : public PopCard {
 public:
     HelpPop() {
         bgAlpha = 0xF5;   // 96 % so the spectrum behind does not disturb reading
-        tabs.setItems({ tr("Guide", "Ghid"), tr("Mix & Mastering", "Mix & Mastering"), tr("Shortcuts", "Scurt\304\203turi") }); tabs.setSmall(true); addAndMakeVisible(tabs);
+        tabs.setItems({ tr("Guide", "Ghid"), tr("Mix & Mastering", "Mix & Mastering"), tr("Shortcuts", "Scurt\304\203turi"), tr("About", "Despre") }); tabs.setSmall(true); addAndMakeVisible(tabs);
         tabs.onChange = [this](int) { rebuild(); };
         view.setViewedComponent(&body, false); view.setScrollBarsShown(true, false); addAndMakeVisible(view);
         body.onZoom = [this](float dir) {   // Ctrl / Cmd + mouse wheel: text size 70 % .. 180 %, the reading position stays
@@ -195,13 +195,17 @@ public:
                 if (grp != last) { last = grp; body.add(grp == "mix" ? tr("MIX", "MIX") : grp == "master" ? tr("MASTERING", "MASTERING") : grp == "sound" ? tr("SOUND DESIGN & DIALOGUE", "SOUND DESIGN & DIALOG") : tr("WORKFLOW", "WORKFLOW"), {}, {}, true); }
                 body.add("", juce::String::fromUTF8(prefs().ro ? u.titleRo : u.titleEn), juce::String::fromUTF8(prefs().ro ? u.descRo : u.descEn));
             }
-        } else {
+        } else if (t == 2) {
             struct K { const char* k; const char* en; const char* ro; };
             static const K ks[] = { { "Ctrl/Cmd+Z", "Undo", "Anuleaz\304\203" }, { "Ctrl/Cmd+Y", "Redo", "Reface" }, { "Del", "Remove selected band", "\310\230terge banda selectat\304\203" }, { "Ctrl/Cmd+C / V", "Copy / paste band(s)", "Copiaz\304\203 / lipe\310\231te band\304\203" },
                 { "Shift/Cmd-click", "Multi-select bands", "Selectare multipl\304\203" }, { "Double-click", "Add band / type a value on a knob", "Adaug\304\203 band\304\203 / scrie o valoare pe knob" }, { "Ctrl + right-click", "Reset a control to its default", "Reseteaz\304\203 controlul la valoarea implicit\304\203" }, { "Scroll", "Q of the band / zoom on the axis", "Q / zoom pe ax\304\203" }, { "Space", "Demo signal (preview only)", "Semnal demo (doar preview)" },
                 { "Esc", "Leave Spectrum Grab / EQ Sketch", "Ie\310\231i din Spectrum Grab / EQ Sketch" }, { "Alt-click on a node", "Bypass that band", "Ocole\310\231te banda" }, { "Hold still (lower half)", "Spectrum Grab", "Spectrum Grab" },
                 { "Ctrl/Cmd + wheel (Help)", "Make the Help text smaller / larger", "Mic\310\231oreaz\304\203 / m\304\203re\310\231te textul din Help" } };
             for (auto& k : ks) body.add("", k.k, juce::String::fromUTF8(prefs().ro ? k.ro : k.en));
+        } else {
+            body.add("", "Fidiu Split EQ", tr("Version 2.0.4  -  by Fidiu Audio.", "Versiunea 2.0.4  -  de Fidiu Audio."));
+            body.add("", tr("Presets", "Preseturi"), juce::String((int) fidiu::getFactoryPresets().size()) + tr(" factory presets (including Templates Flat 5 / 6 / 7) plus your own user presets.", " preseturi din f\303\242brica (inclusiv Templates Flat 5 / 6 / 7) \310\231i preseturile tale.") );
+            body.add("", tr("Format", "Format"), tr("VST3, 24 bands, each with a Transient and a Tonal stream.", "VST3, 24 de benzi, fiecare cu flux Transient \310\231i Tonal."));
         }
         body.layoutFor(view.getMaximumVisibleWidth() > 0 ? view.getMaximumVisibleWidth() : kW - 28);
         repaint();

@@ -149,8 +149,15 @@ public:
         updateAnim(now);
         if (grab.on && !grab.perm && grab.leaveAt > 0 && now > grab.leaveAt && grab.hov < 0) { exitGrab(); lastGrabExit = now; }
         pushScene();
-        repaint();
+        {   // repaint budget: full rate while anything moves (pointer over the graph, drag, animations, live dynamics); otherwise 30 Hz (CPU painting with audio) or 15 Hz (idle / GPU spectrum). Param changes still show within ~70 ms
+            bool anyDyn = false; for (int i = 0; i < kNumBands && !anyDyn; ++i) anyDyn = bv[(size_t) i].on && (bv[(size_t) i].dTon || bv[(size_t) i].dNon);
+            const bool busy = drag.active() || bgPress.active || grab.on || sketch.on || hover.inside || grabA > 0.003f || prev.alpha > 0.001f || (anyDyn && snapData.hasAudio)
+                              || std::abs(tgtR - curRange) > 0.0f || compactMix != (compactWant ? 1.0f : 0.0f);
+            const int every = busy ? 1 : (glActive.load() ? 4 : (snapData.hasAudio ? 2 : 4));
+            if (++repaintDiv >= every) { repaintDiv = 0; repaint(); }
+        }
     }
+    int repaintDiv = 0;
 
     // =================================== layout ===================================
     void resized() override { allocCols(); }
@@ -462,6 +469,7 @@ private:
         calcColF();
     }
     void calcColF() {
+        for (auto& a : curveKey) for (auto& k : a) k.valid = false;   // the column grid changed: every cached band curve is stale
         const auto p = P(); colF.resize((size_t) cols); tiltA.resize((size_t) cols);
         for (int i = 0; i < cols; ++i) {
             colF[(size_t) i] = fOf(p.getX() + (float) i * kStep);
@@ -549,6 +557,19 @@ private:
         return eq::magDb(b.type, b.freq, b.q, g, b.slope, f, hfAnalog(), sr());
     }
     bool cleanMain() const { return prefs().showT && prefs().showN && ps.g.audition.getInt() == 0; }
+    // Per-band static response cache: the response of a band only changes when its own parameters (or the column grid, sample rate, HF mode) change,
+    // so it is computed once and re-used on every 60 Hz tick (before, every tick re-evaluated bands x 2 streams x columns, ~8 ms with 24 bands).
+    struct CurveKey { bool valid = false; int type = 0, slope = 0, cols = 0; double freq = 0, q = 0, g = 0, sr = 0; bool hf = false; };
+    std::array<std::array<CurveKey, 2>, kNumBands> curveKey{}; std::array<std::array<std::vector<float>, 2>, kNumBands> curveBuf;
+    const std::vector<float>& bandCurve(int bi, int st, const BV& b, bool hf, double sr) {
+        const double g = st == 0 ? b.tG : b.nG; auto& k = curveKey[(size_t) bi][(size_t) st]; auto& buf = curveBuf[(size_t) bi][(size_t) st];
+        const bool same = k.valid && k.type == b.type && k.slope == b.slope && k.cols == cols && k.freq == b.freq && k.q == b.q && k.g == g && k.sr == sr && k.hf == hf && (int) buf.size() == cols;
+        if (!same) {
+            buf.resize((size_t) cols); for (int i = 0; i < cols; ++i) buf[(size_t) i] = (float) bandDbAt(b, colF[(size_t) i], st);
+            k = { true, b.type, b.slope, cols, b.freq, b.q, g, sr, hf };
+        }
+        return buf;
+    }
     void computeCurves() {
         std::fill(curT.begin(), curT.end(), 0.0f); std::fill(curN.begin(), curN.end(), 0.0f); std::fill(liveT.begin(), liveT.end(), 0.0f); std::fill(liveN.begin(), liveN.end(), 0.0f); std::fill(liveC.begin(), liveC.end(), 0.0f);
         const bool hf = hfAnalog(); const double s = sr();
@@ -559,12 +580,14 @@ private:
                 auto& arr = st == 0 ? curT : curN; auto& lv = (combB && st == 0) ? liveC : (st == 0 ? liveT : liveN);
                 const double gr = st == 0 ? b.grT : b.grN; const bool dyn = (st == 0 ? b.dTon : b.dNon) && std::abs(gr) > 0.05 && !(combB && st == 1);
                 const double g = st == 0 ? b.tG : b.nG;
+                const auto& st_ = bandCurve(bi, st, b, hf, s);
                 for (int i = 0; i < cols; ++i) {
-                    const double f = colF[(size_t) i]; const double m = bandDbAt(b, f, st);
-                    arr[(size_t) i] += (float) m;
+                    const float m = st_[(size_t) i];
+                    arr[(size_t) i] += m;
                     if (dyn) {
+                        const double f = colF[(size_t) i];
                         const double m2 = hasGain(b.type) ? eq::magDb(b.type, b.freq, b.q, g + gr, b.slope, f, hf, s) : eq::magDb(0, b.freq, b.q, gr, b.slope, f, hf, s);
-                        lv[(size_t) i] += (float) (m2 - (hasGain(b.type) ? m : 0.0));
+                        lv[(size_t) i] += (float) (m2 - (hasGain(b.type) ? (double) m : 0.0));
                     }
                 }
             }

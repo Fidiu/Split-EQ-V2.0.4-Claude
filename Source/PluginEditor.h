@@ -25,6 +25,7 @@ public:
     void resized() override;
     void mouseDown(const juce::MouseEvent&) override;
 
+    bool slowTimer = false;   // true while the editor is hidden: the 60 Hz UI timer runs at ~8 Hz and does nothing
     int chipsRight = 0; bool chipsInBar = false; int chipRoomX0 = 0, chipRoomX1 = 0; juce::Rectangle<int> platePreset, plateRight;
     static constexpr int kW = 1180, kH = 656, kMinW = 760, kMinH = 360, kTop = 52, kBottom = 42, kRail = 60;   // kW/kH = default size; the window is freely resizable, chrome keeps its pixel size
     int rootW = kW, rootH = kH;                     // current size of the root (== editor size, scale is always 1)
