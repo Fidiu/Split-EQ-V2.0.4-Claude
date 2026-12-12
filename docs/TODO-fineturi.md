@@ -650,3 +650,16 @@ Decizii:
 - Fullscreen / size ramane in bara de jos (nu s-a mutat).
 - Pasul 3 (grafic pana la y=0 sub placi) NU e facut; asteapta confirmare dupa FL.
 - 21:25 Corectie: placa preset max 240 px (era 300) ca sa incapa chipurile Transient/Tonal/Mask in bara de sus la ~1350 px latime; Solo apare doar cand exista solo activ (ca inainte).
+
+## 21:38 - Limita ▲▼ pe grafic (NOTAT, neimplementat)
+- Markerul de range (▲▼, gain +- range) de pe grafic nu trebuie sa depaseasca +30 dB / -30 dB: pozitia lui se limiteaza la [-30, +30] dB (acum se limiteaza doar la curRange*8 in PlotComponent.h, dynInd, yCap).
+
+## 21:55 - Implementat: introducere valoare, stergere preseturi, limita ▲▼
+- Dublu-click = camp cu valoarea CURENTA (niciodata o eticheta gen "Auto"); Enter aplica; ESC sau click in afara campului ANULEAZA (FKnob, FGainKnob, NodeBubble).
+- Stergere preseturi user: meniul de preseturi > User > "Sterge..." (lista, cu confirmare) si click dreapta pe un preset user in browser > "Sterge" (cu confirmare). Click dreapta pe un preset din fabrica nu face nimic. FidiuSplitEQAudioProcessor::deleteUserPreset accepta doar fisiere .xml din folderul user.
+- Marker ▲▼ pe grafic limitat la +-30 dB.
+- Help Preseturi actualizat EN+RO.
+
+## 22:30 - Implementat: indicator Threshold (calibrare Pro-Q) + pasul 3 toolbar
+- Level light al sliderului Threshold: scara liniara, gol la -85 dB, plin la -24 dB (masurat pe Pro-Q 4: -52 dB ~56 %, -40 ~75 %, -30 ~90 %); urcare rapida (~25 ms), mentinere ~1.8 s dupa disparitia semnalului, apoi cadere ~0.3 s (tau 100 ms). Scara pozitiei pragului (tOf) neschimbata. De confirmat in FL cu sinus 1 kHz la -30 dBFS (tinta ~90 %); daca difera, ajustez offsetul.
+- Pasul 3 (varianta prudenta): graficul NU isi muta originea; liniile verticale ale grilei se prelungesc in banda de sus (PlotComponent::drawHeaderGrid + liniile din drawGrid pornesc de sus), iar linia de margine de sub header a fost scoasa, deci graficul pare continuu sub placi. Inaltimea utila a scalei dB neschimbata.

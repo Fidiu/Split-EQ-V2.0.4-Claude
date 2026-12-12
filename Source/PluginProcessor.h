@@ -85,6 +85,7 @@ public:
     void refreshUserPresetCount();
     bool saveUserPreset(const juce::String& presetName);
     bool loadUserPreset(const juce::File& file);
+    bool deleteUserPreset(const juce::File& file);   // only files inside the user presets folder (never a factory preset)
     juce::String getActivePresetDisplayName() const { return activePresetDisplayName; }
     bool isPresetModified() const noexcept;
     juce::String getFormattedPresetDisplayName() const;

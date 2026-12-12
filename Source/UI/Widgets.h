@@ -637,7 +637,9 @@ private:
     }
     void startEdit() {
         const float v = cfg.param.get();
-        editor.setText(cfg.fmt ? cfg.fmt(v).upToFirstOccurrenceOf(" ", false, false).replace(juce::String::fromUTF8("\342\210\222"), "-") : juce::String(v, 2), false);
+        auto cur = cfg.fmt ? cfg.fmt(v).upToFirstOccurrenceOf(" ", false, false).replace(juce::String::fromUTF8("\342\210\222"), "-") : juce::String(v, 2);
+        if (cur.isEmpty() || !(cur.containsAnyOf("0123456789"))) cur = juce::String(v, 2);   // never show a label such as "Auto": the field always starts with the current number
+        editor.setText(cur, false);
         editor.setVisible(true); editor.grabKeyboardFocus(); editor.selectAll(); repaint();
     }
     void finishEdit(bool apply) {
@@ -656,7 +658,7 @@ private:
     void deferFinish(bool apply) { juce::Component::SafePointer<FKnob> sp(this); juce::MessageManager::callAsync([sp, apply] { if (sp != nullptr) sp->finishEdit(apply); }); }
     void textEditorReturnKeyPressed(juce::TextEditor&) override { deferFinish(true); }
     void textEditorEscapeKeyPressed(juce::TextEditor&) override { deferFinish(false); }
-    void textEditorFocusLost(juce::TextEditor&) override { deferFinish(true); }
+    void textEditorFocusLost(juce::TextEditor&) override { deferFinish(false); }   // a click outside the field cancels the entry (the value returns to the current one)
 };
 
 // ----------------------------------------------------------------------------------------------

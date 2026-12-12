@@ -734,6 +734,11 @@ void FidiuSplitEQAudioProcessor::refreshUserPresetCount() {
     cachedUserPresetCount.store(getUserPresetFiles().size(), std::memory_order_relaxed);
 }
 
+bool FidiuSplitEQAudioProcessor::deleteUserPreset(const juce::File& f) {
+    if (f.getFileExtension().toLowerCase() != ".xml" || f.getParentDirectory() != getUserPresetsDir() || !f.existsAsFile()) return false;
+    const bool ok = f.deleteFile(); refreshUserPresetCount(); return ok;
+}
+
 bool FidiuSplitEQAudioProcessor::saveUserPreset(const juce::String& presetName) {
     const auto trimmed = presetName.trim();
     const auto safeName = juce::File::createLegalFileName(trimmed);

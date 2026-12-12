@@ -181,7 +181,7 @@ private:
     void deferFinish(bool apply) { juce::Component::SafePointer<FGainKnob> sp(this); juce::MessageManager::callAsync([sp, apply] { if (sp != nullptr) sp->finishEdit(apply); }); }
     void textEditorReturnKeyPressed(juce::TextEditor&) override { deferFinish(true); }
     void textEditorEscapeKeyPressed(juce::TextEditor&) override { deferFinish(false); }
-    void textEditorFocusLost(juce::TextEditor&) override { deferFinish(true); }
+    void textEditorFocusLost(juce::TextEditor&) override { deferFinish(false); }   // click outside = cancel
 };
 
 // ----------------------------------------------------------------------------------------------
@@ -206,10 +206,13 @@ public:
 
     void refresh() {
         const float v = cfg.thresh.get(); const bool a = cfg.autoP.getBool(); const float gr = cfg.grFn ? cfg.grFn() : 0.0f;
-        // display ballistics (Pro-Q 4 feel): the level light rises over ~40 ms and falls over ~150 ms; only the indicator is smoothed, never the detector
+        // display ballistics (Pro-Q 4 feel): only the indicator is smoothed, never the detector
         const float raw = cfg.levelFn ? cfg.levelFn() : -120.0f; const double now = juce::Time::getMillisecondCounterHiRes();
         const float dt = lastRefMs > 0.0 ? (float) juce::jlimit(1.0, 100.0, now - lastRefMs) : 16.0f; lastRefMs = now;
-        const float tau = raw > smLv ? 40.0f : 150.0f; smLv = smLv < -200.0f ? raw : smLv + (raw - smLv) * (1.0f - std::exp(-dt / tau));
+        // measured on Pro-Q 4 (constant tone): instant rise, the light then HOLDS ~1.8 s after the signal drops and falls in ~0.3 s
+        if (smLv < -200.0f) { smLv = raw; holdUntil = now; }
+        else if (raw >= smLv - 1.0f) { smLv += (raw - smLv) * (1.0f - std::exp(-dt / 25.0f)); holdUntil = now + 1800.0; }
+        else if (now > holdUntil) smLv += (raw - smLv) * (1.0f - std::exp(-dt / 100.0f));
         const float lv = smLv;
         if (v != lastV || a != lastA || std::abs(lv - lastLv) > 0.4f || std::abs(gr - lastGr) > 0.04f) { lastV = v; lastA = a; lastLv = lv; lastGr = gr; repaint(); }
     }
@@ -235,8 +238,8 @@ public:
         auto grad = [&](float y0, float y1) {
             juce::ColourGradient cg(p.coral.darker(0.55f), 0.0f, y0, p.green.darker(0.45f), 0.0f, y1, false);
             cg.addColour(0.12, p.amber.darker(0.15f)); cg.addColour(0.40, p.green.brighter(0.05f).interpolatedWith(p.amber, 0.35f)); cg.addColour(0.65, p.green); return cg; };
-        if (lv > -89.0f) {   // level light, from the bottom up to the detector level
-            const float yl = tube.getY() + 3.0f + (tube.getHeight() - 6.0f) * tOf(lv);
+        if (lv > -84.0f) {   // level light, from the bottom up to the detector level: linear, empty at -85 dB, full at -24 dB (measured on Pro-Q 4, ~1.5 px per dB)
+            const float yl = tube.getY() + 3.0f + (tube.getHeight() - 6.0f) * (1.0f - juce::jlimit(0.0f, 1.0f, (lv + 85.0f) / 61.0f));
             auto lr = juce::Rectangle<float>(tube.getX() + 2.0f, yl, tube.getWidth() - 4.0f, tube.getBottom() - 2.0f - yl);
             if (lr.getHeight() > 1.0f && tube.getHeight() - 6.0f >= 1.0f) {
                 g.setGradientFill(grad(tube.getY() + 2.0f, tube.getBottom() - 2.0f)); g.fillRoundedRectangle(lr, 3.0f);
@@ -273,7 +276,7 @@ public:
         setFromT(t, e.mods.isShiftDown()); if (cfg.onCommit) cfg.onCommit();
     }
 private:
-    bool dragging = false; float lastV = -1e9f, lastLv = -1e9f, lastGr = -1e9f, smLv = -1000.0f; double lastRefMs = 0.0; bool lastA = false;
+    bool dragging = false; float lastV = -1e9f, lastLv = -1e9f, lastGr = -1e9f, smLv = -1000.0f; double lastRefMs = 0.0, holdUntil = 0.0; bool lastA = false;
     void apply(const juce::MouseEvent& e) {
         const float t = ((float) e.y - ((float) kTubeTop + 3.0f)) / ((float) kTubeH - 6.0f);
         setFromT(t, e.mods.isShiftDown());

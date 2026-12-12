@@ -575,10 +575,10 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
     // top bar
     // Pro-Q style floating header: no bar, controls sit directly on the page; the brand hangs from the top as a plate.
     juce::ColourGradient tg(p.page.withAlpha(0.0f), 0, (float) kTop - 10, p.page.withAlpha(0.0f), 0, (float) kTop, false); juce::ignoreUnused(tg);
+    if (plot) plot->drawHeaderGrid(g, (float) kTop);   // graph divisions continue under the toolbar
     {   // Pro-Q 4 style header and footer strips: slightly lifted, with a fine edge line towards the plot
         const float lift = p.light ? 0.0f : 0.05f;
         juce::ColourGradient hg(p.panel2.brighter(lift).withAlpha(0.55f), 0, 0, p.page.withAlpha(0.0f), 0, (float) kTop, false); g.setGradientFill(hg); g.fillRect(0, 0, rootW, kTop);
-        g.setColour(p.line.withAlpha(0.55f)); g.fillRect(0, kTop - 1, rootW, 1);
         juce::ColourGradient fg(p.page.withAlpha(0.0f), 0, (float) (rootH - kBottom), p.panel2.brighter(lift).withAlpha(0.55f), 0, (float) rootH, false); g.setGradientFill(fg); g.fillRect(0, rootH - kBottom, rootW, kBottom);
         g.setColour(p.line.withAlpha(0.55f)); g.fillRect(0, rootH - kBottom, rootW, 1);
         // thin dividers between the footer groups
@@ -802,6 +802,10 @@ void FidiuSplitEQAudioProcessorEditor::showPresetMenu() {
     {   juce::PopupMenu um; const auto files = proc.getUserPresetFiles();
         for (auto& f : files) um.addItem(f.getFileNameWithoutExtension(), true, false, [sp, f] { if (sp == nullptr) return; sp->proc.loadUserPreset(f); if (sp->panelPtr) sp->panelPtr->rebind(); sp->commit(); });
         if (files.isEmpty()) um.addItem(tr("(no user presets yet)", "(\303\256nc\304\203 niciun preset al t\304\203u)"), false, false, nullptr);
+        if (!files.isEmpty()) {   // delete a user preset (factory presets are never listed here)
+            juce::PopupMenu dm;
+            for (auto& f : files) dm.addItem(f.getFileNameWithoutExtension(), true, false, [sp, f] { if (sp == nullptr) return; fidiu::ui::confirmDeleteUserPreset(sp->proc, f, sp->getLookAndFeel(), [sp] { if (sp != nullptr) sp->repaint(); }); });
+            um.addSeparator(); um.addSubMenu(tr("Delete...", "\310\230terge..."), dm, true); }
         m.addSubMenu(tr("User", "Utilizator"), um, true); }
     m.addItem(tr("Browse / Search...", "R\304\203sfoie\310\231te / Caut\304\203..."), true, false, [sp] { if (sp != nullptr) sp->showPop(7, sp->pName); });
     m.addSeparator();

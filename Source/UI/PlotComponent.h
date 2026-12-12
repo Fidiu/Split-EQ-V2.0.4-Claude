@@ -860,10 +860,10 @@ private:
         for (int dec = (int) std::floor(std::log10(VF0)); dec <= (int) std::ceil(std::log10(VF1)); ++dec)
             for (int m = 1; m < 10; ++m) {
                 const double f = m * std::pow(10.0, dec); if (f < VF0 || f > VF1 || f > 20000.5) continue;   // no divisions above 20 kHz
-                const float x = std::round(xOf(f)) + 0.5f; g.setColour(m == 1 ? pl.grid2 : pl.grid); g.drawLine(x, p.getY(), x, p.getBottom(), 1.0f);
+                const float x = std::round(xOf(f)) + 0.5f; g.setColour(m == 1 ? pl.grid2 : pl.grid); g.drawLine(x, 0.0f, x, p.getBottom(), 1.0f);   // the vertical divisions run up under the header, like Pro-Q 4
                 if (f >= 20.0 && (m == 1 || m == 2 || m == 5 || span < 4)) { g.setColour(axisCol); g.drawText(f >= 1000 ? juce::String(f / 1000.0, 0) + "k" : juce::String((int) f), juce::Rectangle<float>(x - 20, axisY - 7, 40, 14), juce::Justification::centred); }
             }
-        if (15.0 >= VF0 && 15.0 <= VF1) { const float x = std::round(xOf(15.0)) + 0.5f; g.setColour(pl.grid); g.drawLine(x, p.getY(), x, p.getBottom(), 1.0f); }   // extra division at 15 Hz (no label, like Pro-Q 4)
+        if (15.0 >= VF0 && 15.0 <= VF1) { const float x = std::round(xOf(15.0)) + 0.5f; g.setColour(pl.grid); g.drawLine(x, 0.0f, x, p.getBottom(), 1.0f); }   // extra division at 15 Hz (no label, like Pro-Q 4)
         const float zy = std::round(yOf(0.0)) + 0.5f; g.setColour(juce::Colour(0x598ca0ff)); g.drawLine(p.getX(), zy, p.getRight(), zy, 1.0f);
         if (hover.inside && !drag.active()) {
             const double f = fOf(hover.x); const auto t = prefs().piano ? noteName(f) : fmtHz(f);
@@ -873,6 +873,16 @@ private:
         }
     }
 public:
+    // The same vertical divisions drawn in the header band above the plot (the editor calls this with the origin at the top of the window), so the graph reads as running under the toolbar
+    void drawHeaderGrid(juce::Graphics& g, float h) const {
+        const auto& pl = pal();
+        for (int dec = (int) std::floor(std::log10(VF0)); dec <= (int) std::ceil(std::log10(VF1)); ++dec)
+            for (int m = 1; m < 10; ++m) {
+                const double f = m * std::pow(10.0, dec); if (f < VF0 || f > VF1 || f > 20000.5) continue;
+                const float x = std::round(xOf(f)) + 0.5f; g.setColour(m == 1 ? pl.grid2 : pl.grid); g.drawLine(x, 0.0f, x, h, 1.0f);
+            }
+        if (15.0 >= VF0 && 15.0 <= VF1) { const float x = std::round(xOf(15.0)) + 0.5f; g.setColour(pl.grid); g.drawLine(x, 0.0f, x, h, 1.0f); }
+    }
     // Combined node (default): one yellow node, Transient and Tonal move together. Dragging its small diamond / dot, or "Split" in the menu, separates the two.
     bool combinedBV(const BV& b) const noexcept { return hasGain(b.type) && prefs().showT && prefs().showN && !b.split && std::abs(b.tG - b.nG) < 0.05; }
     bool isCombined(int bi) const noexcept { return bi >= 0 && bi < kNumBands && bv[(size_t) bi].placed && combinedBV(bv[(size_t) bi]); }
@@ -935,7 +945,7 @@ private:
             // selected band: Pro-Q-style range marker (small up / down triangles) at the dynamic limit (gain +- range)
             if (selected) {
                 const double dir = rngS < 0.0 ? -1.0 : 1.0;   // compression pulls the gain down, expansion pushes it up
-                const float yCap = yOf(std::clamp(gStat + dir * rng, -curRange * 8.0, curRange * 8.0));
+                const float yCap = yOf(std::clamp(gStat + dir * rng, -30.0, 30.0));
                 if (finXY(h.x, yCap)) { g.setColour(juce::Colour(0xffF0F0F5).withAlpha(0.9f)); juce::Path up, dn; up.addTriangle(h.x - 3.5f, yCap - 0.8f, h.x + 3.5f, yCap - 0.8f, h.x, yCap - 6.0f); dn.addTriangle(h.x - 3.5f, yCap + 0.8f, h.x + 3.5f, yCap + 0.8f, h.x, yCap + 6.0f); g.fillPath(up); g.fillPath(dn); }
             }
         };
