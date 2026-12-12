@@ -11,6 +11,11 @@ namespace fidiu::ui {
 
 inline Palette& pal() { static Palette p = makePalette(kDefaultThemeIndex); return p; }
 
+// ---- Knob drag feel (measured on Pro-Q 4): frequency / Q style (log) parameters move 0.035 octave per pixel, a gain knob moves (display range / 214) dB per pixel
+// (0.014 dB per pixel on the 3 dB scale), every other parameter takes 285 px for its full travel; Shift = 6 x finer.
+inline std::atomic<float> gDisplayRange{ 12.0f };   // the EQ display range in dB, set by the plot on every tick (read by the gain knobs)
+constexpr float kDragOctPerPx = 0.035f, kDragNormPx = 285.0f, kDragGainPx = 214.0f, kDragFine = 1.0f / 6.0f;
+
 // ---- every PopupMenu of the plug-in goes through showMenuIn(): the menu is a CHILD of the editor (never a separate native Win32 window over the OpenGL HWND) and
 // a counter tells the editor that a menu is open (no GL frame is requested by the 60 Hz timer meanwhile). The counter is trivially destructible (safe at DLL unload);
 // a timestamp guard makes a lost close-callback harmless (the flag expires after 60 s).
@@ -84,7 +89,7 @@ public:
         setColour(juce::TextButton::buttonColourId, p.panel2);
         setColour(juce::TextButton::textColourOffId, p.text);
     }
-    juce::Font getPopupMenuFont() override { return uiSemi(13.5f); }
+    juce::Font getPopupMenuFont() override { return uiSemi(15.0f); }
     // frosted-glass tooltips (same family as the popovers); wrapped at 320 px
     static juce::TextLayout tipLayout(const juce::String& text, float maxW) {
         juce::AttributedString a; a.setJustification(juce::Justification::topLeft); a.append(text, uiSemi(11.5f), pal().text);
@@ -120,23 +125,23 @@ public:
         auto r = area.reduced(4, 1);
         if (isHighlighted && isActive) { g.setColour(p.raise); g.fillRoundedRectangle(r.toFloat(), 5.0f); }
         g.setColour(!isActive ? p.text3 : (textColour ? *textColour : p.text));
-        g.setFont(uiSemi(iconRow ? 14.0f : 13.5f));
+        g.setFont(uiSemi(iconRow ? 15.5f : 15.0f));
         auto tr = r.reduced(8, 0);
         if (isTicked) { g.setColour(p.sky); g.drawText(juce::String::fromUTF8("\342\234\223"), tr.removeFromLeft(14), juce::Justification::centredLeft); }
         else tr.removeFromLeft(14);
         if (icon != nullptr) { const int iw = iconRow ? 42 : 30; icon->drawWithin(g, tr.removeFromLeft(iw).toFloat().reduced(iconRow ? 4.0f : 2.0f, 2.0f), juce::RectanglePlacement::centred, 1.0f); }
         g.setColour(!isActive ? p.text3 : p.text);
         g.drawText(label, tr, juce::Justification::centredLeft);
-        if (shortcutKeyText.isNotEmpty()) { g.setColour(p.text3); g.setFont(mono(10.5f)); g.drawText(shortcutKeyText, tr, juce::Justification::centredRight); }
+        if (shortcutKeyText.isNotEmpty()) { g.setColour(p.text3); g.setFont(mono(11.5f)); g.drawText(shortcutKeyText, tr, juce::Justification::centredRight); }
         if (hasSubMenu) { g.setColour(p.text2); g.drawText(">", tr, juce::Justification::centredRight); }
     }
     void getIdealPopupMenuItemSize(const juce::String& text, bool isSeparator, int standardMenuItemHeight, int& idealWidth, int& idealHeight) override {
         if (isSeparator) { idealWidth = 50; idealHeight = 7; return; }   // 1 px rule with 3 px above and below
         if (text.startsWithChar('\x01')) {                                 // filter-type rows: icon 34 x 20 px, text 13 px, rows 28 px
-            idealHeight = 30; idealWidth = (int) uiSemi(14.0f).getStringWidthFloat(text.substring(1)) + 38 + 12; return;
+            idealHeight = 32; idealWidth = (int) uiSemi(15.5f).getStringWidthFloat(text.substring(1)) + 38 + 12; return;
         }
-        idealHeight = 24;                                                  // compact rows
-        idealWidth = (int) uiSemi(13.5f).getStringWidthFloat(text) + 38;   // text + check / arrow gutters only: no empty space on the right
+        idealHeight = 27;                                                  // compact rows
+        idealWidth = (int) uiSemi(15.0f).getStringWidthFloat(text) + 40;   // text + check / arrow gutters only: no empty space on the right
         juce::ignoreUnused(standardMenuItemHeight);
     }
     void drawScrollbar(juce::Graphics& g, juce::ScrollBar&, int x, int y, int w, int h, bool isVertical, int thumbStart, int thumbSize, bool, bool) override {
@@ -564,17 +569,20 @@ public:
     void mouseEnter(const juce::MouseEvent&) override { armBalloon(); }
     void mouseExit(const juce::MouseEvent&) override { if (!dragging && cfg.balloon) cfg.balloon->release(this); }
     void mouseDown(const juce::MouseEvent& e) override {
+        if (e.mods.isPopupMenu() && e.mods.isCtrlDown()) { resetToDefault(); return; }   // Ctrl + right-click = back to the default value
         if (e.mods.isPopupMenu()) { hostParamMenu(*this, cfg.param, e.getPosition(), [this] { startEdit(); }); return; }
         if (cfg.autoParam.valid() && !cfg.centreAuto && e.y > getHeight() - 14) { cfg.autoParam.toggle(); if (cfg.onCommit) cfg.onCommit(); repaint(); return; }
         if (e.mods.isAltDown() || e.mods.isCommandDown()) { if (cfg.centreAuto) { cfg.autoParam.commitBool(true); if (cfg.onCommit) cfg.onCommit(); repaint(); return; } const float o = cfg.param.get(); cfg.param.reset(); if (cfg.onChanged) cfg.onChanged(o, cfg.param.get()); if (cfg.onCommit) cfg.onCommit(); return; }
-        dragging = true; startY = e.y; startN = cfg.centreAuto && cfg.autoParam.valid() && cfg.autoParam.getBool() ? 0.5f : cfg.param.norm(); startV = cfg.param.get(); cfg.param.begin();
+        dragging = true; startY = e.y; lastY = e.y; startN = cfg.centreAuto && cfg.autoParam.valid() && cfg.autoParam.getBool() ? 0.5f : cfg.param.norm(); startV = cfg.param.get(); accN = startN; accV = startV; cfg.param.begin();
         if (cfg.autoParam.valid() && !cfg.centreAuto && cfg.autoParam.getBool()) { cfg.autoParam.commitBool(false); }
     }
     void mouseDrag(const juce::MouseEvent& e) override {
         if (!dragging) return;
-        const float sens = e.mods.isShiftDown() ? 700.0f : 170.0f;
+        const float d = (float) (lastY - e.y) * (e.mods.isShiftDown() ? kDragFine : 1.0f); lastY = e.y;
         const float old = cfg.param.get();
-        applyNorm(startN + (float) (startY - e.y) / sens);
+        const bool logDrag = !cfg.centreAuto && cfg.param.valid() && cfg.param.lo() > 0.0f && cfg.param.hi() / cfg.param.lo() >= 100.0f;   // frequency, Q, attack, release ...
+        if (logDrag) { accV = juce::jlimit(cfg.param.lo(), cfg.param.hi(), accV * std::pow(2.0f, d * kDragOctPerPx)); cfg.param.set(accV); }
+        else { accN = juce::jlimit(0.0f, 1.0f, accN + d / kDragNormPx); applyNorm(accN); }
         if (cfg.onChanged) cfg.onChanged(old, cfg.param.get());
     }
     void mouseUp(const juce::MouseEvent&) override { if (dragging) { dragging = false; cfg.param.end(); if (cfg.onCommit) cfg.onCommit(); if (cfg.balloon && !isMouseOver(true)) cfg.balloon->release(this); } }
@@ -582,9 +590,7 @@ public:
     void cancelInteraction() { if (dragging) { dragging = false; cfg.param.end(); } }
     void mouseDoubleClick(const juce::MouseEvent& e) override {
         if (cfg.autoParam.valid() && !cfg.centreAuto && e.y > getHeight() - 14) return;
-        if (cfg.centreAuto && cfg.autoParam.valid()) cfg.autoParam.commitBool(true);   // double-click = back to the default: Auto for the centre-Auto knobs, otherwise the default value
-        else { const float o = cfg.param.get(); cfg.param.reset(); if (cfg.onChanged) cfg.onChanged(o, cfg.param.get()); }
-        if (cfg.onCommit) cfg.onCommit(); repaint();
+        startEdit();   // double-click = type a value (reset to default is Ctrl + right-click, or Alt / Cmd + click)
     }
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override {
         const float old = cfg.param.get();
@@ -594,6 +600,11 @@ public:
         if (cfg.onCommit) cfg.onCommit();
     }
 private:
+    void resetToDefault() {   // back to the default: Auto for the centre-Auto knobs, otherwise the default value
+        if (cfg.centreAuto && cfg.autoParam.valid()) cfg.autoParam.commitBool(true);
+        else { const float o = cfg.param.get(); cfg.param.reset(); if (cfg.onChanged) cfg.onChanged(o, cfg.param.get()); }
+        if (cfg.onCommit) cfg.onCommit(); repaint();
+    }
     // centreAuto knobs: within +-1 % of the centre = Auto (parameter untouched); anywhere else = manual
     void applyNorm(float n) {
         n = juce::jlimit(0.0f, 1.0f, n);
@@ -604,7 +615,7 @@ private:
         }
         cfg.param.setNorm(n);
     }
-    juce::TextEditor editor; bool dragging = false; int startY = 0; float startN = 0, startV = 0, lastV = -1e9f; bool lastAuto = false, lastEn = true;
+    juce::TextEditor editor; bool dragging = false; int startY = 0, lastY = 0; float accN = 0, accV = 0, startN = 0, startV = 0, lastV = -1e9f; bool lastAuto = false, lastEn = true;
     void armBalloon() {
         if (!cfg.balloon || !cfg.inspector) return;
         cfg.balloon->arm(this, ringRect(), [this] {

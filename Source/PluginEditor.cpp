@@ -26,7 +26,7 @@ void FidiuSplitEQAudioProcessorEditor::Meters::paint(juce::Graphics& g) {
     const float top = yOf(0.0f), bot = yOf(-200.0f);
     // 0 .. -120 dB: exactly the analyzer axis; -120 .. -130 dB: the last stretch down to the bottom of the column
     for (int i = 0; i < 4; ++i) {
-        const bool outM = i >= 2; const float bw = 7.0f; const float x = 4.0f + (float) i * 8.0f + (outM ? 6.0f : 0.0f); /* 2+2 equal bars, full analyzer height */ auto tr = juce::Rectangle<float>(x, top, bw, bot - top);
+        const bool outM = i >= 2; const float bw = 6.0f; const float x = 5.0f + (float) i * 7.0f + (outM ? 6.0f : 0.0f); /* 2+2 equal bars, full analyzer height */ auto tr = juce::Rectangle<float>(x, top, bw, bot - top);
         g.setColour(juce::Colours::black.withAlpha(pl.light ? 0.08f : 0.35f)); g.fillRoundedRectangle(tr, 2.0f);
         const float y = yOf(v[i]); juce::ColourGradient gr(pl.coral, 0, yOf(0.0f), pl.green, 0, yOf(-30.0f), false); gr.addColour(0.35, pl.amber);
         g.setGradientFill(gr); g.fillRoundedRectangle(juce::Rectangle<float>(x, y, bw, bot - y), 2.0f);
@@ -295,6 +295,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
         return cur > (int) pr[m] ? juce::String(cur) + " dB" : juce::String(n[m]); });
     bRange.onClick = [this] { juce::PopupMenu m; static const char* n[5] = { "Auto", "3 dB", "6 dB", "12 dB", "30 dB" };
         for (int i = 0; i < 5; ++i) m.addItem(n[i], true, prefs().rangeMode == i, [i] { prefs().rangeMode = i; prefs().save(); });
+        m.addSeparator(); m.addItem(tr("Auto-Adjust Display Range", "Ajustare automat\304\203 a scalei"), true, prefs().autoRange, [] { prefs().autoRange = ! prefs().autoRange; prefs().save(); });
         fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&bRange)); };
     bSketch.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::pencil(g, r, c); }); bSketch.onClick = [this] { if (plot) plot->setSketch(!plot->sketchOn()); };
     bPiano.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::piano(g, r, c); }); bPiano.onClick = [this] { if (plot) { plot->togglePiano(); layoutRoot(); } };
@@ -346,7 +347,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     bCopy.setTooltip(tr("Copies the active settings to the other A/B slot.", "Copiaz\304\203 set\304\203rile active \303\256n cel\304\203lalt slot A/B."));
     pPrev.setTooltip(tr("Previous preset.", "Presetul anterior."));
     pNext.setTooltip(tr("Next preset.", "Presetul urm\304\203tor."));
-    pName.setTooltip(tr("Browse the 301 presets by category, or save your own.", "R\304\203sfoie\310\231te cele 301 preseturi pe categorii sau salveaz\304\203 unul propriu."));
+    pName.setTooltip(tr("Browse the 304 presets by category, or save your own.", "R\304\203sfoie\310\231te cele 304 preseturi pe categorii sau salveaz\304\203 unul propriu."));
     bReset.setTooltip(tr("Loads Fidiu Default: every parameter reset for unity pass-through (Input = Output).", "\303\216ncarc\304\203 Fidiu Default: to\310\233i parametrii reseta\310\233i, semnalul de ie\310\231ire este identic cu cel de intrare."));
     bDelta.setTooltip(tr("Plays only the difference between the processed and the input signal, so you hear exactly what the plug-in changes.", "Red\304\203 doar diferen\310\233a dintre semnalul procesat \310\231i cel de intrare, ca s\304\203 auzi exact ce schimb\304\203 plug-in-ul."));
     bTheme.setTooltip(tr("Choose the colour theme (Alt + mouse wheel cycles themes anywhere on the plug-in).", "Alege tema de culori (Alt + roti\310\233a mouse-ului schimb\304\203 temele oriunde \303\256n plug-in)."));
@@ -404,8 +405,8 @@ void FidiuSplitEQAudioProcessorEditor::layoutRoot() {
     int x = pb.getX() + 14; const int y = pb.getY() + 6;
     for (auto* b : { &chT, &chN, &chMask }) { const int w = juce::jmax(60, b->idealWidth() + 8); b->setBounds(x, y, w, 24); x += w + 6; }
     chipsRight = x; updateSoloChip();
-    // the range selector sits LEFT of the dB scale column and is centred on the analyzer "0 dB" line, so the "0" label reads right next to "12 dB"
-    { const int zeroY = pb.getY() + (int) std::round(plot->specZeroY()); bRange.setBounds(pb.getRight() - 46 - 58, pb.getY() + 4, 58, 22); juce::ignoreUnused(zeroY); }
+    // the range selector takes the place of the top gain label (+R): same row as the analyzer "0 dB" label and the +R line, in the orange label column
+    { const int zeroY = pb.getY() + (int) std::round(plot->specZeroY()); bRange.setBounds(pb.getRight() - 28 - 54, zeroY - 11, 54, 22); }
     // Sketch and Piano sit on the frequency-label row (bottom strip of the plot, label centre = bottom - 13), left of the "20" label: off the graph, Pro-Q 4 style
     { const int iy = pb.getBottom() - 13 - 11; bSketch.setBounds(pb.getX() + 4, iy, 24, 22); bPiano.setBounds(pb.getX() + 30, iy, 24, 22); }
     if (instOverlay) instOverlay->setBounds(pb.getX() + 14, pb.getBottom() - InstanceOverlay::kH - 12, pb.getWidth() - 28, InstanceOverlay::kH);
@@ -417,9 +418,9 @@ void FidiuSplitEQAudioProcessorEditor::updateCompact() {
     if (!plot) return;
     // the inspector disappears as soon as its top edge reaches the -R line of the gain scale (any range: 3 / 6 / 12 / 30 / Auto); it returns with 14 px of hysteresis
     const auto pb = plot->getBounds();
-    const float inspTop = (float) (pb.getBottom() - BandPanel::kShapeBottom - 34 - (prefs().piano ? (int) PlotComponent::kPianoH : 0) + BandPanel::kShapeTop);
-    const float lineY = (float) pb.getY() + plot->rangeBottomYNormal();
-    panelTooSmall = panelTooSmall ? (inspTop < lineY + 14.0f) : (inspTop <= lineY); miniUi = panelTooSmall; narrowUi = rootW < 1180; narrowTheme = rootW < 960;
+    // the -R line sits a fixed 190 px above the bottom now, so the test is on the height left for the gain scale (+R .. -R): under ~340 px the graph is too short for the inspector
+    const float gainSpanPx = plot->rangeBottomYNormal() - plot->specZeroY();
+    panelTooSmall = panelTooSmall ? (gainSpanPx < 354.0f) : (gainSpanPx <= 340.0f); miniUi = panelTooSmall; narrowUi = rootW < 1180; narrowTheme = rootW < 960;
     plot->setCompact(miniUi);
 }
 
@@ -771,6 +772,18 @@ void FidiuSplitEQAudioProcessorEditor::showPresetMenu() {
         if (files.isEmpty()) um.addItem(tr("(no user presets yet)", "(\303\256nc\304\203 niciun preset al t\304\203u)"), false, false, nullptr);
         m.addSubMenu(tr("User", "Utilizator"), um, true); }
     m.addItem(tr("Browse / Search...", "R\304\203sfoie\310\231te / Caut\304\203..."), true, false, [sp] { if (sp != nullptr) sp->showPop(7, sp->pName); });
+    m.addSeparator();
+    {   // Save overwrites the active USER preset (only offered when it is one); Save as... asks for a name (same window as the preset browser's Save button)
+        const auto activeName = proc.getActivePresetDisplayName();
+        const bool isUser = activeName.isNotEmpty() && proc.getUserPresetsDir().getChildFile(juce::File::createLegalFileName(activeName.trim()) + ".xml").existsAsFile();
+        m.addItem(tr("Save", "Salveaz\304\203"), isUser, false, [sp, activeName] { if (sp == nullptr) return; sp->proc.saveUserPreset(activeName); sp->commit(); });
+        m.addItem(tr("Save as...", "Salveaz\304\203 ca..."), true, false, [sp] {
+            if (sp == nullptr) return;
+            auto* aw = new juce::AlertWindow(tr("Save preset", "Salveaz\304\203 preset"), tr("Preset name", "Nume preset"), juce::MessageBoxIconType::NoIcon);
+            aw->setLookAndFeel(&sp->getLookAndFeel());
+            aw->addTextEditor("n", sp->proc.getActivePresetDisplayName()); aw->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey)); aw->addButton(tr("Cancel", "Renun\310\233\304\203"), 0, juce::KeyPress(juce::KeyPress::escapeKey));
+            aw->enterModalState(true, juce::ModalCallbackFunction::create([sp, aw](int r) { if (r == 1 && sp != nullptr) { sp->proc.saveUserPreset(aw->getTextEditorContents("n")); sp->commit(); } delete aw; }), false); });
+    }
     fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&pName).withMinimumWidth(juce::jmax(200, pName.getWidth())));
 }
 

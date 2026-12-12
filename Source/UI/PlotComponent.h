@@ -43,7 +43,7 @@ public:
     void deselect() { if (multi) { multi = 0; if (host.selectionChanged) host.selectionChanged(); } }
     juce::Rectangle<float> plotRect() const { return P(); }
     void setCompact(bool on) { compactWant = on; }
-    float rangeBottomYNormal() const { const auto p = P(); return p.getY() + (kGainTop + 0.68f) * p.getHeight(); }   // plot-local y of the -R line on the normal (non-compact) scale
+    float rangeBottomYNormal() const { return P().getY() + gainBotNormalPx(); }   // plot-local y of the -R line on the normal (non-compact) scale
     // ---- quick-edit bubble support ----
     bool bubbleShown = false;
     bool suppressHover = false; juce::Point<float> suppressPos;   // set by the editor while / right after a window resize: synthetic mouse moves must not arm hover, Spectrum Grab or the bubble until the mouse really moves
@@ -135,6 +135,7 @@ public:
         const float tgtR = targetRange(); gridTgt = tgtR;
         { const float tm = compactWant ? 1.0f : 0.0f; compactMix += (tm - compactMix) * 0.2f; if (std::abs(tm - compactMix) < 0.004f) compactMix = tm; }
         curRange += (tgtR - curRange) * (prefs().rangeMode == 0 ? 0.12f : 0.5f);
+        gDisplayRange.store(tgtR, std::memory_order_relaxed);
         if (std::abs(tgtR - curRange) < 0.01f) curRange = tgtR;
         const double now = juce::Time::getMillisecondCounterHiRes();
         if (hover.inside && !drag.active() && !bgPress.active && !grab.on && !sketch.on && prefs().grabOn && prefs().anPost
@@ -438,13 +439,18 @@ private:
     static constexpr float kGainTop = 0.03f, kGainSpan = 0.68f, kSpecTop = 0.02f, kSpecSpan = 0.916f;
     // Analyzer / level-meter axis in PIXELS (shared with the meters): 0 dB sits kSpecTopPx below the top (room above it for the peak value), -120 dB near the bottom, uniform in between;
     // the bars run on to a hair above the bottom edge (a few dB below -120).
-    static constexpr float kSpecTopPx = 22.0f, kSpecBotPx = 16.0f, kSpecEndPx = 2.0f;
+    static constexpr float kSpecTopPx = 22.0f, kSpecBotPx = 88.0f, kSpecEndPx = 2.0f;   // -120 dB sits 88 px above the bottom edge and the bars run on to the bottom (~ -129 dB), like Pro-Q 4
     static float specFrac(float H, double db) { const float span = juce::jmax(1.0f, H - kSpecTopPx - kSpecBotPx); const float fmax = (H - kSpecEndPx - kSpecTopPx) / span; return (float) std::clamp(-db / 120.0, 0.0, (double) fmax); }
     static float specOffset(float H, double db) { return kSpecTopPx + specFrac(H, db) * juce::jmax(1.0f, H - kSpecTopPx - kSpecBotPx); }
     // Compact mode (short window, no inspector): the -R line slides down to ~12 px above the bottom edge of the plot (just above the frequency labels); compactMix eases 0..1
-    float gainSpan() const { const float H = juce::jmax(60.0f, P().getHeight()); const float bot = 0.71f + compactMix * ((1.0f - 12.0f / H) - 0.71f); return bot - kGainTop; }
-    float yOf(double db, double R = -1) const { if (R < 0) R = curRange; const auto p = P(); return p.getY() + (kGainTop + (float) ((R - db) / (2 * R)) * gainSpan()) * p.getHeight(); }
-    float dbOf(float y) const { const auto p = P(); return (float) (curRange - ((y - p.getY()) / p.getHeight() - kGainTop) / gainSpan() * 2.0 * curRange); }
+    // EQ gain axis in PIXELS (Pro-Q 4): the +R line sits on the same row as the analyzer's "0 dB" label (kSpecTopPx), the -R line a fixed distance above the bottom
+    // (kBelowPx: room for the inspector, plus the piano strip when shown). A bigger window only grows the graph, never the empty strip under -R.
+    static constexpr float kBelowPx = 190.0f;
+    float gainTopPx() const { return kSpecTopPx; }
+    float gainBotNormalPx() const { const float H = juce::jmax(120.0f, P().getHeight()); return juce::jmax(kSpecTopPx + 80.0f, H - kBelowPx - (prefs().piano ? kPianoH : 0.0f)); }
+    float gainBotPx() const { const float H = juce::jmax(120.0f, P().getHeight()); const float n = gainBotNormalPx(); return n + compactMix * ((H - 12.0f) - n); }
+    float yOf(double db, double R = -1) const { if (R < 0) R = curRange; const auto p = P(); const float t = gainTopPx(); return p.getY() + t + (float) ((R - db) / (2 * R)) * (gainBotPx() - t); }
+    float dbOf(float y) const { const auto p = P(); const float t = gainTopPx(); return (float) (curRange - ((y - p.getY() - t) / (gainBotPx() - t)) * 2.0 * curRange); }
     float yS(double db) const { const auto p = P(); return p.getY() + specOffset(p.getHeight(), db); }
     void setView(double a, double b) { VF0 = a; VF1 = b; LR = std::log(VF1 / VF0); }
     int edgeZone(float x) const { const auto p = P(); const float w = p.getWidth(); return x < p.getX() + 0.06f * w ? -1 : (x > p.getRight() - 0.06f * w ? 1 : 0); }
@@ -462,6 +468,7 @@ private:
             tiltA[(size_t) i] = (prefs().tilt - 4.5f) * (float) std::log2(colF[(size_t) i] / 1000.0) - 6.0f;   // display level: highs sit just under the EQ 0 dB line, like Pro-Q
         }
     }
+    mutable int rangeTier = 0;   // current tier (index into 3 / 6 / 12 / 30 dB) with hysteresis
     float targetRange() const {
         // Tiers 3 -> 6 -> 12 -> 30 -> 36 dB. The needed tier follows the largest band gain / EQ-curve peak at once (while dragging too) and falls back when the gains come back
         // towards 0 dB. Auto picks the needed tier; a fixed preset (3 / 6 / 12 / 30) is a MINIMUM: it never clips a peak, it opens up to the needed tier and returns to the preset.
@@ -471,8 +478,13 @@ private:
         // boosts only: the deep roll-off of a cut must not force the maximum range (negative gains are covered by the band nodes below) }
         for (auto& b : bv) if (b.on && hasGain(b.type)) mx = std::max({ mx, (float) std::abs(b.tG), (float) std::abs(b.nG) });
         for (auto& b : bv) if (b.on && isCut(b.type)) mx = std::max(mx, (float) std::abs(cutNodeDb(b.q)));
-        float need = R[3]; for (float r : R) if (r >= mx * 1.08f) { need = r; break; }
+        // Pro-Q 4 behaviour (measured): the scale grows to the next tier when the value passes the current tier by ~8 % (3 dB -> at +3.24), and falls back
+        // to the lower tier exactly when the value comes back to that tier (+3.0). Between the two the current tier stays: a small hysteresis, no flicker.
+        while (rangeTier < 3 && mx > R[rangeTier] * 1.08f) ++rangeTier;
+        while (rangeTier > 0 && mx <= R[rangeTier - 1]) --rangeTier;
+        const float need = R[rangeTier];
         const int m = prefs().rangeMode;
+        if (m > 0 && ! prefs().autoRange) return R[m - 1];   // "Auto-Adjust Display Range" off: a fixed range stays fixed
         return m > 0 ? std::max(R[m - 1], need) : need;
     }
 
@@ -1277,7 +1289,7 @@ private:
         const auto as = autoShape(pt.x, pt.y);   // same shape as the hover preview showed
         const int type = as.type; float q = as.q; const int slope = as.slope; const double freq = std::round(as.freq * 10.0) / 10.0;
         h.type.commit((float) type); h.freq.commit((float) freq); h.q.commit(q); h.slope.commit((float) slope);
-        if (dynamic) { for (auto* D : { &h.dynT, &h.dynN }) { D->on.commitBool(true); D->range.commit(-6.0f); } }   // a new node is combined: both streams carry the same dynamics (-6 dB = compression)
+        if (dynamic) { for (auto* D : { &h.dynT, &h.dynN }) { D->on.commitBool(true); D->range.commit(-1.5f); } }   // a new node is combined: both streams carry the same dynamics (-1.5 dB = compression, like Pro-Q 4)
         createdBand = i; createdAt = juce::Time::getMillisecondCounterHiRes(); h.on.commitBool(true); bv[(size_t) i].on = true; bv[(size_t) i].type = type; bv[(size_t) i].freq = freq; bv[(size_t) i].q = q; bv[(size_t) i].tG = bv[(size_t) i].nG = 0;
         return i;
     }
@@ -1454,7 +1466,7 @@ public:
             bool freeSlot = false; for (int i = 0; i < kNumBands; ++i) if (!bv[(size_t) i].placed) { freeSlot = true; break; }
             m.addItem(isOn ? tr("Disable", "Dezactiveaz\304\203") : tr("Enable", "Activeaz\304\203"), [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) toggleBandOn(ps.b[(size_t) i]); if (host.commit) host.commit(); });
             m.addItem(tr("Invert Gain", "Inverseaz\304\203 c\303\242\310\231tigul"), gain, false, [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && hasGain(ps.b[(size_t) i].type.getInt())) { ps.b[(size_t) i].tGain.commit(-ps.b[(size_t) i].tGain.get()); ps.b[(size_t) i].nGain.commit(-ps.b[(size_t) i].nGain.get()); } if (host.commit) host.commit(); });
-            m.addItem(tr("Make Dynamic", "F\304\203 dinamic\304\203"), [this, bi, stream] { const int ch = stream >= 0 ? stream : (host.dynCh ? host.dynCh() : 1); auto& D = ch == 1 ? ps.b[(size_t) bi].dynN : ps.b[(size_t) bi].dynT; for (auto* Dp : { &D, &ps.b[(size_t) bi].dynN }) { if (Dp != &D && !isCombined(bi)) continue; Dp->on.commitBool(true); if (std::abs(Dp->range.get()) < 1.0f) Dp->range.commit(-6.0f); } if (host.setDynCh) host.setDynCh(ch); if (host.openDynamics) host.openDynamics(); if (host.commit) host.commit(); });
+            m.addItem(tr("Make Dynamic", "F\304\203 dinamic\304\203"), [this, bi, stream] { const int ch = stream >= 0 ? stream : (host.dynCh ? host.dynCh() : 1); auto& D = ch == 1 ? ps.b[(size_t) bi].dynN : ps.b[(size_t) bi].dynT; for (auto* Dp : { &D, &ps.b[(size_t) bi].dynN }) { if (Dp != &D && !isCombined(bi)) continue; Dp->on.commitBool(true); if (std::abs(Dp->range.get()) < 1.0f) Dp->range.commit(-1.5f); } if (host.setDynCh) host.setDynCh(ch); if (host.openDynamics) host.openDynamics(); if (host.commit) host.commit(); });
             if (gain && prefs().showT && prefs().showN) { const bool comb = isCombined(bi); m.addItem(comb ? juce::String::fromUTF8(FIDIU_GLYPH_T FIDIU_GLYPH_N " ") + tr("Split Transient / Tonal", "Separ\304\203 Transient / Tonal") : tr("Combine Transient + Tonal", "Combin\304\203 Transient + Tonal"), [this, bi, stream, comb] { setSplitMode(bi, comb, stream); }); }
             m.addItem(tr("Swap Transient / Tonal", "Schimb\304\203 Transient / Tonal"), gain, false, [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && hasGain(ps.b[(size_t) i].type.getInt())) { const float t = ps.b[(size_t) i].tGain.get(), n = ps.b[(size_t) i].nGain.get(); ps.b[(size_t) i].tGain.commit(n); ps.b[(size_t) i].nGain.commit(t); } if (host.commit) host.commit(); });
             {   // Solo Transient / Tonal / Both (same exclusive behaviour as the node bubble)

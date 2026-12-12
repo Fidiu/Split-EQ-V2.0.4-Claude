@@ -151,7 +151,7 @@ private:
                     for (int i = 0; i < kNumBands; ++i) if ((i == s.band || s.plot.isMulti(i)) && (s.ps.b[(size_t) i].type.getInt() == 3 || s.ps.b[(size_t) i].type.getInt() == 4)) s.ps.b[(size_t) i].slope.commit((float) idx);
                     s.done(); }); }
         }
-        fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetScreenArea(localAreaToGlobal(ty())).withMinimumWidth(150));
+        fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(localAreaToGlobal(ty())).withMinimumWidth(150));
     }
     void stepSlope(int d) {
         if (band < 0) return; auto& h = ps.b[(size_t) band]; const int cur = h.slope.getInt(); int r = 0; for (int i = 0; i < eq::kNumSlopes; ++i) if (eq::kSlopeOrder[i] == cur) r = i;

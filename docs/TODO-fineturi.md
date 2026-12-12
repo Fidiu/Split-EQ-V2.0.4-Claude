@@ -539,3 +539,78 @@ După fiecare lot de modificări, verifică și actualizează:
 ## 2026-12-12 17:35 — Afișaj: curba analogică pură de la ~12 kHz (Bell, Notch, shelf-uri)
 - Trecerea de la răspunsul filtrului audio la prototipul analogic se face acum între 0,18 și 0,25·sr (8,6–12 kHz la 48 kHz), nu între 0,30 și 0,45·sr. Dispare cotitura de la 14–18 kHz la Bell +30 dB cu frecvența peste ~5 kHz. Peste 12 kHz afișajul este curba ideală (ca în Pro-Q); în sunet diferența față de ea rămâne ≤ ~2,3 dB la ±30 dB.
 - Măsurat: Bell +30 dB @13,47 kHz: 19,47 / 16,20 / 13,14 dB la 20 / 24 / 30 kHz (Pro-Q 19,6 / 16,3 / 13,2); a doua diferență maximă pe 216 cazuri (Bell, shelf-uri, f0 1–23,5 kHz, ±12/30 dB, Q 0,7–2) = 0,18 dB / pas de 0,4 %.
+
+## 17:50 - NOTAT (neimplementat): meniul de tip filtru din fereastra plutitoare a nodului
+- Dropdown-ul de tip din bubble (cel cu pătrățele/checkbox lângă nume) să arate ca meniul de tip din Inspector: iconiță de formă + nume, bifă ✓ doar la tipul curent, fără pătrățele, aceeași dimensiune/spațiere a rândurilor.
+- Ordine: Bell, Low Shelf, Low Cut, High Shelf, High Cut, Notch.
+
+## 17:58 - NOTAT (neimplementat): dublu click în Inspector = introducere valoare, reset pe Ctrl + click dreapta
+- În Inspector, dublu click pe controale (knob-uri, slidere, câmpuri) deschide câmpul de introducere a valorii, în loc să reseteze la default.
+- Resetarea la default trece pe Ctrl + click dreapta, unde Ctrl + click dreapta nu are altă funcție.
+- Acum resetul este pe dublu click și pe Alt/Cmd + click (Widgets.h, DynWidgets.h). Actualizat și Help (EN+RO) când se implementează.
+
+## 18:10 - IMPLEMENTAT
+- Meniul de tip filtru din bubble: primea doar o zonă țintă, fără componentă țintă, deci cădea pe stilul implicit JUCE (pătrățele, rânduri mici). Acum `withTargetComponent(this)` → același look-and-feel ca meniul din Inspector (iconițe, bifă, font/rânduri).
+- Inspector: dublu click pe knob (FKnob) și pe knob-ul de gain dinamic (FGainKnob, inel sau corp) deschide introducerea valorii. Threshold și Ratio nu au câmp de text, deci păstrează dublu click = reset.
+- Reset la default: Ctrl + click dreapta pe knob-uri, gain dinamic, Threshold și Ratio (Alt/Cmd + click rămâne). Centre-Auto: reset = Auto.
+- Help: rândurile din Shortcuts actualizate (EN+RO).
+
+## 18:15 - Verificare meniuri pe stilul implicit JUCE
+- Toate PopupMenu-urile trec prin showMenuIn (LnF luat de la părinte/țintă). Singurul care cădea pe stilul implicit era meniul de tip din bubble (reparat 18:10). Meniurile din plot au părinte = editorul, restul au componentă țintă.
+- Fereastra "Save preset" (AlertWindow, fereastră separată) nu avea LnF: acum primește LnF-ul pluginului (fundal, text, butoane, câmp).
+
+## 18:20 - Text meniuri mai mare
+- Font meniuri 13.5 → 15 (rânduri cu iconiță 14 → 15.5), rânduri 24 → 27 px (cu iconiță 30 → 32), shortcut 10.5 → 11.5.
+
+## 18:20 - NOTAT (neimplementat): scara EQ ca în Pro-Q 4 (măsurat din filmarea utilizatorului)
+- Pro-Q 4 (scara de 3 dB, nod tras): crește la 6 dB la ≈ +3,24 dB (scara × 1,08; la +3,22 încă 3 dB), revine la 3 dB la ≈ +3,0 dB (la +3,02 încă 6 dB, la +2,96 deja 3 dB). Între 3,0 și 3,24 rămâne scara curentă (histerezis mic).
+- La noi (PlotComponent::targetRange): alege cea mai mică scară R cu R ≥ 1,08 × max, deci crește de la +2,78 dB pentru 3 dB: prea devreme.
+- De făcut: prag de creștere = scara curentă × 1,08; prag de revenire = scara inferioară (exact); stare/histerezis între ele; valabil la 3, 6, 12, 30 dB; simetric pe valori negative (valoare absolută; partea negativă neverificată în Pro-Q).
+- Opțional: opțiune "Auto-Adjust Display Range" on/off ca în meniul Help din Pro-Q.
+
+## 18:35 - NOTAT (neimplementat): sensibilitatea tragerii pe knob-uri ca în Pro-Q 4 (măsurat din 2 filmări)
+- Pro-Q 4 normal: FREQ ≈ 0,035 octave/px (20 Hz-20 kHz ≈ 285 px); GAIN ≈ 0,014 dB/px (scara de 3 dB; posibil dependent de scara afișată, neconfirmat).
+- Pro-Q 4 cu Shift: FREQ ≈ 0,006 oct/px, GAIN ≈ 0,0023 dB/px, adică ≈ 1:6 față de normal.
+- La noi: FKnob/FGainKnob sens = 170 px pe tot intervalul (Shift 700, doar ÷4,1), pe norm, cu curba skew la frecvență. Gain ≈ 0,35 dB/px (~25× prea mare).
+- De făcut: reglaj pe pixel (frecvență în octave/px, gain în dB/px), Shift ÷6; și Q și celelalte knob-uri (dinamică: Threshold, Ratio, Range, Attack, Release etc.) aduse la aceeași sensibilitate relativă ca în Pro-Q (Q, Attack, Release, Threshold nemăsurate încă, de calibrat față de Pro-Q).
+- Gain legat de scara afișată: doar dacă se confirmă.
+
+## 18:50 - IMPLEMENTAT: categoria Templates (Flat 5 / 6 / 7)
+- 3 presete noi la sfârșitul listei (indicii vechi nu se mută): "Templates - Flat 5/6/7". Respectiv 5, 6, 7 benzi deja pe grafic, 0 dB: Low Shelf la prima, High Shelf la ultima, Bell-uri între ele, Q afișat 1.00.
+- Frecvențe: Flat 5 = 80 / 300 / 1k / 3,5k / 10k; Flat 6 = 60 / 200 / 600 / 1,8k / 5k / 12k; Flat 7 = 50 / 150 / 400 / 1k / 2,5k / 6k / 13k Hz. Sursă Master, ca Default.
+- Total 304 presete (tooltip actualizat), Help (EN+RO) actualizat. Verificat în harness: 304 intrări, tipuri/frecvențe corecte.
+
+## 19:00 - IMPLEMENTAT (tot ce era notat)
+- Scara EQ ca în Pro-Q 4 (PlotComponent::targetRange): treapta crește când valoarea depășește treapta curentă × 1,08 (3 dB → la +3,24), revine exact la treapta inferioară (+3,0); histerezis cu `rangeTier`; simetric (valoare absolută). Opțiune nouă "Ajustare automată a scalei" (Auto-Adjust Display Range) în meniul de plajă: oprită, plajele fixe nu se mai extind. Salvată în ui_v204.xml (`autoRange`).
+- Sensibilitate knob-uri (Widgets.h: kDragOctPerPx 0,035 / kDragNormPx 285 / kDragGainPx 214 / kDragFine 1/6): FKnob = log 0,035 oct/px pentru parametri cu raport ≥100 (Freq, Q, Attack, Release), altfel 285 px pe tot parcursul; FGainKnob: gain = plajă afișată / 214 dB/px (gDisplayRange setat din tick), inelul dinamic 285 px; Shift ÷6 peste tot. Reglaj incremental (fără salt la apăsarea/eliberarea Shift).
+- Meniu preseturi: "Salvează" (suprascrie presetul de utilizator activ; activ doar dacă există) și "Salvează ca..." (fereastra de nume, cu LnF-ul pluginului).
+- Help actualizat (EN+RO): scala, preseturi/Save, noua intrare "Sensibilitatea knob-urilor". Neimplementat: Threshold/Ratio (slidere absolute, neschimbate), Q/Attack/Release calibrate prin regula generală, nu măsurate în Pro-Q.
+
+## 19:15 - NOTAT (neimplementat): scara EQ / chip / metre ca în Pro-Q 4 (comparat din filmarea utilizatorului)
+Măsurat (ferestre de 1390 px): Pro-Q: 0 dB al scalei gri la y=82, -120 la 1262, ~98 px/10 dB, barele de la ~88 până la ~1355 (≈ -129 dB), 2 bare subțiri (~8 px). EQ ±12: +12 la y=82 (aliniat cu "0 dB" al analizorului), 0 la 623, -12 la 1163 (45 px/dB), ≈190 px sub -12 pentru panou; chip-ul de plajă lângă scară, pe rândul lui +12. La noi: 0 dB gri la 135, -120 la 1332, ~100 px/10 dB, bare până la ≈ -121; +12 la 150, 0 la 570, -12 la 990 (35 px/dB), ≈355 px liberi sub -12 (kGainTop 0,03, fund 0,71).
+Decizii:
+1. DA: scara EQ mărită: +R aproape de "0 dB" al scalei gri, -R la ~85% din înălțime (≈45 px/dB la 12 dB), panoul benzii rămâne sub linia -R.
+2. DA: chip-ul "12 dB" lângă scară, aliniat cu linia +R.
+3. Metrele coboară până jos (≈ -129 dB ca la Pro-Q), 4 bare (IN și OUT stânga/dreapta) ceva mai subțiri, gradientul actual păstrat (verde → galben → portocaliu → coral).
+4. NU acum: toolbar-ul peste grafic (de reevaluat mai târziu).
+- Completare 19:16 (notat): chip-ul de plajă ("12 dB") ÎNLOCUIEȘTE eticheta +R din vârful scalei (exact ca în Pro-Q: acolo nu mai apare "+12", ci chip-ul, pe linia +R, lângă scară). Metrele prelungite exact ca la Pro-Q 4: de la "0 dB" (y≈88 față de eticheta 0 la 82) până jos la marginea graficului (≈ -129 dB), 4 bare ceva mai subțiri, gradient păstrat.
+- Completare 19:18 (notat): chip-ul "12 dB", eticheta "0" a scalei gri (analizor) și linia +R a scalei EQ stau pe ACELAȘI rând, la același y (ca în Pro-Q 4: y≈82 pentru toate trei).
+
+## 19:40 - IMPLEMENTAT: scara EQ / chip / metre ca în Pro-Q 4
+- PlotComponent: scara de câștig în pixeli: linia +R la kSpecTopPx (22 px, același y cu "0" gri), linia -R la 190 px deasupra marginii de jos (kBelowPx, + banda de pian când e vizibilă); modul compact neschimbat (-R la 12 px de margine). yOf/dbOf rescrise; rangeBottomYNormal după noua regulă. Mini-mode: acum când spațiul +R..-R < 340 px (histerezis 354), în loc de testul pe 71%.
+- kSpecBotPx 16 → 88: "-120 dB" la 88 px de margine, barele continuă până jos (≈ -129 dB), analizorul se comprimă ~5%.
+- Chip-ul "12 dB": centrat pe rândul lui "0" gri / +R, în coloana etichetelor portocalii (eticheta +R nu mai apare, regula exista deja); 54×22 px.
+- Metre: 4 bare 7 → 6 px, pas 8 → 7 px, gradientul păstrat.
+- Help actualizat (EN+RO). Neimplementat (la cerere): toolbar peste grafic.
+- Neverificat vizual (fără rulare în FL): de urmărit panoul benzii față de linia -R, nodurile lângă +R (y=22), spectrul comprimat.
+
+## 19:40 - IMPLEMENTAT: indicatorul de nivel din Threshold (FThreshSlider)
+- Netezire doar pe afișaj: atac ~40 ms, eliberare ~150 ms (în refresh(), nu atinge detectorul audio).
+- Gradient în stilul Pro-Q: verde închis jos, verde-gălbui la mijloc, portocaliu aproape de vârf, roșu închis sus.
+- Nu s-a făcut: calibrarea scalei (nivelul pe care îl arată bara față de Pro-Q): necesită filmarea de calibrare cu un ton constant.
+
+## 19:40 - NOTAT (neimplementat): Make Dynamic ca în Pro-Q 4
+- În Pro-Q 4, "Make Dynamic" setează automat Dynamic Range la -1,5 dB. La noi: -6 dB, în meniul nodului "Make Dynamic" (PlotComponent ~r.1469, când |range| < 1) și la un nod nou creat dinamic (~r.1292). De schimbat la -1,5 dB (de confirmat dacă și pentru nodul nou dinamic).
+
+## 19:45 - IMPLEMENTAT: Make Dynamic = Range -1,5 dB (ca în Pro-Q 4)
+- "Make Dynamic" din meniul nodului (dacă |Range| < 1 dB) și un nod nou creat dinamic: Range -1,5 dB în loc de -6 dB.

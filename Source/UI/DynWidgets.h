@@ -99,6 +99,11 @@ public:
     void mouseMove(const juce::MouseEvent& e) override { hoverRing = isRing(e.getPosition()); }
     void mouseExit(const juce::MouseEvent&) override { if (!dragging && cfg.balloon) cfg.balloon->release(this); }
     void mouseDown(const juce::MouseEvent& e) override {
+        if (e.mods.isPopupMenu() && e.mods.isCtrlDown()) {   // Ctrl + right-click = reset: the ring to 0 (no dynamics), the body to the default gain
+            if (isRing(e.getPosition())) { cfg.range.commit(0.0f); if (cfg.onRangeChanged) cfg.onRangeChanged(cfg.range.get()); }
+            else if (!cfg.enabledFn || cfg.enabledFn()) { const float o = cfg.gain.get(); cfg.gain.reset(); if (cfg.onGainChanged) cfg.onGainChanged(o, cfg.gain.get()); }
+            if (cfg.onCommit) cfg.onCommit(); repaint(); return;
+        }
         if (e.mods.isPopupMenu()) { const bool ring = isRing(e.getPosition()); hostParamMenu(*this, ring ? cfg.range : cfg.gain, e.getPosition(), [this, ring] { editRing = ring; startEdit(); }); return; }
         if (cfg.onSelect) cfg.onSelect();
         ringDrag = isRing(e.getPosition());
@@ -108,19 +113,21 @@ public:
             if (cfg.onCommit) cfg.onCommit(); return;
         }
         if (!ringDrag && cfg.enabledFn && !cfg.enabledFn()) return;
-        dragging = true; startY = e.y; startN = activeParam().norm(); activeParam().begin();
+        dragging = true; startY = e.y; lastY = e.y; startN = activeParam().norm(); accN = startN; accV = activeParam().get(); activeParam().begin();
     }
     void mouseDrag(const juce::MouseEvent& e) override {
         if (!dragging) return;
-        const float sens = e.mods.isShiftDown() ? 700.0f : 170.0f; const auto& P = activeParam(); const float old = P.get();
-        P.setNorm(startN + (float) (startY - e.y) / sens);
+        const float d = (float) (lastY - e.y) * (e.mods.isShiftDown() ? kDragFine : 1.0f); lastY = e.y;
+        const auto& P = activeParam(); const float old = P.get();
+        if (ringDrag) { accN = juce::jlimit(0.0f, 1.0f, accN + d / kDragNormPx); P.setNorm(accN); }
+        else { accV = juce::jlimit(P.lo(), P.hi(), accV + d * gDisplayRange.load(std::memory_order_relaxed) / kDragGainPx); P.set(accV); }   // gain: dB per pixel follows the display range
         if (ringDrag) { if (cfg.onRangeChanged) cfg.onRangeChanged(P.get()); } else if (cfg.onGainChanged) cfg.onGainChanged(old, P.get());
     }
     void mouseUp(const juce::MouseEvent&) override { if (dragging) { dragging = false; activeParam().end(); if (cfg.onCommit) cfg.onCommit(); if (cfg.balloon && !isMouseOver(true)) cfg.balloon->release(this); } }
-    void mouseDoubleClick(const juce::MouseEvent& e) override {   // double-click = reset: the ring to 0 (no dynamics), the body to the default gain
-        if (isRing(e.getPosition())) { cfg.range.commit(0.0f); if (cfg.onRangeChanged) cfg.onRangeChanged(cfg.range.get()); }
-        else if (!cfg.enabledFn || cfg.enabledFn()) { const float o = cfg.gain.get(); cfg.gain.reset(); if (cfg.onGainChanged) cfg.onGainChanged(o, cfg.gain.get()); }
-        if (cfg.onCommit) cfg.onCommit(); repaint(); }
+    void mouseDoubleClick(const juce::MouseEvent& e) override {   // double-click = type a value (ring or body); reset is Ctrl + right-click or Alt / Cmd + click
+        editRing = isRing(e.getPosition());
+        if (!editRing && cfg.enabledFn && !cfg.enabledFn()) return;
+        startEdit(); }
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override {
         const bool ring = isRing(e.getPosition()); const auto& P = ring ? cfg.range : cfg.gain; const float old = P.get();
         if (!ring && cfg.enabledFn && !cfg.enabledFn()) return;
@@ -130,7 +137,7 @@ public:
         if (cfg.onCommit) cfg.onCommit();
     }
 private:
-    juce::TextEditor editor; bool dragging = false, ringDrag = false, editRing = false, hoverRing = false; int startY = 0; float startN = 0, lastG = -1e9f, lastR = -1e9f, lastGr = 0.0f; bool lastOn = true, lastSel = false;
+    juce::TextEditor editor; bool dragging = false, ringDrag = false, editRing = false, hoverRing = false; int startY = 0, lastY = 0; float accN = 0, accV = 0, startN = 0, lastG = -1e9f, lastR = -1e9f, lastGr = 0.0f; bool lastOn = true, lastSel = false;
     void armBalloon() {
         if (!cfg.balloon) return;
         cfg.balloon->arm(this, ringRect(), [this] {
@@ -190,7 +197,12 @@ public:
     static constexpr int kTubeW = 10, kTubeTop = 10; int kTubeH = 120;   // the tube height follows the slider (the compact inspector uses 100)
 
     void refresh() {
-        const float v = cfg.thresh.get(); const bool a = cfg.autoP.getBool(); const float lv = cfg.levelFn ? cfg.levelFn() : -120.0f; const float gr = cfg.grFn ? cfg.grFn() : 0.0f;
+        const float v = cfg.thresh.get(); const bool a = cfg.autoP.getBool(); const float gr = cfg.grFn ? cfg.grFn() : 0.0f;
+        // display ballistics (Pro-Q 4 feel): the level light rises over ~40 ms and falls over ~150 ms; only the indicator is smoothed, never the detector
+        const float raw = cfg.levelFn ? cfg.levelFn() : -120.0f; const double now = juce::Time::getMillisecondCounterHiRes();
+        const float dt = lastRefMs > 0.0 ? (float) juce::jlimit(1.0, 100.0, now - lastRefMs) : 16.0f; lastRefMs = now;
+        const float tau = raw > smLv ? 40.0f : 150.0f; smLv = smLv < -200.0f ? raw : smLv + (raw - smLv) * (1.0f - std::exp(-dt / tau));
+        const float lv = smLv;
         if (v != lastV || a != lastA || std::abs(lv - lastLv) > 0.4f || std::abs(gr - lastGr) > 0.04f) { lastV = v; lastA = a; lastLv = lv; lastGr = gr; repaint(); }
     }
     void cancelInteraction() { if (dragging) { dragging = false; cfg.thresh.end(); } }
@@ -210,10 +222,11 @@ public:
         g.setColour(juce::Colours::black.withAlpha(p.light ? 0.10f : 0.55f)); g.fillRoundedRectangle(tube, 5.0f);
         g.setColour(p.line2); g.drawRoundedRectangle(tube.reduced(0.5f), 5.0f, 1.0f);
         const float yOf = [&] { return tube.getY() + 3.0f + (tube.getHeight() - 6.0f) * (aut ? 0.0f : tOf(cfg.thresh.get())); }();
-        const float lv = cfg.levelFn ? cfg.levelFn() : -120.0f;
-        // the light takes the theme of the OUT meters: coral at the top (0 dB), amber, green at the bottom
+        const float lv = smLv > -200.0f ? smLv : (cfg.levelFn ? cfg.levelFn() : -120.0f);
+        // Pro-Q 4 look: dark green at the bottom, yellow-green in the middle, orange near the top, dark red at the very top
         auto grad = [&](float y0, float y1) {
-            juce::ColourGradient cg(p.coral, 0.0f, y0, p.green, 0.0f, y1, false); cg.addColour(0.35, p.amber); return cg; };
+            juce::ColourGradient cg(p.coral.darker(0.55f), 0.0f, y0, p.green.darker(0.45f), 0.0f, y1, false);
+            cg.addColour(0.12, p.amber.darker(0.15f)); cg.addColour(0.40, p.green.brighter(0.05f).interpolatedWith(p.amber, 0.35f)); cg.addColour(0.65, p.green); return cg; };
         if (lv > -89.0f) {   // level light, from the bottom up to the detector level
             const float yl = tube.getY() + 3.0f + (tube.getHeight() - 6.0f) * tOf(lv);
             auto lr = juce::Rectangle<float>(tube.getX() + 2.0f, yl, tube.getWidth() - 4.0f, tube.getBottom() - 2.0f - yl);
@@ -237,6 +250,7 @@ public:
     }
     void mouseExit(const juce::MouseEvent&) override { if (!dragging && cfg.balloon) cfg.balloon->release(this); }
     void mouseDown(const juce::MouseEvent& e) override {
+        if (e.mods.isPopupMenu() && e.mods.isCtrlDown()) { cfg.autoP.commitBool(true); if (cfg.onChanged) cfg.onChanged(); if (cfg.onCommit) cfg.onCommit(); repaint(); return; }
         if (e.mods.isPopupMenu()) { hostParamMenu(*this, cfg.thresh, e.getPosition()); return; }
         if (e.mods.isAltDown() || e.mods.isCommandDown()) { cfg.autoP.commitBool(true); if (cfg.onChanged) cfg.onChanged(); if (cfg.onCommit) cfg.onCommit(); repaint(); return; }
         dragging = true; cfg.thresh.begin(); apply(e);
@@ -251,7 +265,7 @@ public:
         setFromT(t, e.mods.isShiftDown()); if (cfg.onCommit) cfg.onCommit();
     }
 private:
-    bool dragging = false; float lastV = -1e9f, lastLv = -1e9f, lastGr = -1e9f; bool lastA = false;
+    bool dragging = false; float lastV = -1e9f, lastLv = -1e9f, lastGr = -1e9f, smLv = -1000.0f; double lastRefMs = 0.0; bool lastA = false;
     void apply(const juce::MouseEvent& e) {
         const float t = ((float) e.y - ((float) kTubeTop + 3.0f)) / ((float) kTubeH - 6.0f);
         setFromT(t, e.mods.isShiftDown());
@@ -293,6 +307,7 @@ public:
     }
     void mouseExit(const juce::MouseEvent&) override { if (!dragging && cfg.balloon) cfg.balloon->release(this); }
     void mouseDown(const juce::MouseEvent& e) override {
+        if (e.mods.isPopupMenu() && e.mods.isCtrlDown()) { cfg.ratio.reset(); if (cfg.onChanged) cfg.onChanged(); if (cfg.onCommit) cfg.onCommit(); return; }
         if (e.mods.isPopupMenu()) { hostParamMenu(*this, cfg.ratio, e.getPosition()); return; }
         if (e.mods.isAltDown() || e.mods.isCommandDown()) { cfg.ratio.reset(); if (cfg.onChanged) cfg.onChanged(); if (cfg.onCommit) cfg.onCommit(); return; }
         dragging = true; cfg.ratio.begin(); apply(e);

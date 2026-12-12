@@ -32,7 +32,7 @@ inline void fillExtraBands(std::array<BandSpec, kNumBands>& b) noexcept {
 inline const std::vector<FactoryPresetEntry>& getFactoryPresets() {
     static const std::vector<FactoryPresetEntry> presets = [] {
         std::vector<FactoryPresetEntry> list;
-        list.reserve(302);
+        list.reserve(305);
 
         // Index 0: Default — 100% transparent unity pass-through (Input == Output)
         {
@@ -126,6 +126,28 @@ inline const std::vector<FactoryPresetEntry>& getFactoryPresets() {
                 }};
                 fillExtraBands(entry.bands);
                 list.push_back(std::move(entry));
+            }
+        }
+        // Templates (appended after the 300 sound presets, so existing preset indices never move): Flat 5 / 6 / 7 = that many bands already on the graph at 0 dB
+        // (Low Shelf first, High Shelf last, Bells between), Q 1.00 as displayed (true Q 0.7071), nothing changes in the sound until a node is moved.
+        {
+            struct Flat { const char* name; int n; std::array<double, 7> f; };
+            static constexpr std::array<Flat, 3> flats = {{
+                { "Templates - Flat 5", 5, {   80.0,  300.0, 1000.0,  3500.0, 10000.0,     0.0,     0.0 } },
+                { "Templates - Flat 6", 6, {   60.0,  200.0,  600.0,  1800.0,  5000.0, 12000.0,     0.0 } },
+                { "Templates - Flat 7", 7, {   50.0,  150.0,  400.0,  1000.0,  2500.0,  6000.0, 13000.0 } },
+            }};
+            for (const auto& fl : flats) {
+                FactoryPresetEntry e;
+                e.name = fl.name; e.category = "Templates"; e.sourceType = SourceType::Master;
+                e.separation = 50.0f; e.decayMs = 45.0f; e.sensitivity = 0.0f; e.globalPost = true; e.globalTransOn = false; e.globalTonalOn = false;
+                for (size_t i = 0; i < 8; ++i) {
+                    const bool used = (int) i < fl.n;
+                    const FilterType ty = !used ? FilterType::Bell : (i == 0 ? FilterType::LowShelf : ((int) i == fl.n - 1 ? FilterType::HighShelf : FilterType::Bell));
+                    e.bands[i] = { (int) i + 1, used, ty, used ? fl.f[i] : 4600.0, 0.70710678, 0.0, 0.0, StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.0, 6.0 };
+                }
+                fillExtraBands(e.bands);
+                list.push_back(std::move(e));
             }
         }
         return list;
