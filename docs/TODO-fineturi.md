@@ -455,3 +455,10 @@ După fiecare lot de modificări, verifică și actualizează:
 - Neimplementat inca: pragul de disparitie a inspectorului la atingerea liniei -R (mockup-prag.png).
 - Detectorul sidechain (scope + sursa) ia culoarea fluxului: Transient, Tonal sau combinat (amber), la fel ca Attack/Release.
 - Prag compact/inspector: inspectorul dispare cand marginea lui de sus atinge linia -R (orice range, si Auto), revine cu histereza 14 px; inlocuieste pragul fix 250/270 px (updateCompact in PluginEditor.cpp).
+
+## 12.12 - Modul Mini + presetari de dimensiune (implementat, de testat in FL)
+- "Compact" redenumit Mini (miniUi). Latime minima 760 (era 880), inaltime minima 360.
+- Mini (sau latime < 1180): raman doar Help + Delta in dreapta sus; Tema se ascunde si sub 960 px latime; Reset, RO/EN si "All bands" se ascund. Instanta din bara de jos se ascunde daca nu mai incape.
+- Butonul de dimensiune: Mini (800 x 440) / Mediu (55 % x 65 % din ecran, min 1000 x 660) / Mare (75 % x 80 %, min 1440 x 900) / Ecran complet (ecranul minus 16 x 48 px), toate calculate din zona utilizabila a ecranului pe care se afla fereastra (nu valori fixe pe monitor), limitate la min/max.
+- La deschidere, dimensiunea salvata este limitata la ecranul principal.
+- Help EN+RO actualizat.

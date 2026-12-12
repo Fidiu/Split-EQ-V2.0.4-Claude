@@ -62,6 +62,8 @@ FidiuSplitEQAudioProcessorEditor::FidiuSplitEQAudioProcessorEditor(FidiuSplitEQA
     setConstrainer(&constrainer); setResizable(true, true);
     int w = proc.savedEditorWidth.load(), h = proc.savedEditorHeight.load();
     if (w < kMinW || w > 5120 || h < kMinH || h > 2880) { w = kW; h = kH; }
+    {   const auto* pd = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();   // never open larger than the screen (monitor or Windows scaling changed)
+        if (pd != nullptr) { w = juce::jmax(kMinW, juce::jmin(w, pd->userArea.getWidth())); h = juce::jmax(kMinH, juce::jmin(h, pd->userArea.getHeight())); } }
     setSize(w, h);
 
     updateGl();
@@ -404,7 +406,7 @@ void FidiuSplitEQAudioProcessorEditor::layoutRoot() {
     if (instOverlay) instOverlay->setBounds(pb.getX() + 14, pb.getBottom() - InstanceOverlay::kH - 12, pb.getWidth() - 28, InstanceOverlay::kH);
 }
 
-// Compact mode: when the graph gets too short for the inspector (its top edge would reach the -R line) the inspector is never shown (not even on a node click), the
+// Mini mode: when the graph gets too short for the inspector (its top edge would reach the -R line) the inspector is never shown (not even on a node click), the
 // gain scale stretches down to the frequency labels and the secondary buttons (Delta, Reset, RO/EN, All bands) are hidden. Narrow windows hide them too.
 void FidiuSplitEQAudioProcessorEditor::updateCompact() {
     if (!plot) return;
@@ -412,8 +414,8 @@ void FidiuSplitEQAudioProcessorEditor::updateCompact() {
     const auto pb = plot->getBounds();
     const float inspTop = (float) (pb.getBottom() - BandPanel::kShapeBottom - 34 - (prefs().piano ? (int) PlotComponent::kPianoH : 0) + BandPanel::kShapeTop);
     const float lineY = (float) pb.getY() + plot->rangeBottomYNormal();
-    panelTooSmall = panelTooSmall ? (inspTop < lineY + 14.0f) : (inspTop <= lineY); compactUi = panelTooSmall; narrowUi = rootW < 1180;
-    plot->setCompact(compactUi);
+    panelTooSmall = panelTooSmall ? (inspTop < lineY + 14.0f) : (inspTop <= lineY); miniUi = panelTooSmall; narrowUi = rootW < 1180; narrowTheme = rootW < 960;
+    plot->setCompact(miniUi);
 }
 
 void FidiuSplitEQAudioProcessorEditor::layoutTopBottom() {
@@ -421,9 +423,11 @@ void FidiuSplitEQAudioProcessorEditor::layoutTopBottom() {
     auto put = [&](juce::Component& c, int w) { c.setBounds(x, 12, w, 28); x += w + 6; };
     put(bUndo, 30); put(bRedo, 30); x += 4; put(bA, 30); put(bB, 30); put(bCopy, bCopy.idealWidth() + 8);
         int r = rootW - 14; auto putR = [&](juce::Component& c, int w) { r -= w; c.setBounds(r, 12, w, 28); r -= 6; };
-    const bool hideSec = compactUi || narrowUi;
-    for (auto* c : { (juce::Component*) &bDelta, (juce::Component*) &bReset, (juce::Component*) &bRO, (juce::Component*) &bEN, (juce::Component*) &bbBands }) c->setVisible(!hideSec);
-    putR(bHelp, bHelp.idealWidth() + 10); if (!hideSec) { putR(bEN, 34); putR(bRO, 34); } r -= 4; putR(bTheme, bTheme.idealWidth() + 8); if (!hideSec) { putR(bDelta, bDelta.idealWidth() + 10); putR(bReset, bReset.idealWidth() + 10); }
+    // Mini mode (or a narrow window): only Help and Delta stay on the right; Theme, Reset, RO/EN and "All bands" come back when the window grows
+    const bool hideSec = miniUi || narrowUi, hideTheme = miniUi || narrowTheme;
+    for (auto* c : { (juce::Component*) &bReset, (juce::Component*) &bRO, (juce::Component*) &bEN, (juce::Component*) &bbBands }) c->setVisible(!hideSec);
+    bTheme.setVisible(!hideTheme); bDelta.setVisible(true);
+    putR(bHelp, bHelp.idealWidth() + 10); if (!hideSec) { putR(bEN, 34); putR(bRO, 34); } r -= 4; if (!hideTheme) putR(bTheme, bTheme.idealWidth() + 8); putR(bDelta, bDelta.idealWidth() + 10); if (!hideSec) putR(bReset, bReset.idealWidth() + 10);
     {   // preset selector: centred on the window when there is room, otherwise squeezed between the left and right button groups
         const int leftEnd = x + 12, rightStart = r - 6 - 12; const int avail = juce::jmax(120, rightStart - leftEnd);
         const int pw = juce::jmin(460, avail); int px = (rootW - pw) / 2; px = juce::jlimit(leftEnd, juce::jmax(leftEnd, rightStart - pw), px);
@@ -740,7 +744,15 @@ void FidiuSplitEQAudioProcessorEditor::showThemeMenu() {
 }
 
 void FidiuSplitEQAudioProcessorEditor::showSizeMenu() {   // window-size presets (the window can also be dragged to any size)
-    juce::PopupMenu m; for (int pct : { 82, 100, 125, 150, 175 }) { const int w = kW * pct / 100, h = kH * pct / 100;
-        m.addItem(juce::String(w) + " x " + juce::String(h), true, getWidth() == w && getHeight() == h, [sp = juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor>(this), w, h] { if (sp != nullptr) sp->setSize(w, h); }); }
+    // presets are fractions of the usable area of the display the window is on (never fixed pixel values for one monitor)
+    const auto* disp = juce::Desktop::getInstance().getDisplays().getDisplayForRect(getScreenBounds());
+    const auto area = disp != nullptr ? disp->userArea : juce::Rectangle<int>(0, 0, 1920, 1080);
+    auto fit = [&](float fw, float fh, int minW, int minH) { return juce::Point<int>(juce::jlimit(kMinW, juce::jmax(kMinW, juce::jmin(5120, area.getWidth())), juce::jmax(minW, (int) (area.getWidth() * fw))),
+                                                                                       juce::jlimit(kMinH, juce::jmax(kMinH, juce::jmin(2880, area.getHeight())), juce::jmax(minH, (int) (area.getHeight() * fh)))); };
+    struct Pr { juce::String name; juce::Point<int> sz; };
+    const std::vector<Pr> prs = { { tr("Mini", "Mini"), { kMinW + 40, 440 } }, { tr("Medium", "Mediu"), fit(0.55f, 0.65f, 1000, 660) }, { tr("Large", "Mare"), fit(0.75f, 0.80f, kW, kH) },
+                                  { tr("Full screen", "Ecran complet"), { juce::jlimit(kMinW, 5120, area.getWidth() - 16), juce::jlimit(kMinH, 2880, area.getHeight() - 48) } } };
+    juce::PopupMenu m; for (const auto& pr : prs) { const int w = pr.sz.x, h = pr.sz.y;
+        m.addItem(pr.name + "  (" + juce::String(w) + " x " + juce::String(h) + ")", true, getWidth() == w && getHeight() == h, [sp = juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor>(this), w, h] { if (sp != nullptr) sp->setSize(w, h); }); }
     fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&bbSize));
 }
