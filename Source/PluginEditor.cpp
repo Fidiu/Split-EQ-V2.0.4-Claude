@@ -417,7 +417,7 @@ void FidiuSplitEQAudioProcessorEditor::layoutRoot() {
     int x = pb.getX() + 14; const int y = pb.getY() + 6;
     {   // Transient / Tonal / Mask (+ Solo) sit in the top row between the preset plate and the right plate when they fit, otherwise on the plot as before
         int need = 0; for (auto* b : { &chT, &chN, &chMask }) need += juce::jmax(60, b->idealWidth() + 8) + 6;
-        const int soloW = 120; chipsInBar = (chipRoomX1 - chipRoomX0) >= need + soloW;
+        const int soloW = 96; chipsInBar = (chipRoomX1 - chipRoomX0) >= need + soloW;
         if (chipsInBar) { x = chipRoomX0; for (auto* b : { &chT, &chN, &chMask }) { const int w = juce::jmax(60, b->idealWidth() + 8); b->setBounds(x, 14, w, 24); x += w + 6; } }
         else for (auto* b : { &chT, &chN, &chMask }) { const int w = juce::jmax(60, b->idealWidth() + 8); b->setBounds(x, y, w, 24); x += w + 6; }
     }
@@ -456,7 +456,7 @@ void FidiuSplitEQAudioProcessorEditor::layoutTopBottom() {
     int rightStart = rpx0 - 12;
     {   // preset plate: narrower, centred on the window when there is room, otherwise squeezed between the left group and the right plate
         const int leftEnd = x + 12 + 18; const int availW = juce::jmax(150, rightStart - 18 - leftEnd);
-        const int pw = juce::jmin(300, availW); int px = (rootW - pw) / 2; px = juce::jlimit(leftEnd, juce::jmax(leftEnd, rightStart - 18 - pw), px);
+        const int pw = juce::jmin(240, availW); int px = (rootW - pw) / 2; px = juce::jlimit(leftEnd, juce::jmax(leftEnd, rightStart - 18 - pw), px);
         pPrev.setBounds(px, 12, 28, 28); pName.setBounds(px + 32, 12, pw - 64, 28); pNext.setBounds(px + pw - 28, 12, 28, 28);
         platePreset = { px - 22, -2, pw + 44, kTop - 4 + 2 };
         chipRoomX0 = px + pw + 22 + 14; chipRoomX1 = rightStart - 6;

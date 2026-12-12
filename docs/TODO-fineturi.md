@@ -642,10 +642,11 @@ Decizii:
 - De verificat in FL: proportii fata/inel, suprapunere cu butoanele power, GR lipit de knob.
 
 ## 21:15 - Toolbar cu placi (pasul 1, IMPLEMENTAT)
-- Placa preset (ingustata, max 300 px) si placa dreapta (Help + roata setari) cu laturi inclinate, ca la Pro-Q 4; placa brand ramane.
+- Placa preset (ingustata, max 240 px) si placa dreapta (Help + roata setari) cu laturi inclinate, ca la Pro-Q 4; placa brand ramane.
 - Undo/Redo/A/B/Copy raman libere intre placa brand si placa preset.
 - Chipurile Transient/Tonal/Mask/Solo in bara de sus, intre placa preset si placa dreapta, cand incap; altfel raman pe grafic ca inainte (hint-ul se muta corespunzator).
 - Reset scos (presetul Default ramane). Delta mutat in bara de jos, dupa HF.
 - Theme + RO/EN inlocuite de roata zimtata (meniu in stilul meniului de preseturi: Tema, Limba). bTheme ramane invizibil doar ca ancora pentru popover-ul Alt+roata.
 - Fullscreen / size ramane in bara de jos (nu s-a mutat).
 - Pasul 3 (grafic pana la y=0 sub placi) NU e facut; asteapta confirmare dupa FL.
+- 21:25 Corectie: placa preset max 240 px (era 300) ca sa incapa chipurile Transient/Tonal/Mask in bara de sus la ~1350 px latime; Solo apare doar cand exista solo activ (ca inainte).
