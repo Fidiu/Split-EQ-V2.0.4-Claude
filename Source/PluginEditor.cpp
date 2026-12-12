@@ -404,12 +404,15 @@ void FidiuSplitEQAudioProcessorEditor::layoutRoot() {
     if (instOverlay) instOverlay->setBounds(pb.getX() + 14, pb.getBottom() - InstanceOverlay::kH - 12, pb.getWidth() - 28, InstanceOverlay::kH);
 }
 
-// Compact mode: when the graph gets too short for the inspector (hysteresis 250 / 270 px) the inspector is never shown (not even on a node click), the
+// Compact mode: when the graph gets too short for the inspector (its top edge would reach the -R line) the inspector is never shown (not even on a node click), the
 // gain scale stretches down to the frequency labels and the secondary buttons (Delta, Reset, RO/EN, All bands) are hidden. Narrow windows hide them too.
 void FidiuSplitEQAudioProcessorEditor::updateCompact() {
     if (!plot) return;
-    const float usable = plot->plotRect().getHeight(); const float lim = panelTooSmall ? 270.0f : 250.0f;
-    panelTooSmall = usable < lim; compactUi = panelTooSmall; narrowUi = rootW < 1180;
+    // the inspector disappears as soon as its top edge reaches the -R line of the gain scale (any range: 3 / 6 / 12 / 30 / Auto); it returns with 14 px of hysteresis
+    const auto pb = plot->getBounds();
+    const float inspTop = (float) (pb.getBottom() - BandPanel::kShapeBottom - 34 - (prefs().piano ? (int) PlotComponent::kPianoH : 0) + BandPanel::kShapeTop);
+    const float lineY = (float) pb.getY() + plot->rangeBottomYNormal();
+    panelTooSmall = panelTooSmall ? (inspTop < lineY + 14.0f) : (inspTop <= lineY); compactUi = panelTooSmall; narrowUi = rootW < 1180;
     plot->setCompact(compactUi);
 }
 

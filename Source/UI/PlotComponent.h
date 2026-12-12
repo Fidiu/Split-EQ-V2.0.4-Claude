@@ -43,6 +43,7 @@ public:
     void deselect() { if (multi) { multi = 0; if (host.selectionChanged) host.selectionChanged(); } }
     juce::Rectangle<float> plotRect() const { return P(); }
     void setCompact(bool on) { compactWant = on; }
+    float rangeBottomYNormal() const { const auto p = P(); return p.getY() + (kGainTop + 0.68f) * p.getHeight(); }   // plot-local y of the -R line on the normal (non-compact) scale
     // ---- quick-edit bubble support ----
     bool bubbleShown = false;
     bool suppressHover = false; juce::Point<float> suppressPos;   // set by the editor while / right after a window resize: synthetic mouse moves must not arm hover, Spectrum Grab or the bubble until the mouse really moves

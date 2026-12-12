@@ -231,6 +231,7 @@ public:
     FButton& chevron(bool b = true) { hasChevron = b; return *this; }
     FButton& textFn(std::function<juce::String()> f) { txtFn = std::move(f); return *this; }
     FButton& alignLeft(bool b = true) { leftAlign = b; return *this; }
+    FButton& chevronPair(bool b = true) { chevPair = b; return *this; }   // vector double chevron (>> closed, << when on), the button keeps its size
     void setOn(bool b) { if (on != b) { on = b; repaint(); } }
     bool isOn() const noexcept { return on; }
     FButton& ghostStyle(bool b = true) { ghost = b; repaint(); return *this; }
@@ -257,6 +258,11 @@ public:
         if (style == Bar && (over || down)) { g.setColour(p.text.withAlpha(0.06f)); g.fillRoundedRectangle(r, rad); }
         if (style == Power && warn) { g.setColour(p.coral.withAlpha(0.18f)); g.drawEllipse(r.expanded(2), 3.0f); }
 
+        if (chevPair) {   // two chevrons ~13 x 11 px, 2 px stroke, centred in the (unchanged) button
+            const float cx = r.getCentreX(), cy = r.getCentreY(), hw = 2.6f, hh = 5.4f, gap = 3.9f, dir = on ? -1.0f : 1.0f;
+            juce::Path c; for (int k = 0; k < 2; ++k) { const float ck = cx + (k == 0 ? -gap : gap); c.startNewSubPath(ck - dir * hw, cy - hh); c.lineTo(ck + dir * hw, cy); c.lineTo(ck - dir * hw, cy + hh); }
+            g.setColour(fg); g.strokePath(c, juce::PathStrokeType(2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); return;
+        }
         auto area = getLocalBounds().toFloat().reduced(style == Mini ? 6.0f : 9.0f, 0.0f);
         if (style == Power || (style == Icon)) {
             auto ir = r.withSizeKeepingCentre(juce::jmin(style == Power ? 13.0f : 16.0f, r.getWidth() - 6), juce::jmin(style == Power ? 13.0f : 16.0f, r.getHeight() - 6));
@@ -293,7 +299,7 @@ public:
 private:
     std::function<PH()> hostFn;
     Style style; juce::Colour acc; bool useAcc = false; std::function<juce::Colour()> accFn; IconFn iconFn;
-    std::function<juce::Colour()> fgFn; bool dotDiamond = false; std::function<juce::Colour()> dotFn; juce::String lead; std::function<juce::String()> trailFn, txtFn; bool hasChevron = false, leftAlign = false, on = false, warn = false, ghost = false;
+    std::function<juce::Colour()> fgFn; bool dotDiamond = false; std::function<juce::Colour()> dotFn; juce::String lead; std::function<juce::String()> trailFn, txtFn; bool hasChevron = false, chevPair = false, leftAlign = false, on = false, warn = false, ghost = false;
 };
 
 // ----------------------------------------------------------------------------------------------

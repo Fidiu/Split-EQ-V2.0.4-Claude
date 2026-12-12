@@ -79,7 +79,7 @@ public:
         prev.setButtonText(juce::String::fromUTF8("\342\200\271")); next.setButtonText(juce::String::fromUTF8("\342\200\272"));
         for (auto* b : { &prev, &next }) { addAndMakeVisible(*b); }
         prev.onClick = [this] { stepBand(-1); }; next.onClick = [this] { stepBand(1); };
-        dynBtn.accent(pal().amber); dynBtn.textFn([this] { return juce::String::fromUTF8(dynOpen ? "\302\253" : "\302\273"); });
+        dynBtn.accent(pal().amber); dynBtn.chevronPair();
         addAndMakeVisible(dynBtn); dynBtn.onClick = [this] { setDynOpen(!dynOpen); };
         stereoBtn.textFn([this] { return stereoName(); }); stereoBtn.alignLeft();
         stereoBtn.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { g.setColour(c); g.drawEllipse(r.getX() + 1, r.getCentreY() - 4.5f, 9, 9, 1.6f); g.drawEllipse(r.getRight() - 10, r.getCentreY() - 4.5f, 9, 9, 1.6f); });
@@ -143,7 +143,7 @@ public:
 
     // Compact "bell" inspector (136 px high silhouette). Closed: [power | type | Stereo / slope] FREQ GAIN(s) Q [nav / close / solo]. Open (» / «): the Dynamics plate is INSERTED
     // between the gain knob(s) and Q (Q and the right wing slide 262 px to the right), so the whole inspector stays in view. All x values are relative to the left edge of the shape.
-    static constexpr int kPad = 12, kH = 152, kShapeBottom = 136, kShapeTop = 9, kPlate = 222, kShift = 262, kWing = 118;
+    static constexpr int kPad = 12, kH = 152, kShapeBottom = 136, kShapeTop = 9, kPlate = 222, kShift = 262, kWing = 118, kDynDx = 24, kPlateL = 18, kRowUp = 12;   // kDynDx: Dynamics controls move right; kPlateL: the plate's left edge moves right (more room for GAIN / TONAL); kRowUp: top rows raised
     struct Geo { int F, G0, G1, Q, bx, x0p, rw, W; };
     Geo geo() const {
         Geo r; const bool comb = combinedNow(); r.F = 214; r.G0 = 287; r.G1 = comb ? 287 : 371; const int Qc = comb ? 360 : 444;
@@ -177,6 +177,8 @@ public:
         { const int sw = stereoBtnW(); if (sw != lastStereoW) { lastStereoW = sw; layoutNow(); if (onLayoutChange) onLayoutChange(); } }   // the Stereo button follows the width of its (short) name
         const juce::Colour sc = comb ? pal().amber : (dynStream() == 0 ? transColour(pal()) : tonalColour(pal()));
         for (auto* k : { kAtk.get(), kRel.get() }) k->cfg.colour = sc;
+        scopeSeg.setAccents({ sc, sc }); sourceSeg.setAccents({ sc, sc, sc });   // the sidechain detector takes the colour of the stream it belongs to: Transient, Tonal or combined (amber)
+        if (sc != lastDetCol) { lastDetCol = sc; scopeSeg.repaint(); sourceSeg.repaint(); }
         dynBtn.setOn(dynOpen); { const auto tn = PlotComponent::typeName(typeNow()); if (tn != lastTypeName) { lastTypeName = tn; shape.setTooltip(tn + tr("  (filter type)", "  (tipul filtrului)")); } }
         repaint();
     }
@@ -247,7 +249,7 @@ public:
             g.setGradientFill(juce::ColourGradient(hi.withAlpha(0.07f), 0.0f, (float) kShapeTop, hi.withAlpha(0.0f), 0.0f, (float) kShapeTop + 26.0f, false));   // top highlight
             g.fillRect(0.0f, (float) kShapeTop, (float) getWidth(), 26.0f);
             if (dynOpen) {   // the Dynamics plate: a slightly different tint (band colour at 10 %), chevron edge towards GAIN, wavy S-curve edge towards Q
-                const auto gg = geo(); const float xl = (float) (kPad + gg.x0p - 12), xr = (float) (kPad + gg.x0p + kPlate);
+                const auto gg = geo(); const float xl = (float) (kPad + gg.x0p - 12 + kPlateL), xr = (float) (kPad + gg.x0p + kPlate);
                 juce::Path pl; pl.startNewSubPath(xl + 14, -10); pl.lineTo(xl, 66); pl.lineTo(xl + 14, 80); pl.lineTo(xl + 14, 150); pl.lineTo(xr + 30, 150);
                 pl.cubicTo(xr + 42, 110, xr + 16, 90, xr + 28, 70); pl.cubicTo(xr + 40, 50, xr + 18, 20, xr + 32, -10); pl.closeSubPath();
                 g.setColour(bc.withAlpha(0.10f)); g.fillPath(pl);
@@ -266,7 +268,7 @@ public:
         g.setColour(juce::Colour(0xff0a0a10)); g.setFont(mono(10.5f)); g.drawText(juce::String(plot.sel + 1), juce::Rectangle<float>(nav.getCentreX() - 10.0f, nav.getY(), 20.0f, 20.0f), juce::Justification::centred);
         if (plot.multiCount() > 1) { g.setColour(p.text3); g.setFont(ui(10.5f)); g.drawText("(" + juce::String(plot.multiCount()) + " " + tr("bands", "benzi") + ")", juce::Rectangle<float>(nav.getX() - 10, nav.getY() - 16.0f, nav.getWidth() + 20, 14), juce::Justification::centred); }
         if (!dynOpen) return;
-        const bool comb = combinedNow(); const auto gg = geo(); const int cx0 = kPad + gg.x0p + 40;
+        const bool comb = combinedNow(); const auto gg = geo(); const int cx0 = kPad + gg.x0p + 40 + kDynDx;
         {   const auto& b = ps.b[(size_t) plot.sel];
             if (b.scSource.getInt() == 2 && !proc.externalSidechainBusEnabled.load()) { g.setColour(p.coral); g.setFont(mono(10.0f)); g.drawText("External: no input", cx0, 43, 160, 11, juce::Justification::centredRight); } }
         g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("RATIO", cx0, 54, 40, 16, juce::Justification::centredLeft);
@@ -280,10 +282,10 @@ public:
     void layoutNow() {
         const bool comb = combinedNow(); const auto gg = geo(); const int X = kPad;
         buildShape();
-        power.setBounds(X + 14, 65, 20, 20);
-        shape.setBounds(X + 38, 62, 50, 26);
-        stereoBtn.setBounds(X + 92, 62, stereoBtnW(), 26);
-        slopeBtn.setBounds(X + 12, 96, 88, 22); slopeBtn.setEnabled(true); slopeBtn.setAlpha(1.0f);
+        power.setBounds(X + 14, 65 - kRowUp, 20, 20);
+        shape.setBounds(X + 38, 62 - kRowUp, 50, 26);
+        stereoBtn.setBounds(X + 92, 62 - kRowUp, stereoBtnW(), 26);
+        slopeBtn.setBounds(X + 38, 96 - kRowUp, 88, 22);   // left edge aligned with the filter-type button slopeBtn.setEnabled(true); slopeBtn.setAlpha(1.0f);
         // knobs: FREQ, GAIN(s), Q share one centre line (the GAIN knob is the biggest)
         kFreq->setBounds(X + gg.F - 26, 48, 52, 76); kQ->setBounds(X + gg.Q - 26, 48, 52, 76);
         kT->setBounds(X + gg.G0 - 40, 18, FGainKnob::kW, FGainKnob::kH); kN->setBounds(X + gg.G1 - 40, 18, FGainKnob::kW, FGainKnob::kH);
@@ -293,13 +295,13 @@ public:
         dynBtn.setBounds(X + gg.bx, 20, 26, 24);
         // right wing: ‹ n › / close on row 1, Solo on row 2
         navCx = X + gg.rw + 22;
-        prev.setBounds(navCx - 29, 65, 18, 20); next.setBounds(navCx + 11, 65, 18, 20);
-        del.setBounds(X + gg.W - 38, 62, 26, 26);
+        prev.setBounds(navCx - 29, 65 - kRowUp, 18, 20); next.setBounds(navCx + 11, 65 - kRowUp, 18, 20);
+        del.setBounds(X + gg.W - 38, 62 - kRowUp, 26, 26);
         soloSeg.setBounds(X + gg.rw + 2, 94, 84, 22);
         // Dynamics plate (between GAIN and Q)
-        const int cx0 = X + gg.x0p + 40;
+        const int cx0 = X + gg.x0p + 40 + kDynDx;
         for (auto* c : std::initializer_list<juce::Component*> { kThr.get(), kAtk.get(), kRel.get(), kRatio.get(), &scopeSeg, &sourceSeg }) c->setVisible(dynOpen);
-        kThr->kTubeH = 100; kThr->setBounds(X + gg.x0p + 18 - 22, 12, 44, 112);   // tube centre x0p+18: the handle clears the chevron edge of the plate
+        kThr->kTubeH = 100; kThr->setBounds(X + gg.x0p + 18 + kDynDx - 22, 12, 44, 112);   // tube centre x0p+18: the handle clears the chevron edge of the plate
         scopeSeg.setBounds(cx0, 22, 60, 20); sourceSeg.setBounds(cx0 + 66, 22, 94, 20);
         kRatio->setBounds(cx0 + 37, 51, 130, 22);
         kAtk->setBounds(cx0 + 34 - 35, 71, 70, 63); kRel->setBounds(cx0 + 118 - 35, 71, 70, 63);
@@ -318,6 +320,7 @@ private:
     FButton power{ "", FButton::Power }, shape{ "", FButton::Flat }, slopeBtn{ "", FButton::Mini }, prev{ "", FButton::Icon }, next{ "", FButton::Icon },
             dynBtn{ "", FButton::Mini }, stereoBtn{ "", FButton::Flat }, del{ "", FButton::Icon }, powT{ "", FButton::Power }, powN{ "", FButton::Power };
     int lastStereoW = 0;
+    juce::Colour lastDetCol;
     bool lastCombSc = false; int lastDynChSc = -1; juce::String lastTypeName;
     FSeg soloSeg, scopeSeg, sourceSeg; int arrowX = -1; bool lastComb = false, lastCut = false, lastAnyDyn = false, passThrough = false; int lastSelSeen = -1;
 
@@ -336,7 +339,7 @@ private:
         cp(A.on, B.on); cp(A.range, B.range); cp(A.thresh, B.thresh); cp(A.aThresh, B.aThresh); cp(A.ratio, B.ratio);
         cp(A.attack, B.attack); cp(A.aAtt, B.aAtt); cp(A.release, B.release); cp(A.aRel, B.aRel);
     }
-    juce::Rectangle<float> navArea() const { return { (float) navCx - 30.0f, 65.0f, 60.0f, 20.0f }; }
+    juce::Rectangle<float> navArea() const { return { (float) navCx - 30.0f, (float) (65 - kRowUp), 60.0f, 20.0f }; }
     void soloPick(int i) {   // 0 = Transient, 1 = Tonal, 2 = both streams (whole band); exclusive across bands, a second click on the active one switches it off
         const int bi = plot.sel; auto& h = ps.b[(size_t) bi];
         const bool wantT = i == 0 || i == 2, wantN = i == 1 || i == 2;

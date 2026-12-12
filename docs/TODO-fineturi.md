@@ -441,3 +441,17 @@ După fiecare lot de modificări, verifică și actualizează:
 - Delta, Reset, RO/EN (sus) si "All bands" (jos) ascunse in compact SAU cand latimea < 1180; instanta din bara de jos se ascunde daca nu mai incape.
 - Umplere "perdea" (varianta B): gradient vertical ~20 % (selectat 24 %) langa curba -> ~2 % spre linia 0 dB / marginea de jos, plus margine luminoasa 1,6 px; T mai intens decat N. Fara reflexie diagonala (C/D ramase optionale).
 - Help EN+RO sincronizat.
+
+## 12.12 - Mediu de test al utilizatorului (de retinut)
+- Windows 11, scalare 100 % (si in DAW), monitor 3440 x 1440, FL Studio 48 kHz. Capturile din DAW sunt 1:1 (pixeli reali).
+- Inspector (propus, neimplementat): randul power / tip / stereo (+ rand slope) si nr. banda / ‹ › / X urcate doar pe verticala (~12 px), X aproape de marginea dreapta; mockup: scratchpad/mk/mockup-inspector2.png.
+- Prag dispariție inspector: marginea de sus atinge linia -R (mockup-prag.png), neimplementat.
+
+## 12.12 - Inspector: aranjare (implementat, de testat in FL)
+- BandPanel.h: `kRowUp=12`: power / tip filtru / Stereo, ‹ n › si X urcate 12 px (doar vertical); "12 dB/oct" urcat 12 px si mutat la x = marginea stanga a butonului de tip (X+38).
+- Dinamica: toate controalele (Threshold, scope, sursa, Ratio, Attack, Release, glifa) +24 px la dreapta (`kDynDx`); marginea stanga a placii verzi +18 px (`kPlateL`), marginea dreapta neschimbata -> ~17 px in plus intre TONAL si placa.
+- Butonul dinamicii: glifa » / « desenata vectorial (`FButton::chevronPair`, 2 chevroane ~13x11 px, linie 2 px); butonul pastreaza 26x24.
+- Butonul X ramane la aceeasi distanta de marginea dreapta (13 px), doar urcat; nu a fost mutat spre stanga ca in mockup (acolo cercul era desenat prea mare).
+- Neimplementat inca: pragul de disparitie a inspectorului la atingerea liniei -R (mockup-prag.png).
+- Detectorul sidechain (scope + sursa) ia culoarea fluxului: Transient, Tonal sau combinat (amber), la fel ca Attack/Release.
+- Prag compact/inspector: inspectorul dispare cand marginea lui de sus atinge linia -R (orice range, si Auto), revine cu histereza 14 px; inlocuieste pragul fix 250/270 px (updateCompact in PluginEditor.cpp).
