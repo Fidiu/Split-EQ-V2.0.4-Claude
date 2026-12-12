@@ -535,3 +535,7 @@ După fiecare lot de modificări, verifică și actualizează:
 - Acum fit-ul numeric se folosește de la 0,02·sr (≈960 Hz) pentru Bell / shelf-uri / Notch (era 0,12·sr). Abaterea maximă față de analog (8–23 kHz, Q 0,5–4, ±3..30 dB): Bell 0,6 / 0,6 / 1,6 / 2,2 / 2,3 dB la f0 800 / 1500 / 2300 / 3500 / 5000 Hz (înainte 0,6 / 3,2 / 5,4 / 8,1 / 10,3); shelf-uri ≤0,7 dB (înainte 4,9); Notch ≤0,3 dB (înainte 2,1).
 - Cost CPU: coeficienții benzilor cu colț 0,02–0,12·sr se actualizează la 16 eșantioane (nu 8); fit mediu 31 µs / apel, max 387 µs în sweep.
 - De verificat în FL: sunetul benzilor 1–5 kHz cu gain mare (curbă mai aproape de Pro-Q), consum CPU la mișcarea nodurilor.
+
+## 2026-12-12 17:35 — Afișaj: curba analogică pură de la ~12 kHz (Bell, Notch, shelf-uri)
+- Trecerea de la răspunsul filtrului audio la prototipul analogic se face acum între 0,18 și 0,25·sr (8,6–12 kHz la 48 kHz), nu între 0,30 și 0,45·sr. Dispare cotitura de la 14–18 kHz la Bell +30 dB cu frecvența peste ~5 kHz. Peste 12 kHz afișajul este curba ideală (ca în Pro-Q); în sunet diferența față de ea rămâne ≤ ~2,3 dB la ±30 dB.
+- Măsurat: Bell +30 dB @13,47 kHz: 19,47 / 16,20 / 13,14 dB la 20 / 24 / 30 kHz (Pro-Q 19,6 / 16,3 / 13,2); a doua diferență maximă pe 216 cazuri (Bell, shelf-uri, f0 1–23,5 kHz, ±12/30 dB, Q 0,7–2) = 0,18 dB / pas de 0,4 %.

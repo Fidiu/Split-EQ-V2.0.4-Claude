@@ -83,10 +83,10 @@ inline double magDb(int type, double f0, double q, double g, int slope, double f
         const double qe = std::clamp(q * 0.70710678, 0.02, 40.0), fe = sr * 0.45, f0e = f0;   // the DSP fits the true analog corner (up to 30 kHz)
         return magDbRaw(type, f0, q, g, slope, fe, hfAnalog, sr) + cutAnalogDb(type, f0e, qe, slope, f) - cutAnalogDb(type, f0e, qe, slope, fe);
     }
-    if ((type == 0 || type == 1 || type == 2 || type == 5) && hfAnalog && f > sr * 0.30) {
-        // Pro-Q style: above Nyquist the curve keeps following the ideal analog prototype (no frozen plateau). Between 0.30 and 0.45 * sr the display fades from the
+    if ((type == 0 || type == 1 || type == 2 || type == 5) && hfAnalog && f > sr * 0.18) {
+        // Pro-Q style: above Nyquist the curve keeps following the ideal analog prototype (no frozen plateau). Between 0.18 and 0.25 * sr (8.6 - 12 kHz at 48 kHz) the display fades from the
         // audio filter's own response to the prototype (quintic smootherstep on a log axis: value, slope and curvature stay continuous), pure prototype above.
-        const double fs = 0.30 * sr, fe = 0.45 * sr, qe = std::clamp(q * 0.70710678, 0.02, 40.0);
+        const double fs = 0.18 * sr, fe = 0.25 * sr, qe = std::clamp(q * 0.70710678, 0.02, 40.0);
         const double an = std::max(-96.0, stackAnalyticDb(type, f0, qe, g, slope, f));
         const double t = std::clamp(std::log(f / fs) / std::log(fe / fs), 0.0, 1.0), w = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
         if (w >= 1.0) return an;
