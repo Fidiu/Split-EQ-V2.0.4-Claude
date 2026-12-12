@@ -519,3 +519,8 @@ După fiecare lot de modificări, verifică și actualizează:
 
 ## 2026-12-12 15:50 — Help: zoom text
 - Ctrl/Cmd + roata mouse-ului în Help schimbă mărimea textului (70–180 %, pas 8 %), poziția de citire se păstrează; valoarea rămâne cât timp pluginul e încărcat. Adăugat și în tab-ul Scurtături (EN+RO).
+
+## 2026-12-12 16:20 — Curbe continuate dincolo de Nyquist (Bell, Notch, Low/High Shelf)
+- Afișaj: sub 0,30·sr = răspunsul real al filtrului audio; între 0,30 și 0,45·sr trecere (smootherstep gradul 5, axă log, în dB, floor −96 dB); peste 0,45·sr = prototipul analogic cu același aranjament de trepte ca CascadedFilter64 (`stackAnalyticDb`). Dispare platoul 24–30 kHz. Doar afișajul; sunetul neschimbat.
+- Măsurat (sr 48 kHz): Bell +30 dB @13,47 kHz Q 1.00: 19,44 / 16,20 / 13,14 dB la 20 / 24 / 30 kHz (Pro-Q 4: 19,6 / 16,3 / 13,2). Notch 15/18/21 kHz: fără NaN, fără salt, diferența față de analog <0,6 dB la 14–16 kHz. Shelf-uri și Bell pante mari: pas max <0,5 dB / 1 %.
+- Ajutorul EN actualizat (propoziție la Noduri Low/High Cut). Vicanek: nu aplicat (de testat separat).

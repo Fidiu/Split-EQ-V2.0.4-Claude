@@ -56,6 +56,19 @@ inline double cutAnalogDb(int type, double f0, double q, int slope, double f) {
 
 inline double magDbRaw(int type, double f0, double q, double g, int slope, double f, bool hfAnalog, double sr);
 
+// Analog (s-domain) response of a Bell / Notch / shelf with the SAME stage layout as CascadedFilter64 (stage count, per-slope Q scale, gain split). qe = effective Q (already mapped).
+inline double stackAnalyticDb(int type, double f0, double qe, double g, int slope, double f) {
+    static const int bSt[9] = { 1, 1, 1, 2, 3, 4, 3, 6, 8 }; static const double bQs[9] = { 0.74, 1.0, 1.24, 1.14, 1.28, 1.42, 1.21, 1.70, 1.98 };
+    static const double sSc[9] = { 0.65, 1.0, 1.35, 1.75, 2.25, 2.80, 2.00, 3.50, 4.20 }; static const int sSt[9] = { 1, 1, 1, 2, 2, 2, 2, 3, 4 };
+    const int si = std::clamp(slope, 0, 8);
+    if (type == 1 || type == 2) {
+        const int ns = sSt[si]; const double sq = ns >= 2 ? std::clamp(qe * sSc[si] * 0.65, 0.03, 40.0) : std::clamp(qe * sSc[si], 0.03, 40.0);
+        return ns * magDbAnalytic(type, f0, sq, g / ns, 0, f, true, 48000.0);
+    }
+    const int n = bSt[si]; const double q = std::clamp(qe * bQs[si], 0.03, 40.0);
+    return n * magDbAnalytic(type, f0, q, type == 0 ? g / n : 0.0, 0, f, true, 48000.0);
+}
+
 // Display response. Cuts continue past the digital filter's Nyquist clamp along the analog curve (Pro-Q keeps falling to the right edge).
 inline double magDb(int type, double f0, double q, double g, int slope, double f, bool hfAnalog = true, double sr = 48000.0) {
     if ((type == 3 || type == 4) && hfAnalog) {
@@ -69,6 +82,15 @@ inline double magDb(int type, double f0, double q, double g, int slope, double f
     if ((type == 3 || type == 4) && f > sr * 0.45) {
         const double qe = std::clamp(q * 0.70710678, 0.02, 40.0), fe = sr * 0.45, f0e = f0;   // the DSP fits the true analog corner (up to 30 kHz)
         return magDbRaw(type, f0, q, g, slope, fe, hfAnalog, sr) + cutAnalogDb(type, f0e, qe, slope, f) - cutAnalogDb(type, f0e, qe, slope, fe);
+    }
+    if ((type == 0 || type == 1 || type == 2 || type == 5) && hfAnalog && f > sr * 0.30) {
+        // Pro-Q style: above Nyquist the curve keeps following the ideal analog prototype (no frozen plateau). Between 0.30 and 0.45 * sr the display fades from the
+        // audio filter's own response to the prototype (quintic smootherstep on a log axis: value, slope and curvature stay continuous), pure prototype above.
+        const double fs = 0.30 * sr, fe = 0.45 * sr, qe = std::clamp(q * 0.70710678, 0.02, 40.0);
+        const double an = std::max(-96.0, stackAnalyticDb(type, f0, qe, g, slope, f));
+        const double t = std::clamp(std::log(f / fs) / std::log(fe / fs), 0.0, 1.0), w = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+        if (w >= 1.0) return an;
+        return std::max(-96.0, magDbRaw(type, f0, q, g, slope, f, hfAnalog, sr)) * (1.0 - w) + an * w;
     }
     if (type == 2 && f > sr * 0.45) {   // High Shelf: continue along the analog stages (same stage layout as CascadedFilter64) above the digital filter's range
         static const double sc[9] = { 0.65, 1.0, 1.35, 1.75, 2.25, 2.80, 2.00, 3.50, 4.20 }; static const int st[9] = { 1, 1, 1, 2, 2, 2, 2, 3, 4 };
