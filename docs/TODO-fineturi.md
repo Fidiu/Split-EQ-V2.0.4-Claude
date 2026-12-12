@@ -499,3 +499,9 @@ După fiecare lot de modificări, verifică și actualizează:
 ## 2026-12-12 13:40 - Iconite tip filtru mai mari in meniuri (varianta B)
 - Cauza: iconita era micsorata de doua ori (drawWithin in zona 26x16 + transformul 0.5 al DrawableImage) => ~8x5 px.
 - Acum: imagine 136x80 px fara transform (34x20 px in meniu), rand 28 px, text 13 px; latimea meniului creste cu gutter-ul iconitei. Rand-iconita recunoscut prin marker '\x01' in text (LookAndFeel), functie comuna icons::setShapeMenuItem folosita de inspector, bubble si submeniul Shape din click dreapta.
+
+## 2026-12-12 14:20 - Curbe analogice ca la Pro-Q 4 (High Cut bump, Low Cut cot, Bell/Notch/Shelf aproape de Nyquist)
+- DSP (DynamicSplitBand.h, Biquad64::update): fit numeric al curbei analogice (Nelder-Mead pe pol + numarator prin cele mai mici patrate) cand coltul trece de: High Cut 0.25*sr, Low Cut 0.30*sr, Bell/Shelf/Notch 0.12*sr (12 / 14.4 / 5.8 kHz la 48 kHz). Noua fitGeneral() (Bell, Notch, Low/High Shelf) langa fitCut(); acceptata doar daca e sub 3 dB de ideal, altfel ramane designul vechi.
+- Cache de fit: aceiasi parametri => aceiasi coeficienti (cache per filtru + memo per thread pentru L/R si T/N); fitGeneral porneste "cald" din solutia anterioara. Actualizarea coeficientilor pentru benzi cu colt > 0.12*sr se face la 64 de esantioane (in loc de 8). ~31 us/fit.
+- Masurat (48 kHz, Q 1-4, +-6/12 dB): High Cut 18-20 kHz de la +1.2 dB bump la <0.25 dB; Low Cut 22-23 kHz de la 1 dB la <0.25 dB; Bell colt 10-14 kHz de la 3-5 dB la <0.7 dB (17-19 kHz Q4 ramane ~2.4 dB); Notch colt 14-21 kHz de la 5-13 dB la <2.1 dB (de regula <0.5); Low/High Shelf colt 10-14 kHz Q4 de la 5-8 dB la <1.3 dB. Ramas: Low Shelf Q4 -12 dB cu colt 26 kHz ~6 dB (colt peste Nyquist, rezonant).
+- Afisaj (UI/EqMath.h, magDb): Low/High Cut (Natural/Linear) = curba analogica ideala, cu trecere lina de la raspunsul filtrului la analog intre 0.30 si 0.45*sr => fara cot in panta (inainte salt la 0.45*sr).

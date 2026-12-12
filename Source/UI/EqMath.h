@@ -58,6 +58,14 @@ inline double magDbRaw(int type, double f0, double q, double g, int slope, doubl
 
 // Display response. Cuts continue past the digital filter's Nyquist clamp along the analog curve (Pro-Q keeps falling to the right edge).
 inline double magDb(int type, double f0, double q, double g, int slope, double f, bool hfAnalog = true, double sr = 48000.0) {
+    if ((type == 3 || type == 4) && hfAnalog) {
+        // Pro-Q style: the cut follows the ideal analog curve out to the right edge. The audio filter matches it closely (numerical fit), so the display
+        // fades from the filter's own response to the analog prototype between 0.30 and 0.45 * sr: no join, no kink in the slope.
+        const double qe = std::clamp(q * 0.70710678, 0.02, 40.0), an = cutAnalogDb(type, f0, qe, slope, f);
+        const double t = std::clamp((f - 0.30 * sr) / (0.15 * sr), 0.0, 1.0), w = 1.0 - t * t * (3.0 - 2.0 * t);
+        if (w <= 0.0) return an;
+        return an + (magDbRaw(type, f0, q, g, slope, f, hfAnalog, sr) - an) * w;
+    }
     if ((type == 3 || type == 4) && f > sr * 0.45) {
         const double qe = std::clamp(q * 0.70710678, 0.02, 40.0), fe = sr * 0.45, f0e = f0;   // the DSP fits the true analog corner (up to 30 kHz)
         return magDbRaw(type, f0, q, g, slope, fe, hfAnalog, sr) + cutAnalogDb(type, f0e, qe, slope, f) - cutAnalogDb(type, f0e, qe, slope, fe);

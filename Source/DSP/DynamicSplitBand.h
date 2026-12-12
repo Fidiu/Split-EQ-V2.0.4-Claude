@@ -124,8 +124,25 @@ public:
         constexpr double pi = 3.14159265358979323846;
         const double f0raw = std::clamp(freqHz, 10.0, 30000.0), f0 = std::min(f0raw, sr * 0.485);
         const double qBase = std::clamp(qVal, 0.02, 40.0);
-        // A cut whose corner lies above 0.485 * Nyquist (the node may sit anywhere up to 30 kHz): fit the analog curve directly
-        if (analogMatchedHF && f0raw > f0 && (type == FilterType::HighCut || type == FilterType::LowCut) && fitCut(type, f0raw, qBase, sr)) return;
+        // Numerical analog fits are cached: the same parameters (the usual case between blocks) keep the coefficients already set
+        if (analogMatchedHF && fitValid && fitKey[0] == (double) (int) type && fitKey[1] == f0raw && fitKey[2] == qBase && fitKey[3] == gainDb && fitKey[4] == sr) return;
+        fitValid = false;
+        if (analogMatchedHF) {
+            const bool cut = type == FilterType::HighCut || type == FilterType::LowCut;
+            const bool gainType = (type == FilterType::Bell || type == FilterType::LowShelf || type == FilterType::HighShelf) && std::abs(gainDb) > 1.0e-4;
+            // Corners high enough for the closed-form matched biquad to cramp near Nyquist (the node may sit anywhere up to 30 kHz): fit the analog curve numerically.
+            // High Cut from 0.25 * sr (the closed form bumps between 18 and 20 kHz at 48 kHz), Low Cut from 0.30 * sr, Bell / shelves / Notch from 0.12 * sr.
+            const double lim = type == FilterType::HighCut ? 0.25 : (type == FilterType::LowCut ? 0.30 : 0.12);
+            const bool want = ((cut || gainType || type == FilterType::Notch) && f0raw > lim * sr) || (cut && f0raw > f0);
+            if (want) {
+                const double key[5] = { (double) (int) type, f0raw, qBase, gainDb, sr };
+                if (memoLoad(key) || (cut ? fitCut(type, f0raw, qBase, sr) : fitGeneral(type, f0raw, qBase, gainDb, sr))) {
+                    memoStore(key);   // the left / right (and Transient / Tonal with equal gain) filters of a band share one fit
+                    fitValid = true; for (int i = 0; i < 5; ++i) fitKey[i] = key[i];
+                    return;
+                }
+            }
+        }
         // Cramping-free path: High Cut (low-pass), Bell and High Shelf follow the analog magnitude (Vicanek-style matched biquad)
         if (analogMatchedHF && (type == FilterType::HighCut || type == FilterType::LowCut
                                 || ((type == FilterType::Bell || type == FilterType::HighShelf || type == FilterType::LowShelf) && std::abs(gainDb) > 1.0e-4))) {
@@ -348,8 +365,108 @@ public:
         return setFromCoefs(r.a1, r.a2, r.b0, r.b1, r.b2);
     }
 
+    // Small per-thread memo of recent numerical fits (same parameters -> same coefficients): the two channels of a band do not fit twice
+    struct FitMemo { double key[5]; double v[8]; bool valid; };
+    static FitMemo* fitMemo() noexcept { thread_local FitMemo m[6] = {}; return m; }
+    static unsigned& fitMemoNext() noexcept { thread_local unsigned n = 0; return n; }
+    bool memoLoad(const double* key) noexcept {
+        FitMemo* m = fitMemo();
+        for (int i = 0; i < 6; ++i) {
+            if (!m[i].valid) continue;
+            bool same = true; for (int k = 0; k < 5; ++k) same = same && m[i].key[k] == key[k];
+            if (same) { gEff = m[i].v[0]; kEff = m[i].v[1]; m0 = m[i].v[2]; m1 = m[i].v[3]; m2 = m[i].v[4]; a1 = m[i].v[5]; a2 = m[i].v[6]; a3 = m[i].v[7]; return true; }
+        }
+        return false;
+    }
+    void memoStore(const double* key) noexcept {
+        FitMemo* m = fitMemo();
+        for (int i = 0; i < 6; ++i) { if (!m[i].valid) continue; bool same = true; for (int k = 0; k < 5; ++k) same = same && m[i].key[k] == key[k]; if (same) return; }
+        FitMemo& e = m[fitMemoNext()++ % 6u];
+        for (int k = 0; k < 5; ++k) e.key[k] = key[k];
+        e.v[0] = gEff; e.v[1] = kEff; e.v[2] = m0; e.v[3] = m1; e.v[4] = m2; e.v[5] = a1; e.v[6] = a2; e.v[7] = a3; e.valid = true;
+    }
+
+    // Numerical fit (same engine as fitCut) for Bell / Notch / shelves with a high corner, where the closed-form match cramps near Nyquist:
+    // Nelder-Mead over the pole frequency / Q scale (warm-started from the previous solution), numerator = least-squares |N|^2 = B0 P0 + B1 P1 + B2 P2.
+    bool fitGeneral(FilterType type, double f0, double Q, double gainDb, double sr) noexcept {
+        constexpr double pi = 3.14159265358979323846; constexpr int N = 40;
+        const bool low = type == FilterType::LowShelf;
+        const FilterType rt = low ? FilterType::HighShelf : type;                       // |LowShelf(g)| = g dB + |HighShelf(-g)| (same f0, Q)
+        const double gA = low ? -gainDb : gainDb, outP = low ? std::pow(10.0, gainDb / 10.0) : 1.0;
+        const double A = std::pow(10.0, std::clamp(gA, -48.0, 48.0) / 40.0);
+        double fp0 = f0, Qp0 = Q;                                                       // analog pole frequency / Q: the search starts here (u = v = 0)
+        if (rt == FilterType::Bell) Qp0 = Q * A; else if (rt == FilterType::HighShelf) fp0 = f0 * std::sqrt(A);
+        double c1[N], c2[N], P0[N], P1[N], P2[N], ref[N], rw[N];
+        for (int i = 0; i < N; ++i) {
+            const double f = 20.0 * std::pow(0.49 * sr / 20.0, i / (double) (N - 1)), w = 2.0 * pi * f / sr, sn = std::sin(0.5 * w);
+            c1[i] = std::cos(w); c2[i] = std::cos(2.0 * w); P1[i] = sn * sn; P0[i] = 1.0 - P1[i]; P2[i] = 4.0 * P0[i] * P1[i];
+            const double x = f / f0, x2 = x * x, d = (1.0 - x2) * (1.0 - x2);
+            ref[i] = type == FilterType::Notch ? d / (d + x2 / (Q * Q))
+                   : (rt == FilterType::Bell ? analogMag2(FilterType::Bell, A, Q, x) : outP * analogMag2(FilterType::HighShelf, A, Q, x));
+            rw[i] = std::max(ref[i], 1.0e-4);
+        }
+        struct R { double a1, a2, b0, b1, b2, cost; };
+        auto trial = [&](double u, double v) -> R {
+            R r{ 0, 0, 0, 0, 0, 1.0e30 };
+            const double fp = std::min(fp0 * std::exp(u), sr * 0.49), Qp = std::clamp(Qp0 * std::exp(v), 0.02, 80.0);
+            const double zeta = 1.0 / (2.0 * Qp), wp = 2.0 * pi * fp / sr, e = std::exp(-zeta * wp);
+            r.a1 = zeta < 1.0 ? -2.0 * e * std::cos(wp * std::sqrt(1.0 - zeta * zeta)) : -2.0 * e * std::cosh(wp * std::sqrt(zeta * zeta - 1.0)); r.a2 = e * e;
+            const double d0 = 1.0 + r.a1 * r.a1 + r.a2 * r.a2, d1 = 2.0 * r.a1 * (1.0 + r.a2), d2 = 2.0 * r.a2;
+            double B[3] = { 0, 0, 0 }, Sm[3][4] = {};
+            for (int i = 0; i < N; ++i) {
+                const double D2 = std::max(1e-18, d0 + d1 * c1[i] + d2 * c2[i]), sc = 1.0 / (D2 * rw[i]), row[3] = { P0[i] * sc, P1[i] * sc, P2[i] * sc }, y = ref[i] / rw[i];
+                for (int a = 0; a < 3; ++a) { for (int b = 0; b < 3; ++b) Sm[a][b] += row[a] * row[b]; Sm[a][3] += row[a] * y; }
+            }
+            for (int a = 0; a < 3; ++a) Sm[a][a] += 1.0e-12;
+            for (int a = 0; a < 3; ++a) {   // Gaussian elimination
+                int piv = a; for (int b = a + 1; b < 3; ++b) if (std::abs(Sm[b][a]) > std::abs(Sm[piv][a])) piv = b;
+                for (int k = 0; k < 4; ++k) std::swap(Sm[a][k], Sm[piv][k]);
+                if (std::abs(Sm[a][a]) < 1e-30) return r;
+                for (int b = a + 1; b < 3; ++b) { const double f = Sm[b][a] / Sm[a][a]; for (int k = a; k < 4; ++k) Sm[b][k] -= f * Sm[a][k]; }
+            }
+            for (int a = 2; a >= 0; --a) { double t = Sm[a][3]; for (int b = a + 1; b < 3; ++b) t -= Sm[a][b] * B[b]; B[a] = t / Sm[a][a]; }
+            B[0] = std::max(0.0, B[0]); B[1] = std::max(0.0, B[1]);
+            const double s0 = std::sqrt(B[0]), s1 = std::sqrt(B[1]), sum = 0.5 * (s0 + s1);
+            B[2] = std::max(B[2], -sum * sum);
+            const double disc = std::sqrt(std::max(0.0, sum * sum + B[2]));
+            r.b0 = 0.5 * (sum + disc); r.b2 = 0.5 * (sum - disc); r.b1 = 0.5 * (s0 - s1);
+            const double n0 = r.b0 * r.b0 + r.b1 * r.b1 + r.b2 * r.b2, n1 = 2.0 * (r.b0 * r.b1 + r.b1 * r.b2), n2 = 2.0 * r.b0 * r.b2;
+            double cost = 0.0;
+            for (int i = 0; i < N; ++i) {
+                const double D2 = std::max(1e-18, d0 + d1 * c1[i] + d2 * c2[i]), m = (n0 + n1 * c1[i] + n2 * c2[i]) / D2;
+                const double ee = std::log10(std::max(1e-12, m) / std::max(1e-12, ref[i])) * std::min(1.0, ref[i] / 1.0e-4 + 0.05);
+                cost += ee * ee;
+            }
+            r.cost = std::isfinite(cost) ? cost : 1.0e30; return r;
+        };
+        const bool warm = wType == (int) type && std::isfinite(wU) && std::isfinite(wV);
+        const double step = warm ? 0.06 : 0.25;
+        const double ox = warm ? wU : 0.0, oy = warm ? wV : 0.0;
+        double sx[3] = { ox, ox + step, ox }, sy[3] = { oy, oy, oy + step }; R sr_[3]; for (int k = 0; k < 3; ++k) sr_[k] = trial(sx[k], sy[k]);
+        const int iters = warm ? 20 : 100;
+        for (int it = 0; it < iters; ++it) {
+            int lo = 0, hi = 0; for (int k = 1; k < 3; ++k) { if (sr_[k].cost < sr_[lo].cost) lo = k; if (sr_[k].cost > sr_[hi].cost) hi = k; }
+            const int mid = 3 - lo - hi; const double cx = 0.5 * (sx[lo] + sx[mid]), cy = 0.5 * (sy[lo] + sy[mid]);
+            const double rx = cx + (cx - sx[hi]), ry = cy + (cy - sy[hi]); R rr = trial(rx, ry);
+            if (rr.cost < sr_[lo].cost) { const double ex = cx + 2.0 * (cx - sx[hi]), ey = cy + 2.0 * (cy - sy[hi]); R re = trial(ex, ey); if (re.cost < rr.cost) { sx[hi] = ex; sy[hi] = ey; sr_[hi] = re; } else { sx[hi] = rx; sy[hi] = ry; sr_[hi] = rr; } }
+            else if (rr.cost < sr_[mid].cost) { sx[hi] = rx; sy[hi] = ry; sr_[hi] = rr; }
+            else { const double kx = cx + 0.5 * (sx[hi] - cx), ky = cy + 0.5 * (sy[hi] - cy); R rc = trial(kx, ky); if (rc.cost < sr_[hi].cost) { sx[hi] = kx; sy[hi] = ky; sr_[hi] = rc; } else { for (int k = 0; k < 3; ++k) if (k != lo) { sx[k] = sx[lo] + 0.5 * (sx[k] - sx[lo]); sy[k] = sy[lo] + 0.5 * (sy[k] - sy[lo]); sr_[k] = trial(sx[k], sy[k]); } } }
+        }
+        int best = 0; for (int k = 1; k < 3; ++k) if (sr_[k].cost < sr_[best].cost) best = k;
+        const R& r = sr_[best];
+        const double d0 = 1.0 + r.a1 * r.a1 + r.a2 * r.a2, d1 = 2.0 * r.a1 * (1.0 + r.a2), d2 = 2.0 * r.a2;
+        const double n0 = r.b0 * r.b0 + r.b1 * r.b1 + r.b2 * r.b2, n1 = 2.0 * (r.b0 * r.b1 + r.b1 * r.b2), n2 = 2.0 * r.b0 * r.b2;
+        double worst = 0.0;
+        for (int i = 0; i < N; ++i) { if (ref[i] < 1.0e-5) continue; const double m = (n0 + n1 * c1[i] + n2 * c2[i]) / std::max(1e-18, d0 + d1 * c1[i] + d2 * c2[i]); worst = std::max(worst, std::abs(10.0 * std::log10(std::max(1e-12, m) / ref[i]))); }
+        if (!(worst < 3.0) || !std::isfinite(worst)) { wType = -1; return false; }   // not trustworthy: the caller keeps the closed-form / legacy design
+        if (!setFromCoefs(r.a1, r.a2, r.b0, r.b1, r.b2)) { wType = -1; return false; }
+        wU = sx[best]; wV = sy[best]; wType = (int) type;
+        return true;
+    }
+
     void updateBandPass(double freqHz, double qVal, double sr) noexcept {
         constexpr double pi = 3.14159265358979323846;
+        fitValid = false;
         const double f0 = std::clamp(freqHz, 12.0, sr * 0.485);
         const double Q = std::clamp(qVal, 0.45, 16.0);
         const double g = std::tan(pi * f0 / sr);
@@ -393,6 +510,8 @@ private:
     double a1 = 1.0, a2 = 0.0, a3 = 0.0;
     double m0 = 1.0, m1 = 0.0, m2 = 0.0;
     double ic1eq = 0.0, ic2eq = 0.0;
+    bool fitValid = false; double fitKey[5] = { 0, 0, 0, 0, 0 };   // cache of the last numerical fit (type, f0, Q, gain, sr)
+    double wU = 0.0, wV = 0.0; int wType = -1;                     // warm start of fitGeneral
 };
 
 class CascadedFilter64 {
@@ -921,7 +1040,8 @@ public:
         smoothTonalPan   += (targetTonalPan - smoothTonalPan) * paramSmooth;
         smoothTonalWidth += (targetTonalWidth - smoothTonalWidth) * paramSmooth;
 
-        if ((subBlockCounter++ & 7) == 0) {
+        // coefficient updates every 8 samples; bands whose corner needs a numerical analog fit (above ~0.12 * sr) only every 64 samples
+        if ((subBlockCounter++ & 7) == 0 && (((subBlockCounter >> 3) & 7) == 1 || !(analogMatchedHF && smoothLogFreq > std::log(0.12 * sr)))) {
             const double effTransGain = smoothTransGain + smoothTransDynDb;
             const double effTonalGain = smoothTonalGain + smoothTonalDynDb;
             const bool paramsMoved = std::abs(smoothLogFreq - lastCoeffLogFreq) > 1e-6
