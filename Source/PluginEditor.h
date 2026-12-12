@@ -26,7 +26,7 @@ public:
     void mouseDown(const juce::MouseEvent&) override;
 
     int chipsRight = 0;
-    static constexpr int kW = 1440, kH = 900, kMinW = 760, kMinH = 360, kTop = 52, kBottom = 42, kRail = 60;   // kW/kH = default size; the window is freely resizable, chrome keeps its pixel size
+    static constexpr int kW = 1180, kH = 656, kMinW = 760, kMinH = 360, kTop = 52, kBottom = 42, kRail = 60;   // kW/kH = default size; the window is freely resizable, chrome keeps its pixel size
     int rootW = kW, rootH = kH;                     // current size of the root (== editor size, scale is always 1)
     double lastResizeMs = 0.0; juce::Point<float> resizeMouse;   // hover/Grab stay off after a resize until the mouse really moves
 
@@ -118,6 +118,9 @@ private:
     void toast(const juce::String& s) { toastText = s; toastUntil = juce::Time::getMillisecondCounterHiRes() + 2200.0; repaint(); }
     void timerCallback() override;
     void layoutRoot();
+    void showPresetMenu();
+    float computeScale() const;                      // interface scale: the saved choice, or Auto from the display's usable height
+    void setUiScalePct(int pct);                     // 0 = Auto
     void updateCompact();
     void layoutPanel();
     void layoutTopBottom();

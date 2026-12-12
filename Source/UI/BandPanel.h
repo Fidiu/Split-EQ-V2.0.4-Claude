@@ -357,7 +357,7 @@ private:
     void showTypeMenu() {
         juce::PopupMenu m; const int cur = typeNow(); const auto& p = pal();
         juce::Component::SafePointer<BandPanel> sp(this);
-        for (int t = 0; t < 6; ++t) {
+        for (const int t : { 0, 1, 3, 2, 4, 5 }) {   // Bell, Low Shelf, Low Cut, High Shelf, High Cut, Notch
             juce::PopupMenu::Item it(PlotComponent::typeName(t)); it.setTicked(cur == t);
             it.setImage(shapeIcon(t, cur == t ? p.amber : p.text2));
             it.setAction([sp, t] { if (sp == nullptr) return; auto& s = *sp; for (int i = 0; i < kNumBands; ++i) if (s.plot.isMulti(i)) { setBandType(s.ps.b[(size_t) i], t); s.ps.b[(size_t) i].on.commitBool(true); } if (s.hooks.commit) s.hooks.commit(); });

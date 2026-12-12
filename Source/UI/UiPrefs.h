@@ -15,6 +15,7 @@ struct UiPrefs {
     bool freeze = false;
     bool anPeak = true;         // peak-hold line on the main analyzer curve (hold 1.8 s, then falls 20 dB/s)
     float tilt = 4.5f;          // analyzer tilt dB/oct
+    int uiScalePct = 0;         // interface scale: 0 = Auto (from the display's usable height), else 100..200 %
     int rangeMode = 3;          // default 12 dB like Pro-Q; 0 auto, 1 3dB, 2 6dB, 3 12dB, 4 30dB
 
     static juce::File file() {
@@ -31,12 +32,13 @@ struct UiPrefs {
         grabOn = x->getBoolAttribute("grab", grabOn); anPeak = x->getBoolAttribute("peak", anPeak); piano = x->getBoolAttribute("piano", piano);
         tilt = (float) juce::jlimit(0.0, 9.0, x->getDoubleAttribute("tilt", tilt));
         rangeMode = juce::jlimit(0, 4, x->getIntAttribute("range", rangeMode));
+        uiScalePct = x->getIntAttribute("uiScalePct", uiScalePct); if (uiScalePct != 0) uiScalePct = juce::jlimit(100, 200, uiScalePct);
     }
     void save() const {
         juce::XmlElement x("FidiuUi");
         x.setAttribute("ro", ro); x.setAttribute("gpu", gpu); x.setAttribute("anPre", anPre); x.setAttribute("anPost", anPost);
         x.setAttribute("anSC", anSC); x.setAttribute("grab", grabOn); x.setAttribute("peak", anPeak); x.setAttribute("piano", piano);
-        x.setAttribute("tilt", (double) tilt); x.setAttribute("range", rangeMode);
+        x.setAttribute("tilt", (double) tilt); x.setAttribute("range", rangeMode); x.setAttribute("uiScalePct", uiScalePct);
         x.writeTo(file());
     }
 };

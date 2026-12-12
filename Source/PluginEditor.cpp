@@ -58,12 +58,13 @@ FidiuSplitEQAudioProcessorEditor::FidiuSplitEQAudioProcessorEditor(FidiuSplitEQA
     tipWin = std::make_unique<juce::TooltipWindow>(this, 650); tipWin->setLookAndFeel(&laf);
     pushHistory();
 
-    constrainer.setMinimumSize(kMinW, kMinH); constrainer.setMaximumSize(5120, 2880);   // free resize (no aspect lock): only the graph area grows, the chrome keeps its pixel size
+    scale = computeScale();
+    constrainer.setMinimumSize((int) std::ceil((float) kMinW * scale), (int) std::ceil((float) kMinH * scale)); constrainer.setMaximumSize(5120, 2880);   // free resize (no aspect lock): only the graph area grows, the chrome keeps its pixel size
     setConstrainer(&constrainer); setResizable(true, true);
     int w = proc.savedEditorWidth.load(), h = proc.savedEditorHeight.load();
-    if (w < kMinW || w > 5120 || h < kMinH || h > 2880) { w = kW; h = kH; }
+    if (w < (int) std::ceil((float) kMinW * scale) || w > 5120 || h < (int) std::ceil((float) kMinH * scale) || h > 2880) { w = (int) std::lround((float) kW * scale); h = (int) std::lround((float) kH * scale); }
     {   const auto* pd = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();   // never open larger than the screen (monitor or Windows scaling changed)
-        if (pd != nullptr) { w = juce::jmax(kMinW, juce::jmin(w, pd->userArea.getWidth())); h = juce::jmax(kMinH, juce::jmin(h, pd->userArea.getHeight())); } }
+        if (pd != nullptr) { w = juce::jmax((int) std::ceil((float) kMinW * scale), juce::jmin(w, pd->userArea.getWidth())); h = juce::jmax((int) std::ceil((float) kMinH * scale), juce::jmin(h, pd->userArea.getHeight())); } }
     setSize(w, h);
 
     updateGl();
@@ -302,10 +303,10 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     bUndo.onClick = [this] { undoRedo(-1); }; bRedo.onClick = [this] { undoRedo(1); };
     bA.accent(pal().amber); bB.accent(pal().amber); bA.onClick = [this] { proc.switchABSlot(0); if (panelPtr) panelPtr->rebind(); }; bB.onClick = [this] { proc.switchABSlot(1); if (panelPtr) panelPtr->rebind(); };
     bCopy.setButtonText(tr("Copy", "Copiaz\304\203")); bCopy.onClick = [this] { proc.copyActiveSlotToOther(); toast(tr("Copied to the other slot", "Copiat \303\256n cel\304\203lalt slot")); };
-    pPrev.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { g.setColour(c); g.setFont(uiBold(16)); g.drawText(juce::String::fromUTF8("\342\200\271"), r, juce::Justification::centred); }); pPrev.onClick = [this] { presetStep(-1); };
-    pNext.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { g.setColour(c); g.setFont(uiBold(16)); g.drawText(juce::String::fromUTF8("\342\200\272"), r, juce::Justification::centred); }); pNext.onClick = [this] { presetStep(1); };
-    pName.textFn([this] { return proc.getFormattedPresetDisplayName(); }); pName.chevron();
-    pName.onClick = [this] { showPop(7, pName); };
+    pPrev.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { juce::Path p; const float cx = r.getCentreX(), cy = r.getCentreY(); p.startNewSubPath(cx + 2.6f, cy - 7.0f); p.lineTo(cx - 2.6f, cy); p.lineTo(cx + 2.6f, cy + 7.0f); g.setColour(c); g.strokePath(p, juce::PathStrokeType(2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); });   // bigger arrow, the button keeps its size pPrev.onClick = [this] { presetStep(-1); };
+    pNext.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { juce::Path p; const float cx = r.getCentreX(), cy = r.getCentreY(); p.startNewSubPath(cx - 2.6f, cy - 7.0f); p.lineTo(cx + 2.6f, cy); p.lineTo(cx - 2.6f, cy + 7.0f); g.setColour(c); g.strokePath(p, juce::PathStrokeType(2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }); pNext.onClick = [this] { presetStep(1); };
+    pName.textFn([this] { return proc.getFormattedPresetDisplayName(); }); pName.chevron(); pName.fontSize(14.0f);
+    pName.onClick = [this] { showPresetMenu(); };   // categories as submenus; "Browse / Search..." opens the full browser
     bReset.setButtonText(tr("Reset", "Reset")); bReset.accent(pal().amber); bReset.onClick = [this] { proc.resetToDefault(); closeFloating(); if (panelPtr) panelPtr->rebind(); commit(); };
     bDelta.setButtonText("Delta"); bDelta.accent(pal().amber); bDelta.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::delta(g, r, c); }); bDelta.onClick = [this] { ps.g.delta.toggle(); };
     bTheme.chevron(); bTheme.textFn([this] { return juce::String(themeName(proc.uiTheme.load())); }); bTheme.onClick = [this] { showPop(9, bTheme); };
@@ -378,11 +379,13 @@ void FidiuSplitEQAudioProcessorEditor::resized() {
     resizeUntilMs.store(juce::Time::getMillisecondCounterHiRes() + 500.0, std::memory_order_relaxed);
     if (glContext.isAttached() && !building) detachGl();
     if (!root) return;
-    scale = 1.0f; rootW = juce::jmax(1, getWidth()); rootH = juce::jmax(1, getHeight());
+    {   const float ns = computeScale();   // interface scale: the root is laid out in logical pixels (window / scale) and drawn through a scale transform
+        if (std::abs(ns - scale) > 1e-4f) { scale = ns; constrainer.setMinimumSize((int) std::ceil((float) kMinW * scale), (int) std::ceil((float) kMinH * scale)); } }
+    rootW = juce::jmax(1, (int) std::ceil((float) getWidth() / scale)); rootH = juce::jmax(1, (int) std::ceil((float) getHeight() / scale));
     lastResizeMs = juce::Time::getMillisecondCounterHiRes(); resizeMouse = juce::Desktop::getInstance().getMainMouseSource().getScreenPosition();
     if (pop && popKind != 1) closePop(false);   // (the Analyzer window is only re-placed) popups keep their pixel size and are re-opened by the user (Pro-Q 4 does the same)
     if (plot) { plot->suppressHover = true; plot->suppressPos = resizeMouse; plot->exitTempGrab(); }
-    root->setBounds(0, 0, rootW, rootH); root->setTransform(juce::AffineTransform());
+    root->setBounds(0, 0, rootW, rootH); root->setTransform(scale == 1.0f ? juce::AffineTransform() : juce::AffineTransform::scale(scale));
     saveSize(); layoutRoot();
     {   const juce::SpinLock::ScopedLockType sl(scene.lock); scene.rootScale = scale; scene.editorW = getWidth(); scene.editorH = getHeight(); }
 }
@@ -739,20 +742,76 @@ void FidiuSplitEQAudioProcessorEditor::presetStep(int d) {
     const int n = proc.getNumFactoryPresets(); if (n <= 0) return; proc.loadFactoryPreset((proc.getCurrentFactoryPreset() + d + n) % n); if (panelPtr) panelPtr->rebind(); commit();
 }
 
+// Preset menu: one submenu per category (Vocals, Drums, ... 20 presets each, shown without the category prefix), then User presets and "Browse / Search...".
+void FidiuSplitEQAudioProcessorEditor::showPresetMenu() {
+    const auto& fp = fidiu::getFactoryPresets(); const int cur = proc.getCurrentFactoryPreset();
+    juce::StringArray cats; std::vector<std::vector<int>> members; std::vector<int> plain;   // plain: names without "Category - " (Default, ...)
+    for (size_t i = 0; i < fp.size(); ++i) {
+        const juce::String n(fp[i].name); const int k = n.indexOf(" - ");
+        if (k > 0 && n.substring(0, k).trim().isNotEmpty()) { const auto c = n.substring(0, k).trim(); int ci = cats.indexOf(c); if (ci < 0) { cats.add(c); members.emplace_back(); ci = cats.size() - 1; } members[(size_t) ci].push_back((int) i); }
+        else plain.push_back((int) i);
+    }
+    juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor> sp(this);
+    auto applyFactory = [sp](int idx) { if (sp == nullptr) return; sp->proc.loadFactoryPreset(idx); if (sp->panelPtr) sp->panelPtr->rebind(); sp->commit(); };
+    juce::PopupMenu m;
+    for (int i : plain) m.addItem(juce::String(fp[(size_t) i].name), true, i == cur, [applyFactory, i] { applyFactory(i); });
+    if (! plain.empty()) m.addSeparator();
+    for (int c = 0; c < cats.size(); ++c) {
+        juce::PopupMenu sub; bool has = false;
+        for (int i : members[(size_t) c]) { const juce::String n(fp[(size_t) i].name); const int k = n.indexOf(" - "); const bool on = i == cur; has |= on;
+            sub.addItem(k > 0 ? n.substring(k + 3).trim() : n, true, on, [applyFactory, i] { applyFactory(i); }); }
+        m.addSubMenu(cats[c], sub, true, nullptr, has);
+    }
+    m.addSeparator();
+    {   juce::PopupMenu um; const auto files = proc.getUserPresetFiles();
+        for (auto& f : files) um.addItem(f.getFileNameWithoutExtension(), true, false, [sp, f] { if (sp == nullptr) return; sp->proc.loadUserPreset(f); if (sp->panelPtr) sp->panelPtr->rebind(); sp->commit(); });
+        if (files.isEmpty()) um.addItem(tr("(no user presets yet)", "(\303\256nc\304\203 niciun preset al t\304\203u)"), false, false, nullptr);
+        m.addSubMenu(tr("User", "Utilizator"), um, true); }
+    m.addItem(tr("Browse / Search...", "R\304\203sfoie\310\231te / Caut\304\203..."), true, false, [sp] { if (sp != nullptr) sp->showPop(7, sp->pName); });
+    fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&pName).withMinimumWidth(juce::jmax(200, pName.getWidth())));
+}
+
 void FidiuSplitEQAudioProcessorEditor::showThemeMenu() {
     showPop(9, bTheme);   // custom glass popover (same style as the preset browser)
 }
 
-void FidiuSplitEQAudioProcessorEditor::showSizeMenu() {   // window-size presets (the window can also be dragged to any size)
-    // presets are fractions of the usable area of the display the window is on (never fixed pixel values for one monitor)
+float FidiuSplitEQAudioProcessorEditor::computeScale() const {
+    const int pct = prefs().uiScalePct;
+    if (pct > 0) return (float) juce::jlimit(100, 200, pct) / 100.0f;
+    // Auto: from the usable height of the display the window is on (logical pixels, so a Windows scaling of 125-150 % is not applied twice); never below 100 %
+    const auto& ds = juce::Desktop::getInstance().getDisplays();
+    const auto* d = isShowing() ? ds.getDisplayForRect(getScreenBounds()) : ds.getPrimaryDisplay();
+    const int H = d != nullptr ? d->userArea.getHeight() : 1080;
+    return H < 1600 ? 1.0f : (H < 2000 ? 1.25f : (H < 2600 ? 1.5f : 2.0f));
+}
+
+void FidiuSplitEQAudioProcessorEditor::setUiScalePct(int pct) {
+    const float os = scale; prefs().uiScalePct = pct; prefs().save();
+    const float ns = computeScale();
+    if (std::abs(ns - os) < 1e-4f) return;
     const auto* disp = juce::Desktop::getInstance().getDisplays().getDisplayForRect(getScreenBounds());
     const auto area = disp != nullptr ? disp->userArea : juce::Rectangle<int>(0, 0, 1920, 1080);
-    auto fit = [&](float fw, float fh, int minW, int minH) { return juce::Point<int>(juce::jlimit(kMinW, juce::jmax(kMinW, juce::jmin(5120, area.getWidth())), juce::jmax(minW, (int) (area.getWidth() * fw))),
-                                                                                       juce::jlimit(kMinH, juce::jmax(kMinH, juce::jmin(2880, area.getHeight())), juce::jmax(minH, (int) (area.getHeight() * fh)))); };
+    const int w = juce::jlimit((int) std::ceil((float) kMinW * ns), juce::jmax(kMinW, juce::jmin(5120, area.getWidth())), (int) std::lround((float) getWidth() * ns / os));   // the window grows / shrinks with the scale: the layout stays the same
+    const int h = juce::jlimit((int) std::ceil((float) kMinH * ns), juce::jmax(kMinH, juce::jmin(2880, area.getHeight())), (int) std::lround((float) getHeight() * ns / os));
+    if (w == getWidth() && h == getHeight()) resized(); else setSize(w, h);
+}
+
+void FidiuSplitEQAudioProcessorEditor::showSizeMenu() {   // window-size presets + interface scale (the window can also be dragged to any size)
+    // presets are in logical pixels x the interface scale; Full screen is computed from the usable area of the display the window is on (never fixed values for one monitor)
+    const auto* disp = juce::Desktop::getInstance().getDisplays().getDisplayForRect(getScreenBounds());
+    const auto area = disp != nullptr ? disp->userArea : juce::Rectangle<int>(0, 0, 1920, 1080);
+    auto px = [&](int lw, int lh) { return juce::Point<int>(juce::jlimit((int) std::ceil((float) kMinW * scale), juce::jmax(kMinW, area.getWidth()), (int) std::lround((float) lw * scale)),
+                                                             juce::jlimit((int) std::ceil((float) kMinH * scale), juce::jmax(kMinH, area.getHeight()), (int) std::lround((float) lh * scale))); };
     struct Pr { juce::String name; juce::Point<int> sz; };
-    const std::vector<Pr> prs = { { tr("Mini", "Mini"), { kMinW + 40, 440 } }, { tr("Medium", "Mediu"), fit(0.55f, 0.65f, 1000, 660) }, { tr("Large", "Mare"), fit(0.75f, 0.80f, kW, kH) },
-                                  { tr("Full screen", "Ecran complet"), { juce::jlimit(kMinW, 5120, area.getWidth() - 16), juce::jlimit(kMinH, 2880, area.getHeight() - 48) } } };
+    const std::vector<Pr> prs = { { tr("Mini", "Mini"), px(kMinW + 40, 440) }, { tr("Medium", "Mediu"), px(1180, 656) }, { tr("Large", "Mare"), px(1381, 776) },
+                                  { tr("Full screen", "Ecran complet"), { juce::jlimit((int) std::ceil((float) kMinW * scale), 5120, area.getWidth() - 16), juce::jlimit((int) std::ceil((float) kMinH * scale), 2880, area.getHeight() - 48) } } };
     juce::PopupMenu m; for (const auto& pr : prs) { const int w = pr.sz.x, h = pr.sz.y;
         m.addItem(pr.name + "  (" + juce::String(w) + " x " + juce::String(h) + ")", true, getWidth() == w && getHeight() == h, [sp = juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor>(this), w, h] { if (sp != nullptr) sp->setSize(w, h); }); }
+    m.addSeparator();
+    m.addSectionHeader(tr("Interface scale", "Scalare interfa\310\233\304\203"));
+    const int cur = prefs().uiScalePct;
+    m.addItem(tr("Auto", "Auto") + " (" + juce::String((int) std::lround(computeScale() * 100.0f)) + " %)", true, cur == 0, [sp = juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor>(this)] { if (sp != nullptr) sp->setUiScalePct(0); });
+    for (int pct : { 100, 125, 150, 175, 200 })
+        m.addItem(juce::String(pct) + " %", true, cur == pct, [sp = juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor>(this), pct] { if (sp != nullptr) sp->setUiScalePct(pct); });
     fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&bbSize));
 }

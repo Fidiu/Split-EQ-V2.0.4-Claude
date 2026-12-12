@@ -137,7 +137,7 @@ private:
     void typeMenu() {
         const auto& p = pal(); const int cur = band >= 0 ? ps.b[(size_t) band].type.getInt() : 0; juce::PopupMenu m;
         juce::Component::SafePointer<NodeBubble> sp(this);
-        for (int t = 0; t < 6; ++t) {
+        for (const int t : { 0, 1, 3, 2, 4, 5 }) {   // Bell, Low Shelf, Low Cut, High Shelf, High Cut, Notch
             juce::PopupMenu::Item it(PlotComponent::typeName(t)); it.setTicked(cur == t);
             juce::Image img(juce::Image::ARGB, 104, 64, true); { juce::Graphics g(img); g.addTransform(juce::AffineTransform::scale(2.0f)); icons::shape(g, juce::Rectangle<float>(4.0f, 4.0f, 44.0f, 24.0f), cur == t ? p.amber : p.text2, t); }
             auto d = std::make_unique<juce::DrawableImage>(); d->setImage(img); d->setTransform(juce::AffineTransform::scale(0.5f)); it.setImage(std::move(d));

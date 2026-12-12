@@ -153,20 +153,22 @@ inline void power(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c, f
     g.drawLine(cx, cy - rad - 1.0f, cx, cy - 0.5f, th);
 }
 inline void shape(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c, int type) {
-    juce::Path p; const float x0 = r.getX(), x1 = r.getRight(), cy = r.getCentreY(), h = r.getHeight() * 0.42f;
-    const float w = r.getWidth();
+    // Filter-type icons (Bell, Low Shelf, High Shelf, Low Cut, High Cut, Notch): drawn in a 26 x 20 design box, fitted into r keeping the aspect ratio.
+    // The shelves show both the boost and the cut branch merging into the flat line; the Notch is a Y.
+    const float s = juce::jmin(r.getWidth() / 26.0f, r.getHeight() / 20.0f), ox = r.getCentreX() - 13.0f * s, oy = r.getCentreY() - 10.0f * s;
+    auto X = [&](float x) { return ox + x * s; }; auto Y = [&](float y) { return oy + y * s; };
+    juce::Path p;
+    auto M = [&](float x, float y) { p.startNewSubPath(X(x), Y(y)); }; auto L = [&](float x, float y) { p.lineTo(X(x), Y(y)); };
+    auto C = [&](float a, float b, float c2, float d, float e, float f) { p.cubicTo(X(a), Y(b), X(c2), Y(d), X(e), Y(f)); };
     switch (type) {
-        case 0: p.startNewSubPath(x0, cy + h * .3f); p.cubicTo(x0 + w * .3f, cy + h * .3f, x0 + w * .3f, cy - h, x0 + w * .5f, cy - h); p.cubicTo(x0 + w * .7f, cy - h, x0 + w * .7f, cy + h * .3f, x1, cy + h * .3f); break;
-        case 1: {   // Low Shelf: high plateau on the left, a smooth step down to a low plateau on the right
-            const float hh = h * 0.62f; p.startNewSubPath(x0, cy - hh); p.lineTo(x0 + w * .22f, cy - hh); p.cubicTo(x0 + w * .46f, cy - hh, x0 + w * .54f, cy + hh, x0 + w * .78f, cy + hh); p.lineTo(x1, cy + hh); break; }
-        case 2: {   // High Shelf: the mirror image, low plateau on the left, a smooth step up to a high plateau on the right
-            const float hh = h * 0.62f; p.startNewSubPath(x0, cy + hh); p.lineTo(x0 + w * .22f, cy + hh); p.cubicTo(x0 + w * .46f, cy + hh, x0 + w * .54f, cy - hh, x0 + w * .78f, cy - hh); p.lineTo(x1, cy - hh); break; }
-        case 3: p.startNewSubPath(x0, cy + h); p.cubicTo(x0 + w * .35f, cy + h, x0 + w * .35f, cy - h * .5f, x0 + w * .5f, cy - h * .5f); p.lineTo(x1, cy - h * .5f); break;
-        case 4: p.startNewSubPath(x0, cy - h * .5f); p.lineTo(x0 + w * .5f, cy - h * .5f); p.cubicTo(x0 + w * .65f, cy - h * .5f, x0 + w * .65f, cy + h, x1, cy + h); break;
-        default: p.startNewSubPath(x0, cy - h * .4f); p.lineTo(x0 + w * .38f, cy - h * .4f); p.cubicTo(x0 + w * .45f, cy - h * .4f, x0 + w * .46f, cy + h, x0 + w * .5f, cy + h);
-                 p.cubicTo(x0 + w * .54f, cy + h, x0 + w * .55f, cy - h * .4f, x0 + w * .62f, cy - h * .4f); p.lineTo(x1, cy - h * .4f); break;
+        case 0: M(3, 15); C(8, 15, 8, 5, 13, 5); C(18, 5, 18, 15, 23, 15); break;                                                       // Bell
+        case 1: M(3, 5); L(8, 5); C(12, 5, 13, 10, 16, 10); M(3, 15); L(8, 15); C(12, 15, 13, 10, 16, 10); M(16, 10); L(24, 10); break;   // Low Shelf
+        case 2: M(24, 5); L(19, 5); C(15, 5, 14, 10, 11, 10); M(24, 15); L(19, 15); C(15, 15, 14, 10, 11, 10); M(11, 10); L(3, 10); break;   // High Shelf
+        case 3: M(4, 16); C(7, 16, 8, 6, 12, 6); L(24, 6); break;                                                                       // Low Cut
+        case 4: M(3, 6); L(14, 6); C(19, 6, 19, 16, 23, 16); break;                                                                    // High Cut
+        default: M(3, 5); C(9, 5, 11, 10, 13, 10); C(15, 10, 17, 5, 23, 5); M(13, 10); L(13, 17); break;                              // Notch
     }
-    g.setColour(c); g.strokePath(p, juce::PathStrokeType(1.9f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour(c); g.strokePath(p, juce::PathStrokeType(juce::jmax(1.5f, 2.0f * juce::jmin(1.0f, s * 1.4f)), juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 inline void chevronDown(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) {
     juce::Path p; p.startNewSubPath(r.getX(), r.getCentreY() - 2); p.lineTo(r.getCentreX(), r.getCentreY() + 2); p.lineTo(r.getRight(), r.getCentreY() - 2);
@@ -231,6 +233,7 @@ public:
     FButton& chevron(bool b = true) { hasChevron = b; return *this; }
     FButton& textFn(std::function<juce::String()> f) { txtFn = std::move(f); return *this; }
     FButton& alignLeft(bool b = true) { leftAlign = b; return *this; }
+    FButton& fontSize(float f) { fsOverride = f; return *this; }
     FButton& chevronPair(bool b = true) { chevPair = b; return *this; }   // vector double chevron (>> closed, << when on), the button keeps its size
     void setOn(bool b) { if (on != b) { on = b; repaint(); } }
     bool isOn() const noexcept { return on; }
@@ -274,7 +277,7 @@ public:
         if (dotFn) { const auto dc = dotFn(); const float d = 8.0f, cx = area.getX() + d / 2, cy = r.getCentreY(); if (dotDiamond) drawTransShape(g, cx, cy, d / 2 + 0.4f, dc, 1.6f); else drawTonalShape(g, cx, cy, d / 2 + 0.4f, dc, 1.6f); area.removeFromLeft(d + 7); }
         if (iconFn) { auto ir = area.removeFromLeft(18.0f).withSizeKeepingCentre(16.0f, 16.0f); iconFn(g, ir, fg); area.removeFromLeft(5); }
         juce::String t = txtFn ? txtFn() : getButtonText();
-        const float fs = style == Mini ? 11.0f : (style == Chip ? 12.0f : 12.0f);
+        const float fs = fsOverride > 0.0f ? fsOverride : (style == Mini ? 11.0f : (style == Chip ? 12.0f : 12.0f));
         std::vector<std::pair<juce::String, juce::Font>> parts;
         if (lead.isNotEmpty()) { g.setFont(uiSemi(11.0f)); g.setColour(p.text3); const float w = uiSemi(11.0f).getStringWidthFloat(lead); g.drawText(lead, area.removeFromLeft(w + 6), juce::Justification::centredLeft); }
         juce::String tail = trailFn ? trailFn() : juce::String();
@@ -299,7 +302,7 @@ public:
 private:
     std::function<PH()> hostFn;
     Style style; juce::Colour acc; bool useAcc = false; std::function<juce::Colour()> accFn; IconFn iconFn;
-    std::function<juce::Colour()> fgFn; bool dotDiamond = false; std::function<juce::Colour()> dotFn; juce::String lead; std::function<juce::String()> trailFn, txtFn; bool hasChevron = false, chevPair = false, leftAlign = false, on = false, warn = false, ghost = false;
+    float fsOverride = 0.0f; std::function<juce::Colour()> fgFn; bool dotDiamond = false; std::function<juce::Colour()> dotFn; juce::String lead; std::function<juce::String()> trailFn, txtFn; bool hasChevron = false, chevPair = false, leftAlign = false, on = false, warn = false, ghost = false;
 };
 
 // ----------------------------------------------------------------------------------------------

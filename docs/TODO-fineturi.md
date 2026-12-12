@@ -462,3 +462,33 @@ După fiecare lot de modificări, verifică și actualizează:
 - Butonul de dimensiune: Mini (800 x 440) / Mediu (55 % x 65 % din ecran, min 1000 x 660) / Mare (75 % x 80 %, min 1440 x 900) / Ecran complet (ecranul minus 16 x 48 px), toate calculate din zona utilizabila a ecranului pe care se afla fereastra (nu valori fixe pe monitor), limitate la min/max.
 - La deschidere, dimensiunea salvata este limitata la ecranul principal.
 - Help EN+RO actualizat.
+- Mediu = 1180 x 656 px (masurat 1:1 din captura utilizatorului: zona pluginului x 12..1191, y 33..688 in FL), limitat la zona utilizabila a ecranului; nu mai e procent din ecran. Mini, Mare si Ecran complet raman calculate din ecran. La 656 px inaltime inspectorul abia incape (pragul Mini ~620).
+- Mare = 1381 x 776 px (masurat 1:1 din captura utilizatorului: chenar x 16..1398, y 36..813), limitat la zona utilizabila a ecranului. Mini si Ecran complet raman calculate din ecran.
+
+## 12.12 12:35 - Validate de utilizator (testate in FL)
+- Modul Mini, Delta in locul Temei, latime minima 760 px, presetari Mini / Mediu / Mare / Ecran complet.
+- Umplerea "perdea" a benzilor.
+- Aranjarea inspectorului: randuri urcate, "12 dB/oct" aliniat, dinamica impinsa la dreapta, sagetile » mai mari, detectorul sidechain in culoarea fluxului.
+- Ramase de testat: cut-uri (Q drag, 10-30 kHz, curbe analoge), shelf-uri, romb/bulina contur + glow unic, bandă noua pe Stereo.
+
+## 12.12 12:40 - Dimensiune implicita + scalarea interfetei
+- Dimensiune implicita la prima deschidere = Mediu 1180 x 656 (kW/kH), limitata la ecran. Dimensiunile deja salvate nu se schimba.
+- Scalarea interfetei (de implementat dupa mockup, mockup-scalare.png): setare "Scalare interfata" Auto / 100 / 125 / 150 / 175 / 200 %; scaleaza tot chrome-ul (butoane, text, inspector, bare, popovere, bubble), graficul ocupa restul; Auto din inaltimea zonei utile a ecranului (logica JUCE): 1080 -> 100 %, 1440 -> 125 %, 2160 -> 200 %; pragul Mini si presetarile in pixeli logici (fereastra / scala).
+
+## 12.12 12:50 - Scalarea interfetei (implementat, de testat in FL)
+- UiPrefs.uiScalePct (0 = Auto, 100..200), salvat in ui_v204.xml. Meniul butonului de dimensiune: presetari + sectiunea "Interface scale" (Auto (x %), 100/125/150/175/200 %).
+- Auto din inaltimea utila a ecranului (pixeli logici): < 1600 -> 100 %, < 2000 -> 125 %, < 2600 -> 150 %, altfel 200 %; niciodata sub 100 %. Pe ecranul utilizatorului (1440) Auto = 100 %.
+- Radacina interfetei: root = fereastra / scala, desenata printr-o transformare scale (scene.rootScale pentru GL); latimea/inaltimea minima = min x scala; dimensiunea implicita si presetarile Mini/Mediu/Mare se inmultesc cu scala; Ecran complet din ecran.
+- La schimbarea scalei fereastra se redimensioneaza cu raportul noii/vechii scale (layout-ul ramane acelasi).
+- De urmarit la test: popovere, bubble, tooltip, hit-testing si GL la scala > 100 %; viteza drag-ului in bubble (foloseste coordonate ecran).
+
+## 12.12 13:00 - Presetari, Help, iconite tip filtru (implementat, de testat in FL)
+- Selector preset: sagetile ‹ › desenate vectorial (inaltime ~14 px, linie 2,4 px), butoanele raman 28 x 28; textul numelui presetului 14 px (`FButton::fontSize`).
+- Browser de preseturi: text 14 px, randuri 30 px, cautare 14 px. Help: titlu 15 px, text 14 px, etichete de sectiune 11,5 px.
+- Iconite tip filtru (icons::shape): Bell, Low Shelf, High Shelf (furci: ramura de boost + cut se unesc in linia plata), Low Cut, High Cut, Notch (Y); desenate in caseta 26 x 20, folosite in butonul de tip din inspector, in bubble si in meniuri.
+- Ordinea in toate meniurile de tip (inspector, bubble, click dreapta -> Shape): Bell, Low Shelf, Low Cut, High Shelf, High Cut, Notch. Meniul "Shape" din click dreapta are acum si iconite.
+- Iconitele sunt desenate dupa o imagine de 23 x 129 px; daca utilizatorul trimite un original mai mare, se potrivesc 1:1.
+
+## 12.12 13:10 - Meniu de preseturi cu submeniuri (implementat, de testat in FL)
+- Click pe numele presetului (PluginEditor::showPresetMenu): Default (nume fara categorie) direct, apoi 15 submeniuri de categorie (20 preseturi fiecare, fara prefix; categoria presetului curent bifata, presetul bifat), User (submeniu cu presetele salvate, sau "(inca niciun preset al tau)") si "Browse / Search..." care deschide browserul vechi. Sagetile ‹ › neschimbate.
+- Help EN+RO actualizat.
