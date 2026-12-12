@@ -389,6 +389,7 @@ void FidiuSplitEQAudioProcessorEditor::saveSize() { proc.savedEditorWidth.store(
 void FidiuSplitEQAudioProcessorEditor::layoutRoot() {
     if (!plot) return;
     plot->setBounds(0, kTop, rootW - kRail, rootH - kTop - kBottom);
+    updateCompact();
     meters->setBounds(rootW - kRail, kTop, kRail, rootH - kTop - kBottom);
     layoutTopBottom(); layoutPanel();
     if (pop && popKind == 1 && popAnchor) { int ax = -1; const auto r = anaRect(*popAnchor, pop->getWidth(), pop->getHeight(), ax); if (auto* a = dynamic_cast<AnalyzerPop*>(pop.get())) { a->arrowX = ax; a->repaint(); } popFx.setTarget(r); }
@@ -403,22 +404,34 @@ void FidiuSplitEQAudioProcessorEditor::layoutRoot() {
     if (instOverlay) instOverlay->setBounds(pb.getX() + 14, pb.getBottom() - InstanceOverlay::kH - 12, pb.getWidth() - 28, InstanceOverlay::kH);
 }
 
+// Compact mode: when the graph gets too short for the inspector (hysteresis 250 / 270 px) the inspector is never shown (not even on a node click), the
+// gain scale stretches down to the frequency labels and the secondary buttons (Delta, Reset, RO/EN, All bands) are hidden. Narrow windows hide them too.
+void FidiuSplitEQAudioProcessorEditor::updateCompact() {
+    if (!plot) return;
+    const float usable = plot->plotRect().getHeight(); const float lim = panelTooSmall ? 270.0f : 250.0f;
+    panelTooSmall = usable < lim; compactUi = panelTooSmall; narrowUi = rootW < 1180;
+    plot->setCompact(compactUi);
+}
+
 void FidiuSplitEQAudioProcessorEditor::layoutTopBottom() {
     int x = 266;   // brand plate occupies 0..250
     auto put = [&](juce::Component& c, int w) { c.setBounds(x, 12, w, 28); x += w + 6; };
     put(bUndo, 30); put(bRedo, 30); x += 4; put(bA, 30); put(bB, 30); put(bCopy, bCopy.idealWidth() + 8);
         int r = rootW - 14; auto putR = [&](juce::Component& c, int w) { r -= w; c.setBounds(r, 12, w, 28); r -= 6; };
-    putR(bHelp, bHelp.idealWidth() + 10); putR(bEN, 34); putR(bRO, 34); r -= 4; putR(bTheme, bTheme.idealWidth() + 8); putR(bDelta, bDelta.idealWidth() + 10); putR(bReset, bReset.idealWidth() + 10);
+    const bool hideSec = compactUi || narrowUi;
+    for (auto* c : { (juce::Component*) &bDelta, (juce::Component*) &bReset, (juce::Component*) &bRO, (juce::Component*) &bEN, (juce::Component*) &bbBands }) c->setVisible(!hideSec);
+    putR(bHelp, bHelp.idealWidth() + 10); if (!hideSec) { putR(bEN, 34); putR(bRO, 34); } r -= 4; putR(bTheme, bTheme.idealWidth() + 8); if (!hideSec) { putR(bDelta, bDelta.idealWidth() + 10); putR(bReset, bReset.idealWidth() + 10); }
     {   // preset selector: centred on the window when there is room, otherwise squeezed between the left and right button groups
         const int leftEnd = x + 12, rightStart = r - 6 - 12; const int avail = juce::jmax(120, rightStart - leftEnd);
         const int pw = juce::jmin(460, avail); int px = (rootW - pw) / 2; px = juce::jlimit(leftEnd, juce::jmax(leftEnd, rightStart - pw), px);
         pPrev.setBounds(px, 12, 28, 28); pName.setBounds(px + 32, 12, pw - 64, 28); pNext.setBounds(px + pw - 28, 12, 28, 28);
     }
     int bx = 12; const int by = rootH - kBottom + 6; auto put2 = [&](juce::Component& c, int w) { c.setBounds(bx, by, w, 30); bx += w + 4; };
-    put2(bbSrc, bbSrc.idealWidth() + 8); put2(bbHF, bbHF.idealWidth() + 8); put2(bbBands, bbBands.idealWidth() + 8);
+    put2(bbSrc, bbSrc.idealWidth() + 8); put2(bbHF, bbHF.idealWidth() + 8); if (!hideSec) put2(bbBands, bbBands.idealWidth() + 8);
     int rx = rootW - 12; auto put3 = [&](juce::Component& c, int w) { rx -= w; c.setBounds(rx, by, w, 30); rx -= 4; };
     put3(bbSize, 34); put3(bbOut, bbOut.idealWidth() + 14); put3(bbTrack, bbTrack.idealWidth() + 8); put3(bbGd, bbGd.idealWidth() + 8); put3(bbAn, juce::jmax(bbAn.idealWidth() + 8, (int) (uiSemi(12.0f).getStringWidthFloat("Pre+Post+SC") + uiSemi(11.0f).getStringWidthFloat(tr("Analyzer", "Analizor")) + 20.0f + 6.0f) + 14));   // always wide enough for the longest label (Pre+Post+SC)
     const int iw = bbInst.idealWidth() + 14; bbInst.setBounds((rootW - iw) / 2, by, iw, 30);
+    bbInst.setVisible(bbInst.getX() > bx + 8 && bbInst.getRight() < rx - 4);   // the instance name gives way when the footer gets too narrow
 }
 
 void FidiuSplitEQAudioProcessorEditor::updateBubble() {
@@ -496,13 +509,11 @@ void FidiuSplitEQAudioProcessorEditor::layoutPanel() {
     if (!panel || !plot) return;
     if (plot->grabOn()) { if (panel->isVisible() && !panelFx.isClosing()) { panelFx.closeMs = 380.0f; panelFx.hide(); } return; }   // Spectrum Grab: the inspector fades out and comes back afterwards
     panelFx.closeMs = 90.0f;
+    if (panelTooSmall) { panelFx.closeMs = 160.0f; if (panel->isVisible() && !panelFx.isClosing()) panelFx.hide(); return; }   // compact mode: the inspector never shows (even with a selected band); fades out over 160 ms
     if (!plot->hasSelection()) { if (panel->isVisible() && !panelFx.isClosing()) panelFx.hide(); return; }
     const int h = panel->wantedHeight(), w = panel->wantedWidth(); const auto pb = plot->getBounds();
     constexpr int kPad = BandPanel::kPad;   // the component carries a transparent margin around the silhouette (soft shadow)
     // Like Pro-Q 4: when the plot gets too small the inspector simply disappears (and comes back when there is room again, with hysteresis)
-    {   const float usable = plot->plotRect().getHeight(); const float lim = panelTooSmall ? 270.0f : 250.0f;
-        panelTooSmall = usable < lim;
-        if (panelTooSmall) { if (panel->isVisible() && !panelFx.isClosing()) panelFx.hide(); return; } }
     const float cx = (float) pb.getX() + plot->xCentre(plot->sel);
     // The inspector is anchored under the range: the -R dB line of the vertical scale sits above it, so a node never has to enter it and the panel never jumps. Only X follows the node.
     const int sw = w - 2 * kPad - 2;   // width of the silhouette

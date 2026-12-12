@@ -26,7 +26,7 @@ public:
     void mouseDown(const juce::MouseEvent&) override;
 
     int chipsRight = 0;
-    static constexpr int kW = 1440, kH = 900, kMinW = 1180, kMinH = 700, kTop = 52, kBottom = 42, kRail = 60;   // kW/kH = default size; the window is freely resizable, chrome keeps its pixel size
+    static constexpr int kW = 1440, kH = 900, kMinW = 880, kMinH = 360, kTop = 52, kBottom = 42, kRail = 60;   // kW/kH = default size; the window is freely resizable, chrome keeps its pixel size
     int rootW = kW, rootH = kH;                     // current size of the root (== editor size, scale is always 1)
     double lastResizeMs = 0.0; juce::Point<float> resizeMouse;   // hover/Grab stay off after a resize until the mouse really moves
 
@@ -64,7 +64,7 @@ private:
     std::unique_ptr<Root> root;
     std::unique_ptr<fidiu::ui::PlotComponent> plot;
     std::unique_ptr<fidiu::ui::BandPanel> panel;
-    std::unique_ptr<fidiu::ui::NodeBubble> bubble; double bubbleSeen = 0; int bubbleCreatedSeen = -1; int bubbleSide = 0; float panelDragMul = 1.0f; bool panelTooSmall = false;
+    std::unique_ptr<fidiu::ui::NodeBubble> bubble; double bubbleSeen = 0; int bubbleCreatedSeen = -1; int bubbleSide = 0; float panelDragMul = 1.0f; bool panelTooSmall = false, compactUi = false, narrowUi = false;
     void updateBubble();
     std::unique_ptr<Meters> meters;
     std::unique_ptr<juce::Component> pop; juce::Component* popAnchor = nullptr; int popKind = -1;
@@ -118,6 +118,7 @@ private:
     void toast(const juce::String& s) { toastText = s; toastUntil = juce::Time::getMillisecondCounterHiRes() + 2200.0; repaint(); }
     void timerCallback() override;
     void layoutRoot();
+    void updateCompact();
     void layoutPanel();
     void layoutTopBottom();
     void paintRoot(juce::Graphics& g);

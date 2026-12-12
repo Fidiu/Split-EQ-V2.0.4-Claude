@@ -42,6 +42,7 @@ public:
     void restoreSelection(int s, uint32_t m) { sel = juce::jlimit(0, kNumBands - 1, s); multi = m; if (host.selectionChanged) host.selectionChanged(); }
     void deselect() { if (multi) { multi = 0; if (host.selectionChanged) host.selectionChanged(); } }
     juce::Rectangle<float> plotRect() const { return P(); }
+    void setCompact(bool on) { compactWant = on; }
     // ---- quick-edit bubble support ----
     bool bubbleShown = false;
     bool suppressHover = false; juce::Point<float> suppressPos;   // set by the editor while / right after a window resize: synthetic mouse moves must not arm hover, Spectrum Grab or the bubble until the mouse really moves
@@ -131,6 +132,7 @@ public:
         updateSpectra();
         computeCurves();
         const float tgtR = targetRange(); gridTgt = tgtR;
+        { const float tm = compactWant ? 1.0f : 0.0f; compactMix += (tm - compactMix) * 0.2f; if (std::abs(tm - compactMix) < 0.004f) compactMix = tm; }
         curRange += (tgtR - curRange) * (prefs().rangeMode == 0 ? 0.12f : 0.5f);
         if (std::abs(tgtR - curRange) < 0.01f) curRange = tgtR;
         const double now = juce::Time::getMillisecondCounterHiRes();
@@ -391,6 +393,7 @@ private:
     static constexpr double kViewMaxHz = 30000.0;   // the plot reaches 30 kHz like Pro-Q 4 (no labels / grid / spectrum above 20 kHz); parameters and nodes stay within 10 Hz - 20 kHz
     double VF0 = 10.0, VF1 = kViewMaxHz, LR = std::log(kViewMaxHz / 10.0);
     float curRange = 6.0f;
+    float compactMix = 0.0f; bool compactWant = false;
     float gridTgt = 6.0f;   // the range the display is heading for: the gain labels follow it (not the animated value), so they never flip mid-glide
     // Gain labels: 3 dB -> every 1 (-3..+3); 6 dB -> every 1 (-6..+6); 12 dB -> every 3 (-12..+12); 30 dB and the 36 dB tier (a band past +-30) -> every 10 (-30..+30)
     int gridStep() const noexcept { return gridTgt <= 6.5f ? 1 : (gridTgt <= 12.5f ? 3 : 10); }
@@ -437,8 +440,10 @@ private:
     static constexpr float kSpecTopPx = 22.0f, kSpecBotPx = 16.0f, kSpecEndPx = 2.0f;
     static float specFrac(float H, double db) { const float span = juce::jmax(1.0f, H - kSpecTopPx - kSpecBotPx); const float fmax = (H - kSpecEndPx - kSpecTopPx) / span; return (float) std::clamp(-db / 120.0, 0.0, (double) fmax); }
     static float specOffset(float H, double db) { return kSpecTopPx + specFrac(H, db) * juce::jmax(1.0f, H - kSpecTopPx - kSpecBotPx); }
-    float yOf(double db, double R = -1) const { if (R < 0) R = curRange; const auto p = P(); return p.getY() + (kGainTop + (float) ((R - db) / (2 * R)) * kGainSpan) * p.getHeight(); }
-    float dbOf(float y) const { const auto p = P(); return (float) (curRange - ((y - p.getY()) / p.getHeight() - kGainTop) / kGainSpan * 2.0 * curRange); }
+    // Compact mode (short window, no inspector): the -R line slides down to ~12 px above the bottom edge of the plot (just above the frequency labels); compactMix eases 0..1
+    float gainSpan() const { const float H = juce::jmax(60.0f, P().getHeight()); const float bot = 0.71f + compactMix * ((1.0f - 12.0f / H) - 0.71f); return bot - kGainTop; }
+    float yOf(double db, double R = -1) const { if (R < 0) R = curRange; const auto p = P(); return p.getY() + (kGainTop + (float) ((R - db) / (2 * R)) * gainSpan()) * p.getHeight(); }
+    float dbOf(float y) const { const auto p = P(); return (float) (curRange - ((y - p.getY()) / p.getHeight() - kGainTop) / gainSpan() * 2.0 * curRange); }
     float yS(double db) const { const auto p = P(); return p.getY() + specOffset(p.getHeight(), db); }
     void setView(double a, double b) { VF0 = a; VF1 = b; LR = std::log(VF1 / VF0); }
     int edgeZone(float x) const { const auto p = P(); const float w = p.getWidth(); return x < p.getX() + 0.06f * w ? -1 : (x > p.getRight() - 0.06f * w ? 1 : 0); }
@@ -797,15 +802,34 @@ private:
             SPath pa; pLine(pa, p.getX(), p.getBottom());
             for (int k = 0; k < cols; ++k) pLine(pa, p.getX() + (float) k * kStep, std::min(p.getBottom(), yOf(std::clamp(bandDbAt(b, colF[(size_t) k], 0), -curRange * 8.0, curRange * 8.0))));
             pLine(pa, p.getX() + (float) (cols - 1) * kStep, p.getBottom()); pa.closeSubPath();
-            const float gy = std::min(z, p.getBottom() - 6.0f); g.setGradientFill(juce::ColourGradient(col.withAlpha(0.30f), 0.0f, gy, col.withAlpha(0.05f), 0.0f, p.getBottom(), false)); g.fillPath(pa); return;
+            // "curtain" glass: translucent, ~20 % at the curve fading to ~2 % at the bottom, plus a luminous edge along the curve where it leaves the flat line
+            const bool sel = isMulti(i); const float aTop = sel ? 0.24f : 0.20f;
+            g.setGradientFill(juce::ColourGradient(col.withAlpha(aTop), 0.0f, std::min(z, p.getBottom() - 6.0f), col.withAlpha(0.02f), 0.0f, p.getBottom(), false)); g.fillPath(pa);
+            curtainEdge(g, b, col, 0); return;
         }
         for (int s = 0; s < 2; ++s) {
             if ((s == 0 && !prefs().showT) || (s == 1 && !prefs().showN) || (!hasGain(b.type) && s == 1)) continue;
             SPath pa; pLine(pa, p.getX(), z);
             for (int k = 0; k < cols; ++k) pLine(pa, p.getX() + (float) k * kStep, yOf(std::clamp(bandDbAt(b, colF[(size_t) k], s), -curRange * 8.0, curRange * 8.0)));
             pLine(pa, p.getX() + (float) (cols - 1) * kStep, z); pa.closeSubPath();
-            g.setColour(col.withAlpha(s == 0 ? 0.3f : 0.2f)); g.fillPath(pa);
+            // "curtain" glass: ~20 % (selected ~24 %) next to the curve, fading to ~2 % towards the 0 dB line; Transient a little stronger than Tonal
+            const float k = s == 0 ? 1.0f : 0.85f, aTop = (isMulti(i) ? 0.24f : 0.20f) * k;
+            float yFar = z, yNear = z;   // the curve's furthest point from the 0 dB line decides where the gradient is at full strength
+            for (int c2 = 0; c2 < cols; ++c2) { const float yy = yOf(std::clamp(bandDbAt(b, colF[(size_t) c2], s), -curRange * 8.0, curRange * 8.0)); if (std::abs(yy - z) > std::abs(yFar - z)) yFar = yy; }
+            if (std::abs(yFar - yNear) < 2.0f) yFar = z - 2.0f;
+            g.setGradientFill(juce::ColourGradient(col.withAlpha(aTop), 0.0f, yFar, col.withAlpha(0.02f), 0.0f, z, false)); g.fillPath(pa);
+            curtainEdge(g, b, col, s);
         }
+    }
+    // luminous 1.6 px edge in the band colour, only where the curve differs from the 0 dB line
+    void curtainEdge(juce::Graphics& g, const BV& b, juce::Colour col, int s) {
+        const auto p = P(); const float z = yOf(0.0); bool open = false; juce::Path out;
+        for (int k = 0; k < cols; ++k) {
+            const float y = std::min(p.getBottom(), yOf(std::clamp(bandDbAt(b, colF[(size_t) k], s), -curRange * 8.0, curRange * 8.0))), x = p.getX() + (float) k * kStep;
+            if (std::abs(y - z) > 0.8f) { if (!open) { out.startNewSubPath(x, y); open = true; } else out.lineTo(x, y); } else open = false;
+        }
+        if (out.isEmpty()) return;
+        g.setColour(col.withAlpha(s == 0 ? 0.5f : 0.4f)); g.strokePath(out, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
     void drawGrid(juce::Graphics& g) {
         const auto& pl = pal(); const auto p = P(); const float R = curRange; const int step = gridStep();

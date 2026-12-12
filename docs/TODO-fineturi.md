@@ -422,3 +422,22 @@ După fiecare lot de modificări, verifică și actualizează:
 - PlotComponent: nod combinat = un singur glow radial (r20/22/26, 30/42/55%), fara discul de selectie dublu; romb/bulina markere contur (neselectat 55%, hover/selectat 100%, selectat 2.4 px); noduri split T/N contur cu centru inchis + numarul in culoarea benzii; markere stack/preview contur.
 - Ajutor EN/RO actualizat.
 - Nu e verificat vizual in plugin (doar sintaxa). De urmarit: lizibilitatea numarului pe nodurile split, glyph-urile ◇/○ in fontul DM Sans (fallback).
+
+## Fereastra compacta (decizii 12.12, neimplementat)
+- Coborare dimensiuni minime (acum 1180x700): inaltime ~340-380, latime ~820.
+- Mod compact automat (grafic < ~250 px): inspectorul dispare (pragul existent 250/270 px din layoutPanel, azi nu se atinge niciodata la 700 px); scara EQ se intinde: linia -R (ex. -30) chiar deasupra randului de etichete de frecventa (20, 50, 100...), nu in spatiul rezervat inspectorului (azi EQ ocupa 3%..71% din inaltimea graficului: kGainTop/kGainSpan). Tranzitie animata, histerezis.
+- Mod compact: sus dispar Delta, Reset, RO/EN; jos dispare "All bands". Restul barii de jos ramane.
+- In fereastra mare, fara selectie, scara ramane cea normala (fara salturi).
+- Compact: inspectorul NU se afiseaza nici la click pe nod (layoutPanel iese deja inainte de show cand panelTooSmall). Apare doar la resize peste prag (si doar daca e o banda selectata), cu fade-in scurt (~160 ms); la micsorare sub prag, fade-out (~160 ms; azi hide ~90 ms). Histerezis 250/270 px pastrat.
+
+## Umplere banda tip "perdea" (varianta B aprobata 12.12, neimplementat)
+- Gradient vertical (fillBand): bell/shelf = intens langa curba (~20%, selectata ~24%) -> ~2% spre linia de 0 dB; cut = intens la curba -> ~2% jos. Margine luminoasa ~1.6 px in culoarea benzii, doar unde curba difera de 0 dB (~90% opacitate). Fara reflexie diagonala (C/D = posibil mai tarziu, doar pe banda selectata).
+- Se aplica in fillBand (PlotComponent ~794) si in runs-ul GL daca exista echivalent; T/N pastreaza umplerile separate (T putin mai intens ca N).
+
+
+## 12.12 - Fereastra compacta + perdea (implementat, de testat in FL)
+- Fereastra minima 880x360 (era 1180x700). Mod compact cand graficul < 250 px (histereza 270): inspectorul nu apare nici la click pe nod (fade-out 160 ms, revine cu fade-in dupa resize peste prag, daca exista banda selectata).
+- In compact scara EQ se intinde animat: linia -R ajunge la ~12 px deasupra marginii de jos (`compactMix`, `gainSpan()` in PlotComponent).
+- Delta, Reset, RO/EN (sus) si "All bands" (jos) ascunse in compact SAU cand latimea < 1180; instanta din bara de jos se ascunde daca nu mai incape.
+- Umplere "perdea" (varianta B): gradient vertical ~20 % (selectat 24 %) langa curba -> ~2 % spre linia 0 dB / marginea de jos, plus margine luminoasa 1,6 px; T mai intens decat N. Fara reflexie diagonala (C/D ramase optionale).
+- Help EN+RO sincronizat.
