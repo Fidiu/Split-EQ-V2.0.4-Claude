@@ -682,3 +682,11 @@ Decizii:
 - D) (audio: procesorul) NU s-a facut, la cerere.
 - Toolbar: placa logo noua (170 px, plutitoare, colturi rotunjite, latura dreapta oblica concava, voal auriu-albastru, "by Fidiu Audio", fara versiune); placile de preset si dreapta eliminate; preset = camp cu margine fina; Undo/Redo/A/B/Copy + preset + chipuri mutate spre stanga; dreapta: roata setari apoi Help la capat.
 - Help: tab nou "About" / "Despre" (versiunea 2.0.4, nr. preseturi, format).
+
+## 23:15 - Dynamic Range setabil pe grafic (NOTAT, neimplementat)
+- Dynamic Range sa se poata seta si direct pe grafic (tragand markerul ▲▼ de la capatul range-ului, ca in Pro-Q 4), nu doar din fereastra inspector. Limita +-30 dB ramane. De lamurit la implementare: tragere verticala a markerului, valoare live in balon, undo/commit, cursor / hover pe marker, comportament la nod combinat (ambele fluxuri).
+
+## 12.12 23:45 - Optimizare audio (A + C)
+- A: dinamica benzilor: fara sqrt in detector (10*log10(E)); actualizarea coeficientilor doar pentru fluxul ale carui gain s-a schimbat (Transient/Tonal separat, imagine/freq doar la schimbare de freq/Q), prag 1e-3 dB. Benchmark izolat: 24 benzi dinamice 107% -> 18% dintr-un nucleu (panta mica), 200% -> 33% (panta mare).
+- C: analizorul de spectru se opreste (setActive false) cand editorul e ascuns.
+- Ramas: B (reproiectare kernel Linear Phase pe mai multe blocuri / alt thread), contor de timp pe bloc in About/Diagnostics.

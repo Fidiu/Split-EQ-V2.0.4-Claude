@@ -975,8 +975,7 @@ public:
                 ? (attCoeffTrans * envEnergyTrans + (1.0 - attCoeffTrans) * energy)
                 : (relCoeffTrans * envEnergyTrans + (1.0 - relCoeffTrans) * energy);
 
-            const double envRms = std::sqrt(std::max(0.0, envEnergyTrans));
-            const double envDb = 20.0 * std::log10(std::max(1e-7, envRms));
+            const double envDb = 10.0 * std::log10(std::max(1e-14, envEnergyTrans));   // = 20*log10(sqrt(E)), without the sqrt
             lastTransEnvDb = envDb;
             double thrDb = transDynParams.thresholdDb;
             if (transDynParams.threshAuto) {   // Auto: threshold rides the slow average of the detector level (about 2 s), only while there is signal
@@ -1017,8 +1016,7 @@ public:
                 ? (attCoeffTonal * envEnergyTonal + (1.0 - attCoeffTonal) * energy)
                 : (relCoeffTonal * envEnergyTonal + (1.0 - relCoeffTonal) * energy);
 
-            const double envRms = std::sqrt(std::max(0.0, envEnergyTonal));
-            const double envDb = 20.0 * std::log10(std::max(1e-7, envRms));
+            const double envDb = 10.0 * std::log10(std::max(1e-14, envEnergyTonal));   // = 20*log10(sqrt(E)), without the sqrt
             lastTonalEnvDb = envDb;
             double thrDb = tonalDynParams.thresholdDb;
             if (tonalDynParams.threshAuto) {   // Auto: threshold rides the slow average of the detector level (about 2 s), only while there is signal
@@ -1052,14 +1050,14 @@ public:
         if ((subBlockCounter++ & 7) == 0 && (analogMatchedHF && smoothLogFreq > std::log(0.12 * sr) ? ((subBlockCounter >> 3) & 7) == 1 : (analogMatchedHF && smoothLogFreq > std::log(0.02 * sr) ? ((subBlockCounter >> 3) & 1) == 1 : true))) {   // fitted corners update less often (every 16 / 64 samples)
             const double effTransGain = smoothTransGain + smoothTransDynDb;
             const double effTonalGain = smoothTonalGain + smoothTonalDynDb;
-            const bool paramsMoved = std::abs(smoothLogFreq - lastCoeffLogFreq) > 1e-6
+            const bool shapeMoved = std::abs(smoothLogFreq - lastCoeffLogFreq) > 1e-6
                 || std::abs(smoothQ - lastCoeffQ) > 1e-5
-                || std::abs(effTransGain - lastCoeffTransGain) > 1e-4
-                || std::abs(effTonalGain - lastCoeffTonalGain) > 1e-4
                 || (analogMatchedHF != lastCoeffAnalogHF);
-            if (paramsMoved) {
-                updateFiltersNow();
-                if (std::abs(smoothLogFreq - lastSoloLogFreq) > 1e-5 || std::abs(smoothQ - lastSoloQ) > 1e-4) {
+            const bool transMoved = std::abs(effTransGain - lastCoeffTransGain) > 1e-3;
+            const bool tonalMoved = std::abs(effTonalGain - lastCoeffTonalGain) > 1e-3;
+            if (shapeMoved || transMoved || tonalMoved) {
+                updateFiltersNow(shapeMoved, shapeMoved || transMoved, shapeMoved || tonalMoved);
+                if (shapeMoved && (std::abs(smoothLogFreq - lastSoloLogFreq) > 1e-5 || std::abs(smoothQ - lastSoloQ) > 1e-4)) {
                     updateSoloAndScFiltersNow();
                 }
             }
@@ -1249,21 +1247,21 @@ private:
         return std::min(maxGr, over * slope);
     }
 
-    void updateFiltersNow() noexcept {
+    void updateFiltersNow(bool doImg = true, bool doTrans = true, bool doTonal = true) noexcept {
         const double fHz = std::exp(smoothLogFreq);
         const double effT = smoothTransGain + smoothTransDynDb;
         const double effN = smoothTonalGain + smoothTonalDynDb;
         for (int i = 0; i < 2; ++i) {
-            transFilter[i].update(activeType, fHz, smoothQ, effT, activeSlope, sr, analogMatchedHF);
-            tonalFilter[i].update(activeType, fHz, smoothQ, effN, activeSlope, sr, analogMatchedHF);
-            imgSplitTrans[i].update(activeType, std::min(fHz, sr * 0.485), smoothQ, sr);
-            imgSplitTonal[i].update(activeType, std::min(fHz, sr * 0.485), smoothQ, sr);
+            if (doTrans) transFilter[i].update(activeType, fHz, smoothQ, effT, activeSlope, sr, analogMatchedHF);
+            if (doTonal) tonalFilter[i].update(activeType, fHz, smoothQ, effN, activeSlope, sr, analogMatchedHF);
+            if (doImg) {
+                imgSplitTrans[i].update(activeType, std::min(fHz, sr * 0.485), smoothQ, sr);
+                imgSplitTonal[i].update(activeType, std::min(fHz, sr * 0.485), smoothQ, sr);
+            }
         }
-        lastCoeffLogFreq = smoothLogFreq;
-        lastCoeffQ = smoothQ;
-        lastCoeffTransGain = effT;
-        lastCoeffTonalGain = effN;
-        lastCoeffAnalogHF = analogMatchedHF;
+        if (doImg) { lastCoeffLogFreq = smoothLogFreq; lastCoeffQ = smoothQ; lastCoeffAnalogHF = analogMatchedHF; }
+        if (doTrans) lastCoeffTransGain = effT;
+        if (doTonal) lastCoeffTonalGain = effN;
     }
 
     void updateSoloAndScFiltersNow() noexcept {

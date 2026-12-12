@@ -621,7 +621,7 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
     if (!plot || !panelPtr || !meters) return;
     {   // hidden editor (tab switched, window minimised or covered): no UI work at all, only a slow poll until it is shown again
         const bool visible = isShowing() && getPeer() != nullptr;
-        if (!visible) { if (!slowTimer) { slowTimer = true; startTimer(120); } return; }
+        if (!visible) { if (!slowTimer) { slowTimer = true; analyzer.setActive(false); startTimer(120); } return; }
         if (slowTimer) { slowTimer = false; startTimerHz(60); }
     }
     { const auto t = plot->hoverReadout(); if (t != hoverTxt) { hoverTxt = t; if (root) root->repaint(bbBands.getRight(), bbBands.getY(), juce::jmax(0, bbInst.getX() - bbBands.getRight()), 30); } }
