@@ -316,9 +316,21 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     bRO.onClick = [this] { if (!prefs().ro) { prefs().ro = true; prefs().save(); rebuildLater(); } }; bEN.onClick = [this] { if (prefs().ro) { prefs().ro = false; prefs().save(); rebuildLater(); } };
     bRO.accent(pal().amber); bEN.accent(pal().amber);
     bHelp.setButtonText(tr("Help", "Ajutor")); bHelp.onClick = [this] { showPop(5, bHelp); };
-    for (auto* b : { &bUndo, &bRedo, &bA, &bB, &bCopy, &pPrev, &pName, &pNext, &bReset, &bDelta, &bTheme, &bHelp }) b->ghostStyle();
+    bGear.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::gear(g, r, c); });
+    bGear.onClick = [this] {   // settings: theme + language, a menu in the same style as the preset menu
+        juce::PopupMenu m; const int cur = fidiu::ui::sanitizeThemeIndex(proc.uiTheme.load());
+        juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor> sp(this);
+        m.addSectionHeader(tr("Theme", "Tem\304\203"));
+        for (int i = 0; i < fidiu::ui::kNumThemes; ++i) m.addItem(fidiu::ui::themeName(i), true, i == cur, [sp, i] { if (sp == nullptr) return; sp->proc.uiTheme.store(i); sp->proc.saveUserPreferences(); sp->rebuildLater(); });
+        m.addSeparator(); m.addSectionHeader(tr("Language", "Limb\304\203"));
+        m.addItem("English", true, !prefs().ro, [sp] { if (sp == nullptr || !prefs().ro) return; prefs().ro = false; prefs().save(); sp->rebuildLater(); });
+        m.addItem(juce::String::fromUTF8("Rom\xc3\xa2n\xc4\x83"), true, prefs().ro, [sp] { if (sp == nullptr || prefs().ro) return; prefs().ro = true; prefs().save(); sp->rebuildLater(); });
+        fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&bGear).withMinimumWidth(170)); };
+    bGear.setTooltip(tr("Settings: colour theme and interface language.", "Set\304\203ri: tema de culori \310\231i limba interfe\310\233ei."));
+    for (auto* b : { &bUndo, &bRedo, &bA, &bB, &bCopy, &pPrev, &pName, &pNext, &bDelta, &bHelp, &bGear }) b->ghostStyle();
     pName.ghostStyle(false);
-    for (auto* b : { &bUndo, &bRedo, &bA, &bB, &bCopy, &pPrev, &pName, &pNext, &bReset, &bDelta, &bTheme, &bRO, &bEN, &bHelp }) root->addAndMakeVisible(*b);
+    for (auto* b : { &bUndo, &bRedo, &bA, &bB, &bCopy, &pPrev, &pName, &pNext, &bDelta, &bTheme, &bHelp, &bGear }) root->addAndMakeVisible(*b);
+    bTheme.setVisible(false);   // kept only as the anchor of the theme popover (Alt + wheel); Theme / Language live in the gear menu now
 
     // bottom bar
     bbSrc.leading(tr("Source", "Surs\304\203")); bbSrc.textFn([this] { return sourceLabel(); }); bbSrc.chevron(); bbSrc.onClick = [this] { showPop(0, bbSrc); };
@@ -403,7 +415,12 @@ void FidiuSplitEQAudioProcessorEditor::layoutRoot() {
     if (pop && popKind == 1 && popAnchor) { int ax = -1; const auto r = anaRect(*popAnchor, pop->getWidth(), pop->getHeight(), ax); if (auto* a = dynamic_cast<AnalyzerPop*>(pop.get())) { a->arrowX = ax; a->repaint(); } popFx.setTarget(r); }
     const auto pb = plot->getBounds();
     int x = pb.getX() + 14; const int y = pb.getY() + 6;
-    for (auto* b : { &chT, &chN, &chMask }) { const int w = juce::jmax(60, b->idealWidth() + 8); b->setBounds(x, y, w, 24); x += w + 6; }
+    {   // Transient / Tonal / Mask (+ Solo) sit in the top row between the preset plate and the right plate when they fit, otherwise on the plot as before
+        int need = 0; for (auto* b : { &chT, &chN, &chMask }) need += juce::jmax(60, b->idealWidth() + 8) + 6;
+        const int soloW = 120; chipsInBar = (chipRoomX1 - chipRoomX0) >= need + soloW;
+        if (chipsInBar) { x = chipRoomX0; for (auto* b : { &chT, &chN, &chMask }) { const int w = juce::jmax(60, b->idealWidth() + 8); b->setBounds(x, 14, w, 24); x += w + 6; } }
+        else for (auto* b : { &chT, &chN, &chMask }) { const int w = juce::jmax(60, b->idealWidth() + 8); b->setBounds(x, y, w, 24); x += w + 6; }
+    }
     chipsRight = x; updateSoloChip();
     // the range selector takes the place of the top gain label (+R): same row as the analyzer "0 dB" label and the +R line, in the orange label column
     { const int zeroY = pb.getY() + (int) std::round(plot->specZeroY()); bRange.setBounds(pb.getRight() - 28 - 54, zeroY - 11, 54, 22); }
@@ -428,19 +445,24 @@ void FidiuSplitEQAudioProcessorEditor::layoutTopBottom() {
     int x = 266;   // brand plate occupies 0..250
     auto put = [&](juce::Component& c, int w) { c.setBounds(x, 12, w, 28); x += w + 6; };
     put(bUndo, 30); put(bRedo, 30); x += 4; put(bA, 30); put(bB, 30); put(bCopy, bCopy.idealWidth() + 8);
-        int r = rootW - 14; auto putR = [&](juce::Component& c, int w) { r -= w; c.setBounds(r, 12, w, 28); r -= 6; };
-    // Mini mode (or a narrow window): only Help and Delta stay on the right; Theme, Reset, RO/EN and "All bands" come back when the window grows
-    const bool hideSec = miniUi || narrowUi, hideTheme = miniUi || narrowTheme;
-    for (auto* c : { (juce::Component*) &bReset, (juce::Component*) &bRO, (juce::Component*) &bEN, (juce::Component*) &bbBands }) c->setVisible(!hideSec);
-    bTheme.setVisible(!hideTheme); bDelta.setVisible(true);
-    putR(bHelp, bHelp.idealWidth() + 10); if (!hideSec) { putR(bEN, 34); putR(bRO, 34); } r -= 4; if (!hideTheme) putR(bTheme, bTheme.idealWidth() + 8); putR(bDelta, bDelta.idealWidth() + 10); if (!hideSec) putR(bReset, bReset.idealWidth() + 10);
-    {   // preset selector: centred on the window when there is room, otherwise squeezed between the left and right button groups
-        const int leftEnd = x + 12, rightStart = r - 6 - 12; const int avail = juce::jmax(120, rightStart - leftEnd);
-        const int pw = juce::jmin(460, avail); int px = (rootW - pw) / 2; px = juce::jlimit(leftEnd, juce::jmax(leftEnd, rightStart - pw), px);
+    // Mini mode (or a narrow window): the "All bands" button gives way; Help and the gear (theme / language) always stay on the right plate
+    const bool hideSec = miniUi || narrowUi;
+    bbBands.setVisible(!hideSec); bTheme.setVisible(false); bDelta.setVisible(true);
+    // right plate: Help + gear
+    const int helpW = bHelp.idealWidth() + 10, plateW = helpW + 34 + 40;
+    const int rpx1 = rootW - 10, rpx0 = rpx1 - plateW;
+    bGear.setBounds(rpx1 - 12 - 28, 12, 28, 28); bHelp.setBounds(bGear.getX() - 4 - helpW, 12, helpW, 28); bTheme.setBounds(bGear.getBounds());
+    plateRight = { rpx0, -2, plateW, kTop - 4 + 2 };
+    int rightStart = rpx0 - 12;
+    {   // preset plate: narrower, centred on the window when there is room, otherwise squeezed between the left group and the right plate
+        const int leftEnd = x + 12 + 18; const int availW = juce::jmax(150, rightStart - 18 - leftEnd);
+        const int pw = juce::jmin(300, availW); int px = (rootW - pw) / 2; px = juce::jlimit(leftEnd, juce::jmax(leftEnd, rightStart - 18 - pw), px);
         pPrev.setBounds(px, 12, 28, 28); pName.setBounds(px + 32, 12, pw - 64, 28); pNext.setBounds(px + pw - 28, 12, 28, 28);
+        platePreset = { px - 22, -2, pw + 44, kTop - 4 + 2 };
+        chipRoomX0 = px + pw + 22 + 14; chipRoomX1 = rightStart - 6;
     }
     int bx = 12; const int by = rootH - kBottom + 6; auto put2 = [&](juce::Component& c, int w) { c.setBounds(bx, by, w, 30); bx += w + 4; };
-    put2(bbSrc, bbSrc.idealWidth() + 8); put2(bbHF, bbHF.idealWidth() + 8); if (!hideSec) put2(bbBands, bbBands.idealWidth() + 8);
+    put2(bbSrc, bbSrc.idealWidth() + 8); put2(bbHF, bbHF.idealWidth() + 8); put2(bDelta, bDelta.idealWidth() + 10); if (!hideSec) put2(bbBands, bbBands.idealWidth() + 8);
     int rx = rootW - 12; auto put3 = [&](juce::Component& c, int w) { rx -= w; c.setBounds(rx, by, w, 30); rx -= 4; };
     put3(bbSize, 34); put3(bbOut, bbOut.idealWidth() + 14); put3(bbTrack, bbTrack.idealWidth() + 8); put3(bbGd, bbGd.idealWidth() + 8); put3(bbAn, juce::jmax(bbAn.idealWidth() + 8, (int) (uiSemi(12.0f).getStringWidthFloat("Pre+Post+SC") + uiSemi(11.0f).getStringWidthFloat(tr("Analyzer", "Analizor")) + 20.0f + 6.0f) + 14));   // always wide enough for the longest label (Pre+Post+SC)
     const int iw = bbInst.idealWidth() + 14; bbInst.setBounds((rootW - iw) / 2, by, iw, 30);
@@ -568,6 +590,16 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
         juce::DropShadow(juce::Colours::black.withAlpha(0.45f), 12, { 0, 3 }).drawForPath(g, plate);
         juce::ColourGradient pg(p.panel2.brighter(p.light ? 0.0f : 0.08f), 0, 0, p.panel, 0, y1, false); g.setGradientFill(pg); g.fillPath(plate);
         g.setColour(p.light ? juce::Colours::black.withAlpha(0.12f) : juce::Colours::white.withAlpha(0.10f)); g.strokePath(plate, juce::PathStrokeType(1.0f)); }
+    {   // preset plate and right plate (Pro-Q 4 style: slanted sides, hanging from the top edge)
+        auto drawPlate = [&](juce::Rectangle<int> r) {
+            if (r.isEmpty()) return; const float x0 = (float) r.getX(), x1 = (float) r.getRight(), y1 = (float) r.getBottom() - 2.0f, sl = 14.0f;
+            juce::Path pl; pl.startNewSubPath(x0, -2.0f); pl.lineTo(x1, -2.0f); pl.lineTo(x1 - sl, y1); pl.lineTo(x0 + sl, y1); pl.closeSubPath(); pl = pl.createPathWithRoundedCorners(7.0f);
+            juce::DropShadow(juce::Colours::black.withAlpha(0.40f), 10, { 0, 3 }).drawForPath(g, pl);
+            juce::ColourGradient pg(p.panel2.brighter(p.light ? 0.0f : 0.08f), 0, 0, p.panel, 0, y1, false); g.setGradientFill(pg); g.fillPath(pl);
+            g.setColour(p.light ? juce::Colours::black.withAlpha(0.12f) : juce::Colours::white.withAlpha(0.10f)); g.strokePath(pl, juce::PathStrokeType(1.0f)); };
+        drawPlate(platePreset);
+        { auto r = plateRight; r.setRight(rootW + 14); drawPlate(r); }   // the right plate runs off the window edge (its outer slant is hidden)
+    }
     // brand: split logo + "Split EQ" + "by Fidiu Audio" + version
     drawSplitLogo(g, { 24.0f, 7.0f, 34.0f, 34.0f });
     g.setColour(p.text); g.setFont(uiBold(16.5f)); g.drawText("Split EQ", 68, 6, 100, 22, juce::Justification::centredLeft);
@@ -581,7 +613,7 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
     if (plot) {
         const auto pb = plot->getBounds(); g.setColour(p.text3); g.setFont(ui(11.0f));
         // the hint lives in the free part of the top row of the plot (never over the frequency labels), right-aligned before the range selector
-        const int hx0 = (chSolo.isVisible() ? chSolo.getRight() : chipsRight) + 14, hx1 = pb.getRight() - 26 - 62 - 14;
+        const int hx0 = chipsInBar ? pb.getX() + 14 : (chSolo.isVisible() ? chSolo.getRight() : chipsRight) + 14, hx1 = pb.getRight() - 26 - 62 - 14;
         if (hx1 > hx0 + 60) { g.setFont(ui(11.0f)); g.drawText(hintText, hx0, pb.getY() + 6, hx1 - hx0, 24, juce::Justification::centredRight, true); }
     }
     if (juce::Time::getMillisecondCounterHiRes() < toastUntil) {

@@ -221,6 +221,17 @@ inline void delta(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) {
     juce::Path p; p.startNewSubPath(X(8), Y(2.5f)); p.lineTo(X(14), Y(13)); p.lineTo(X(2), Y(13)); p.closeSubPath();
     g.setColour(c); g.strokePath(p, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
+inline void gear(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) {
+    const float cx = r.getCentreX(), cy = r.getCentreY(), s = r.getWidth() / 16.0f;
+    juce::Path p; const int teeth = 8;
+    for (int i = 0; i < teeth; ++i) {
+        const float a = juce::MathConstants<float>::twoPi * (float) i / (float) teeth;
+        juce::Path t; t.addRoundedRectangle(-1.5f * s, -7.2f * s, 3.0f * s, 3.4f * s, 0.6f * s); t.applyTransform(juce::AffineTransform::rotation(a).translated(cx, cy)); p.addPath(t);
+    }
+    g.setColour(c); g.fillPath(p);
+    g.drawEllipse(cx - 4.6f * s, cy - 4.6f * s, 9.2f * s, 9.2f * s, 1.6f * s);
+    g.drawEllipse(cx - 1.9f * s, cy - 1.9f * s, 3.8f * s, 3.8f * s, 1.4f * s);
+}
 inline void wave(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) {
     const float s = r.getWidth() / 16.0f; auto X = [&](float x) { return r.getX() + x * s; }; auto Y = [&](float y) { return r.getY() + y * s; };
     juce::Path p; p.startNewSubPath(X(2), Y(8)); p.lineTo(X(4), Y(8)); p.lineTo(X(6), Y(3)); p.lineTo(X(9), Y(13)); p.lineTo(X(11), Y(8)); p.lineTo(X(14), Y(8));

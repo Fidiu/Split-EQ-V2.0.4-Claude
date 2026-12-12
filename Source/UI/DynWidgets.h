@@ -6,7 +6,7 @@
 namespace fidiu::ui {
 
 // ----------------------------------------------------------------------------------------------
-// FGainKnob: inner arc = band gain (bipolar), outer green arc = Dynamic Range (-30..+30 dB: left = compression, right = expansion).
+// FGainKnob: inner arc = band gain (bipolar), outer red ring = Dynamic Range (-30..+30 dB: left = compression, right = expansion).
 // Dragging the inner disc edits the gain, dragging the outer ring edits the range. Both are bipolar: the little dot at 12 o'clock is the 0 dB mark.
 // ----------------------------------------------------------------------------------------------
 class FGainKnob : public juce::Component, public juce::SettableTooltipClient, private juce::TextEditor::Listener {
@@ -34,9 +34,10 @@ public:
     }
     ~FGainKnob() override { if (cfg.balloon) cfg.balloon->forget(this); editor.removeListener(this); editor.setVisible(false); if (dragging) { dragging = false; activeParam().end(); } }
     Cfg cfg;
-    // geometry: big knob (face r 28, outer edge of the Dynamic Range ring r 38). The ring is 9 px: the inner 6 px = Dynamic Range, the outer 3 px = gain reduction.
-    static constexpr int kW = 80, kH = 108, kCy = 50, kOuter = 38, kRingIn = 29, kGrIn = 35;
-    static constexpr float kFace = 28.0f, kGainR = 24.2f;
+    // geometry (Pro-Q 4 look): face r 31, ring 8 px (r 34..42): bright-red Dynamic Range (gradient, dull at 12 o'clock, intense at the tip) + dark-red rest up to 30 dB; the GR (orange, 7 px)
+    // sits on the face edge (r 31..38) and runs along the ring from 12 o'clock.
+    static constexpr int kW = 84, kH = 110, kCy = 48, kOuter = 42, kRingIn = 34;
+    static constexpr float kFace = 31.0f, kGainR = 27.4f;
 
     void refresh() {
         const float g = cfg.gain.get(), r = cfg.range.get(); const bool on = !cfg.dynOnFn || cfg.dynOnFn(); const bool sel = cfg.selectedFn && cfg.selectedFn();
@@ -55,24 +56,31 @@ public:
         auto arcPath = [&](float r, float a0, float a1) { juce::Path pa; pa.addCentredArc(cx, cy, r, r, 0.0f, juce::jmin(a0, a1), juce::jmax(a0, a1) + 0.0005f, true); return pa; };
         const auto stR = [](float w) { return juce::PathStrokeType(w, juce::PathStrokeType::curved, juce::PathStrokeType::rounded); };
         const auto stB = [](float w) { return juce::PathStrokeType(w, juce::PathStrokeType::curved, juce::PathStrokeType::butt); };
-        // default value tick above the knob
-        g.setColour(p.text3); g.setFont(mono(9.5f)); g.drawText(fmtDb(cfg.gain.defaultPlain()), juce::Rectangle<float>(0.0f, 0.0f, (float) getWidth(), 10.0f), juce::Justification::centred, false);
-        g.fillRect(cx - 0.5f, 10.0f, 1.0f, 2.5f);
-        // ring (9 px): dark trough, Dynamic Range in the inner 6 px, gain-reduction lane in the outer 3 px
-        const float rm = (float) (kRingIn + kOuter) * 0.5f;
-        g.setColour(juce::Colours::black.withAlpha(p.light ? 0.10f : 0.42f)); g.strokePath(arcPath(rm, start, end), stB((float) (kOuter - kRingIn)));
-        g.setColour(trackC.withMultipliedAlpha(0.5f)); g.strokePath(arcPath((float) (kRingIn + kGrIn) * 0.5f, start, end), stB((float) (kGrIn - kRingIn)));
-        const float rn = cfg.range.valid() ? cfg.range.norm() : 0.5f; const float ra = start + rn * (end - start);
-        const auto dynC = p.green.withAlpha(dynOn ? 0.85f : 0.40f);   // a little calmer than before (Pro-Q's ring is discreet)
-        if (std::abs(rn - 0.5f) > 0.002f) { g.setColour(dynC); g.strokePath(arcPath((float) (kRingIn + kGrIn) * 0.5f, 0.0f, ra), stB((float) (kGrIn - kRingIn))); }
-        g.setColour(dynC.withAlpha(std::abs(rn - 0.5f) > 0.002f ? 1.0f : 0.5f)); g.fillEllipse(cx - 1.4f, cy - (float) (kRingIn + kGrIn) * 0.5f - 1.4f, 2.8f, 2.8f);
-        {   // gain-reduction lane: from 12 o'clock, left = reduction (same scale as the ring: 30 dB = 135 degrees); the light grows towards the tip (a gradient of brightness, not of colour)
+        // ring (8 px): dark trough; Dynamic Range = bright red with a gradient (dull at 12 o'clock -> intense at the tip), the rest up to 30 dB dark red; "<|>" handle at 12 o'clock
+        const float rm = (float) (kRingIn + kOuter) * 0.5f, rw = (float) (kOuter - kRingIn);
+        g.setColour(juce::Colours::black.withAlpha(p.light ? 0.10f : 0.42f)); g.strokePath(arcPath(rm, start, end), stB(rw));
+        g.setColour(trackC.withMultipliedAlpha(0.5f)); g.strokePath(arcPath(rm, start, end), stB(rw));
+        const float rn = cfg.range.valid() ? cfg.range.norm() : 0.5f; const float ra = start + rn * (end - start); const bool hasRange = std::abs(rn - 0.5f) > 0.002f;
+        const float dimA = dynOn ? 1.0f : 0.45f;
+        if (hasRange) {
+            const float sgn = rn < 0.5f ? -1.0f : 1.0f; const float full = sgn * end;   // +-135 degrees = +-30 dB
+            g.setColour(juce::Colour(0xff5c1e2c).withAlpha(0.9f * dimA)); g.strokePath(arcPath(rm, 0.0f, full), stB(rw));
+            const auto cDull = juce::Colour(0xff7a2a3a), cHot = juce::Colour(0xffee2234); const int n = 28;
+            for (int i = 0; i < n; ++i) {
+                const float t0 = (float) i / (float) n, t1 = (float) (i + 1) / (float) n;   // 0 at 12 o'clock .. 1 at the tip
+                g.setColour(cDull.interpolatedWith(cHot, t1).withAlpha(dimA));
+                g.strokePath(arcPath(rm, ra * t0, ra * t1 + (t1 < 1.0f ? 0.012f * sgn : 0.0f)), stB(rw));
+            }
+        }
+        {   // gain-reduction: orange, from 12 o'clock (left = reduction, same scale as the ring: 30 dB = 135 degrees), 7 px, sitting on the knob face
             const float gr = (dynOn && cfg.grFn) ? cfg.grFn() : 0.0f;
             const float ang = juce::degreesToRadians(juce::jlimit(-30.0f, 30.0f, gr) / 30.0f * 135.0f);
-            if (std::abs(ang) > 0.01f) {
-                const int n = 24; const float rl = (float) (kGrIn + kOuter) * 0.5f; const auto c0 = p.amber.darker(0.45f), c1 = p.amber.brighter(0.55f);
-                for (int i = 0; i < n; ++i) { const float t = (float) (i + 1) / (float) n; g.setColour(c0.interpolatedWith(c1, t)); g.strokePath(arcPath(rl, ang * (float) i / (float) n, ang * t), stB((float) (kOuter - kGrIn))); }
-            }
+            if (std::abs(ang) > 0.01f) { g.setColour(juce::Colour(0xffff8a1f)); g.strokePath(arcPath(kFace + 3.5f, 0.0f, ang), stB(7.0f)); }
+        }
+        {   // "<|>" range handle at 12 o'clock
+            const float hy = cy - rm; g.setColour(p.light ? p.text : juce::Colour(0xffF0F0F5).withAlpha(hasRange ? 0.95f : 0.6f));
+            g.fillRect(cx - 0.8f, hy - rw * 0.5f - 1.0f, 1.6f, rw + 2.0f);
+            for (int sg = -1; sg <= 1; sg += 2) { juce::Path tri; tri.addTriangle(cx + (float) sg * 8.0f, hy, cx + (float) sg * 3.0f, hy - 3.5f, cx + (float) sg * 3.0f, hy + 3.5f); g.fillPath(tri); }
         }
         // knob face with the gain arc on its edge
         g.setColour(p.panel2.darker(p.light ? 0.0f : 0.15f)); g.fillEllipse(cx - kFace, cy - kFace, kFace * 2, kFace * 2);

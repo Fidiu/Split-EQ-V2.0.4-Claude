@@ -25,7 +25,7 @@ public:
     void resized() override;
     void mouseDown(const juce::MouseEvent&) override;
 
-    int chipsRight = 0;
+    int chipsRight = 0; bool chipsInBar = false; int chipRoomX0 = 0, chipRoomX1 = 0; juce::Rectangle<int> platePreset, plateRight;
     static constexpr int kW = 1180, kH = 656, kMinW = 760, kMinH = 360, kTop = 52, kBottom = 42, kRail = 60;   // kW/kH = default size; the window is freely resizable, chrome keeps its pixel size
     int rootW = kW, rootH = kH;                     // current size of the root (== editor size, scale is always 1)
     double lastResizeMs = 0.0; juce::Point<float> resizeMouse;   // hover/Grab stay off after a resize until the mouse really moves
@@ -76,7 +76,7 @@ private:
     // top bar
     fidiu::ui::FButton bUndo{ "", fidiu::ui::FButton::Icon }, bRedo{ "", fidiu::ui::FButton::Icon }, bA{ "A", fidiu::ui::FButton::Mini }, bB{ "B", fidiu::ui::FButton::Mini }, bCopy{ "", fidiu::ui::FButton::Flat },
         pPrev{ "", fidiu::ui::FButton::Icon }, pNext{ "", fidiu::ui::FButton::Icon }, pName{ "", fidiu::ui::FButton::Flat }, bReset{ "", fidiu::ui::FButton::Flat }, bDelta{ "", fidiu::ui::FButton::Flat },
-        bTheme{ "", fidiu::ui::FButton::Flat }, bRO{ "RO", fidiu::ui::FButton::Mini }, bEN{ "EN", fidiu::ui::FButton::Mini }, bHelp{ "", fidiu::ui::FButton::Flat };
+        bTheme{ "", fidiu::ui::FButton::Flat }, bRO{ "RO", fidiu::ui::FButton::Mini }, bEN{ "EN", fidiu::ui::FButton::Mini }, bHelp{ "", fidiu::ui::FButton::Flat }, bGear{ "", fidiu::ui::FButton::Icon };
     // plot overlay chips
     fidiu::ui::FButton chT{ "", fidiu::ui::FButton::Chip }, chN{ "", fidiu::ui::FButton::Chip }, chMask{ "", fidiu::ui::FButton::Chip }, chSolo{ "", fidiu::ui::FButton::Chip },
         bRange{ "", fidiu::ui::FButton::Chip }, bSketch{ "", fidiu::ui::FButton::Icon }, bPiano{ "", fidiu::ui::FButton::Icon };

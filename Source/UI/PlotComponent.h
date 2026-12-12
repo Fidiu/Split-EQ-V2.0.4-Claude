@@ -932,11 +932,11 @@ private:
                 if (rngS < 0.0) a1.addCentredArc(h.x, h.y, 12, 12, 0, -sw, 0, true); else a1.addCentredArc(h.x, h.y, 12, 12, 0, 0, sw, true);
                 g.setColour(pl.green); g.strokePath(a1, juce::PathStrokeType(2.5f));
             }
-            // selected band: small horizontal cap at the dynamic limit (gain +- range)
+            // selected band: Pro-Q-style range marker (small up / down triangles) at the dynamic limit (gain +- range)
             if (selected) {
                 const double dir = rngS < 0.0 ? -1.0 : 1.0;   // compression pulls the gain down, expansion pushes it up
                 const float yCap = yOf(std::clamp(gStat + dir * rng, -curRange * 8.0, curRange * 8.0));
-                if (finXY(h.x, yCap)) { g.setColour(sc.withAlpha(0.75f)); g.fillRoundedRectangle(h.x - 8.0f, yCap - 1.0f, 16.0f, 2.0f, 1.0f); }
+                if (finXY(h.x, yCap)) { g.setColour(juce::Colour(0xffF0F0F5).withAlpha(0.9f)); juce::Path up, dn; up.addTriangle(h.x - 3.5f, yCap - 0.8f, h.x + 3.5f, yCap - 0.8f, h.x, yCap - 6.0f); dn.addTriangle(h.x - 3.5f, yCap + 0.8f, h.x + 3.5f, yCap + 0.8f, h.x, yCap + 6.0f); g.fillPath(up); g.fillPath(dn); }
             }
         };
         if (comb) dynInd(b.dTon ? 0 : 1); else if (h.s < 2) dynInd(h.s);

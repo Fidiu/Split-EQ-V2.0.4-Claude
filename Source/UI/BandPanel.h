@@ -146,7 +146,7 @@ public:
     static constexpr int kPad = 12, kH = 152, kShapeBottom = 136, kShapeTop = 9, kPlate = 222, kShift = 262, kWing = 118, kDynDx = 24, kPlateL = 18, kRowUp = 12;   // kDynDx: Dynamics controls move right; kPlateL: the plate's left edge moves right (more room for GAIN / TONAL); kRowUp: top rows raised
     struct Geo { int F, G0, G1, Q, bx, x0p, rw, W; };
     Geo geo() const {
-        Geo r; const bool comb = combinedNow(); r.F = 214; r.G0 = 287; r.G1 = comb ? 287 : 371; const int Qc = comb ? 360 : 444;
+        Geo r; const bool comb = combinedNow(); r.F = 214; r.G0 = 287; r.G1 = comb ? 287 : 377; const int Qc = comb ? 360 : 444;
         r.bx = comb ? r.G0 + 38 : (r.G0 + r.G1) / 2 - 15; r.x0p = r.G1 + 56; r.Q = Qc + (dynOpen ? kShift : 0); r.rw = r.Q + 35; r.W = r.rw + kWing; return r;
     }
     int stereoBtnW() const { return (int) std::ceil(uiSemi(12.0f).getStringWidthFloat(stereoName())) + 46; }
@@ -288,10 +288,10 @@ public:
         slopeBtn.setBounds(X + 38, 96 - kRowUp, 88, 22);   // left edge aligned with the filter-type button slopeBtn.setEnabled(true); slopeBtn.setAlpha(1.0f);
         // knobs: FREQ, GAIN(s), Q share one centre line (the GAIN knob is the biggest)
         kFreq->setBounds(X + gg.F - 26, 48, 52, 76); kQ->setBounds(X + gg.Q - 26, 48, 52, 76);
-        kT->setBounds(X + gg.G0 - 40, 18, FGainKnob::kW, FGainKnob::kH); kN->setBounds(X + gg.G1 - 40, 18, FGainKnob::kW, FGainKnob::kH);
+        kT->setBounds(X + gg.G0 - FGainKnob::kW / 2, 18, FGainKnob::kW, FGainKnob::kH); kN->setBounds(X + gg.G1 - FGainKnob::kW / 2, 18, FGainKnob::kW, FGainKnob::kH);
         kN->setVisible(!comb);
-        powT.setVisible(true); powT.setBounds(X + gg.G0 - 45, 17, 20, 20);   // Dynamics power per stream, in the top corner of its gain knob
-        powN.setVisible(!comb); powN.setBounds(X + gg.G1 + 25, 17, 20, 20);
+        powT.setVisible(true); powT.setBounds(X + gg.G0 - 48, 14, 20, 20);   // Dynamics power per stream, in the top corner of its gain knob
+        powN.setVisible(!comb); powN.setBounds(X + gg.G1 + 28, 14, 20, 20);
         dynBtn.setBounds(X + gg.bx, 20, 26, 24);
         // right wing: ‹ n › / close on row 1, Solo on row 2
         navCx = X + gg.rw + 22;

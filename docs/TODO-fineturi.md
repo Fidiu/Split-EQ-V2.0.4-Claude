@@ -614,3 +614,38 @@ Decizii:
 
 ## 19:45 - IMPLEMENTAT: Make Dynamic = Range -1,5 dB (ca în Pro-Q 4)
 - "Make Dynamic" din meniul nodului (dacă |Range| < 1 dB) și un nod nou creat dinamic: Range -1,5 dB în loc de -6 dB.
+
+## 20:00 - NOTAT (neimplementat): introducerea valorii la dublu click
+- Câmpul trebuie să afișeze valoarea CURENTĂ (nu 0 sau minimul), să aștepte până se tastează o valoare și se apasă Enter, abia apoi se aplică. Click în afara câmpului sau ESC = renunță, valoarea rămâne cea curentă.
+- Acum (de corectat): la pierderea focusului valoarea se APLICĂ (FKnob/FGainKnob::textEditorFocusLost → deferFinish(true)); trebuie anulare (deferFinish(false)). De verificat de ce apare 0 / minim: probabil primul click al dublu-clickului pornește un drag sau textul nu e selectat și se aplică un text gol/parțial; câmpul de editare al knob-ului gain dinamic (inel/corp) afișează valoarea celui activ.
+- Verificat și pentru celelalte câmpuri de editare din Inspector și bubble (freq/Q: finish(true) la focus lost, la fel de schimbat în anulare).
+
+## 20:05 - NOTAT (neimplementat): ștergerea presetelor de utilizator
+- Posibilitate de a șterge presetele create de utilizator (fișierele .xml din folderul de preseturi de utilizator), NU cele din fabrică. Loc propus: browserul de preseturi (clic dreapta pe un preset de utilizator → "Șterge" sau buton; cu confirmare) și opțional în meniul rapid. Presetele de fabrică nu oferă opțiunea. Dacă se șterge presetul activ, numele rămâne ca "modificat"/fără fișier. Listele (meniu, browser, contor) se reîmprospătează după ștergere.
+
+## 20:10 - NOTAT (neimplementat): săgeți mici pe inelul de Dynamic Range
+- Pe inelul de dynamic range al knob-ului de gain (FGainKnob), două săgeți mici, una lângă alta, chiar pe inel (mânerul de range, ca marcajul din Pro-Q). Se șterge valoarea afișată deasupra (textul de tip "0.0 dB" / valoarea range-ului din partea de sus a knob-ului). De confirmat: dacă "valoarea de deasupra" e cea a range-ului sau a gain-ului; valoarea rămâne vizibilă în balonul de la hover și în câmpul de introducere de la dublu click.
+- Precizare 20:12: săgețile au forma "<|>" (două triunghiuri mici, stânga și dreapta, cu o liniuță verticală între ele), așezate pe inelul de dynamic range; valoarea afișată deasupra knob-ului dispare complet (rămâne în balon la hover și în câmpul de la dublu click).
+
+## 20:32 - Inel Dynamic Range / GR (NOTAT, neimplementat)
+- Culoare GR live: portocaliu aprins (~#ff8a1f), diferit de Tonal / Transient / T+N / dinamica verde.
+- Inel (ca la Pro-Q 4): ~8 px grosime; rosu viu = valoarea Dynamic Range (de la 12 o'clock la capatul range-ului, stanga=compresie, dreapta=expansiune); rosu inchis = restul pana la +-30 dB; GR live portocaliu peste, in interiorul range-ului.
+- "<|>" la 12 o'clock pe inel; dispare valoarea afisata deasupra.
+- Knob + inel ~+15 % (fata ~33, inel ~44 px).
+- Pe grafic: sagetile mici ▲▼ la varful zonei verzi, in punctul range-ului (verific ce exista acum).
+
+## 20:55 - Inel Dynamic Range / GR Pro-Q 4 (IMPLEMENTAT)
+- FGainKnob: inel 8 px (r 34..42), fata r 31, rosu viu cu gradient (tern la 12, intens la capat) pana la Range, rosu inchis pana la +-30 dB, GR portocaliu (#ff8a1f) 7 px lipit de fata, maner "<|>" la 12 o'clock, fara valoarea de deasupra.
+- BandPanel: knob 84 px latime; G1 split 371 -> 377; butoanele power mutate (G0-48 / G1+28, y 14).
+- PlotComponent: marker de range pe grafic = triunghiuri mici sus/jos (in loc de bara orizontala).
+- Help EN+RO actualizat (inel rosu, portocaliu = GR).
+- De verificat in FL: proportii fata/inel, suprapunere cu butoanele power, GR lipit de knob.
+
+## 21:15 - Toolbar cu placi (pasul 1, IMPLEMENTAT)
+- Placa preset (ingustata, max 300 px) si placa dreapta (Help + roata setari) cu laturi inclinate, ca la Pro-Q 4; placa brand ramane.
+- Undo/Redo/A/B/Copy raman libere intre placa brand si placa preset.
+- Chipurile Transient/Tonal/Mask/Solo in bara de sus, intre placa preset si placa dreapta, cand incap; altfel raman pe grafic ca inainte (hint-ul se muta corespunzator).
+- Reset scos (presetul Default ramane). Delta mutat in bara de jos, dupa HF.
+- Theme + RO/EN inlocuite de roata zimtata (meniu in stilul meniului de preseturi: Tema, Limba). bTheme ramane invizibil doar ca ancora pentru popover-ul Alt+roata.
+- Fullscreen / size ramane in bara de jos (nu s-a mutat).
+- Pasul 3 (grafic pana la y=0 sub placi) NU e facut; asteapta confirmare dupa FL.
