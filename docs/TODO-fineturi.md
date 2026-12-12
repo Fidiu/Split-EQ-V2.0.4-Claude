@@ -524,3 +524,8 @@ După fiecare lot de modificări, verifică și actualizează:
 - Afișaj: sub 0,30·sr = răspunsul real al filtrului audio; între 0,30 și 0,45·sr trecere (smootherstep gradul 5, axă log, în dB, floor −96 dB); peste 0,45·sr = prototipul analogic cu același aranjament de trepte ca CascadedFilter64 (`stackAnalyticDb`). Dispare platoul 24–30 kHz. Doar afișajul; sunetul neschimbat.
 - Măsurat (sr 48 kHz): Bell +30 dB @13,47 kHz Q 1.00: 19,44 / 16,20 / 13,14 dB la 20 / 24 / 30 kHz (Pro-Q 4: 19,6 / 16,3 / 13,2). Notch 15/18/21 kHz: fără NaN, fără salt, diferența față de analog <0,6 dB la 14–16 kHz. Shelf-uri și Bell pante mari: pas max <0,5 dB / 1 %.
 - Ajutorul EN actualizat (propoziție la Noduri Low/High Cut). Vicanek: nu aplicat (de testat separat).
+
+## 2026-12-12 16:55 — Fit numeric pentru tăieturi adânci (Bell −30 dB cu colț înalt)
+- Cauză „umărul" la 17–20 kHz: pentru Bell −30 dB la 11,8–19 kHz cel mai bun fit de ordin 2 are eroare ~3,2–3,7 dB, deci era respins de pragul de 3 dB și filtrul cădea pe designul vechi (eroare 9 dB la 20 kHz, ajungea la 0 dB la Nyquist). Praguri: accept < 8 dB (față de 9 dB design vechi), restart-uri la start rece (6 puncte) doar dacă primul rezultat > 4,5 dB.
+- Măsurat: 0 / 700 fit-uri respinse (Bell, shelf-uri, Notch, Q 0,3–4, gain −30..+30, f0 3–21 kHz); sweep f0: medie 31 µs, max 157 µs/apel; Bell −30 dB @11,8 kHz: la 20 kHz −18,6 dB față de −17,0 analog (înainte −8,3), afișaj fără umăr.
+- De urmărit în FL: umplerea benzii dincolo de ~17 kHz (captura Bell 12,5 kHz) — în cod umplerea merge până la marginea dreaptă; dacă se vede tăiată, e nevoie de captură de aproape.

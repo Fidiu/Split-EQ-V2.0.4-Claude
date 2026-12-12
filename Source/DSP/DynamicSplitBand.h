@@ -439,10 +439,15 @@ public:
             }
             r.cost = std::isfinite(cost) ? cost : 1.0e30; return r;
         };
-        const bool warm = wType == (int) type && std::isfinite(wU) && std::isfinite(wV);
+        const bool warm0 = wType == (int) type && std::isfinite(wU) && std::isfinite(wV);
+        // Restarts: when the first search (warm or cold) does not reach a trustworthy fit (deep cuts with a high corner), try other cold starting points.
+        static constexpr double sU[6] = { 0.0, 0.35, -0.35, 0.0, 0.6, -0.6 }, sV[6] = { 0.0, 0.0, 0.0, 0.6, 0.4, -0.4 };
+        double sx[3] = {}, sy[3] = {}; R sr_[3] = {}; int best = 0; double worst = 1.0e9;
+        for (int attempt = 0; attempt < 6; ++attempt) {
+        const bool warm = attempt == 0 && warm0;
         const double step = warm ? 0.06 : 0.25;
-        const double ox = warm ? wU : 0.0, oy = warm ? wV : 0.0;
-        double sx[3] = { ox, ox + step, ox }, sy[3] = { oy, oy, oy + step }; R sr_[3]; for (int k = 0; k < 3; ++k) sr_[k] = trial(sx[k], sy[k]);
+        const double ox = warm ? wU : sU[attempt], oy = warm ? wV : sV[attempt];
+        sx[0] = ox; sx[1] = ox + step; sx[2] = ox; sy[0] = oy; sy[1] = oy; sy[2] = oy + step; for (int k = 0; k < 3; ++k) sr_[k] = trial(sx[k], sy[k]);
         const int iters = warm ? 20 : 100;
         for (int it = 0; it < iters; ++it) {
             int lo = 0, hi = 0; for (int k = 1; k < 3; ++k) { if (sr_[k].cost < sr_[lo].cost) lo = k; if (sr_[k].cost > sr_[hi].cost) hi = k; }
@@ -452,13 +457,16 @@ public:
             else if (rr.cost < sr_[mid].cost) { sx[hi] = rx; sy[hi] = ry; sr_[hi] = rr; }
             else { const double kx = cx + 0.5 * (sx[hi] - cx), ky = cy + 0.5 * (sy[hi] - cy); R rc = trial(kx, ky); if (rc.cost < sr_[hi].cost) { sx[hi] = kx; sy[hi] = ky; sr_[hi] = rc; } else { for (int k = 0; k < 3; ++k) if (k != lo) { sx[k] = sx[lo] + 0.5 * (sx[k] - sx[lo]); sy[k] = sy[lo] + 0.5 * (sy[k] - sy[lo]); sr_[k] = trial(sx[k], sy[k]); } } }
         }
-        int best = 0; for (int k = 1; k < 3; ++k) if (sr_[k].cost < sr_[best].cost) best = k;
-        const R& r = sr_[best];
+        best = 0; for (int k = 1; k < 3; ++k) if (sr_[k].cost < sr_[best].cost) best = k;
+        const R& rA = sr_[best]; const R& r = rA;
         const double d0 = 1.0 + r.a1 * r.a1 + r.a2 * r.a2, d1 = 2.0 * r.a1 * (1.0 + r.a2), d2 = 2.0 * r.a2;
         const double n0 = r.b0 * r.b0 + r.b1 * r.b1 + r.b2 * r.b2, n1 = 2.0 * (r.b0 * r.b1 + r.b1 * r.b2), n2 = 2.0 * r.b0 * r.b2;
-        double worst = 0.0;
+        worst = 0.0;
         for (int i = 0; i < N; ++i) { if (ref[i] < 1.0e-5) continue; const double m = (n0 + n1 * c1[i] + n2 * c2[i]) / std::max(1e-18, d0 + d1 * c1[i] + d2 * c2[i]); worst = std::max(worst, std::abs(10.0 * std::log10(std::max(1e-12, m) / ref[i]))); }
-        if (!(worst < 3.0) || !std::isfinite(worst)) { wType = -1; return false; }   // not trustworthy: the caller keeps the closed-form / legacy design
+        if (worst < 4.5 && std::isfinite(worst)) break;   // restarts only for a really poor first result (keeps the per-update cost low)
+        }
+        const R& r = sr_[best];
+        if (!(worst < 8.0) || !std::isfinite(worst)) { wType = -1; return false; }   // best 2nd-order fit of deep cuts (-30 dB) with a high corner is 3-4 dB off, still far better than the closed form (9 dB); not trustworthy beyond 8 dB: the caller keeps the closed-form / legacy design
         if (!setFromCoefs(r.a1, r.a2, r.b0, r.b1, r.b2)) { wType = -1; return false; }
         wU = sx[best]; wV = sy[best]; wType = (int) type;
         return true;
