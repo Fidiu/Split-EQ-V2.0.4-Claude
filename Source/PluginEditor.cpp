@@ -43,6 +43,7 @@ FidiuSplitEQAudioProcessorEditor::FidiuSplitEQAudioProcessorEditor(FidiuSplitEQA
 {
     fidiuTrace("editor ctor begin");
     setOpaque(false);
+    setLookAndFeel(&laf);   // menus are children of the editor (not of root): they take their look from here
     getProperties().set("fidiuMenuHost", true);   // menus are parented to the editor (the GL-attached component), see fidiu::ui::menuParentFor()
     setCurrentTheme(fidiu::ui::sanitizeThemeIndex(proc.uiTheme.load()));
     (void) prefs();
@@ -88,6 +89,7 @@ FidiuSplitEQAudioProcessorEditor::~FidiuSplitEQAudioProcessorEditor() {
     analyzer.setActive(false);
     panelPtr = nullptr; bubble.reset(); panel.reset(); plot.reset(); meters.reset();
     if (root) { root->setLookAndFeel(nullptr); root->removeAllChildren(); }
+    setLookAndFeel(nullptr);
     root.reset();
 }
 

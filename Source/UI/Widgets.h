@@ -30,6 +30,7 @@ inline juce::Component* menuParentFor(juce::Component* c) {
 }
 inline void showMenuIn(juce::PopupMenu m, juce::PopupMenu::Options o) {
     if (auto* tc = o.getTargetComponent()) o = o.withParentComponent(menuParentFor(tc));
+    if (auto* par = o.getParentComponent()) m.setLookAndFeel(&par->getLookAndFeel());   // the editor carries our look-and-feel: menus no longer fall back to the JUCE default (grey rows, tiny icons, no icon rows)
     gMenuOpenSince.store(juce::Time::getMillisecondCounterHiRes(), std::memory_order_relaxed);
     gMenuOpenCount.fetch_add(1, std::memory_order_acq_rel);
     m.showMenuAsync(o, [](int) { if (gMenuOpenCount.load() > 0) gMenuOpenCount.fetch_sub(1, std::memory_order_acq_rel); gMenuClosedAt.store(juce::Time::getMillisecondCounterHiRes(), std::memory_order_relaxed); });
