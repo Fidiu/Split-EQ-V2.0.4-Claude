@@ -265,7 +265,7 @@ public:
             else { g.setColour(fg); g.setFont(uiSemi(13)); g.drawText(getButtonText(), getLocalBounds(), juce::Justification::centred); }
             return;
         }
-        if (dotFn) { const auto dc = dotFn(); g.setColour(dc); const float d = 8.0f; if (dotDiamond) { juce::Path dm; const float cx = area.getX() + d / 2, cy = r.getCentreY(), q = d / 2 + 1.5f; dm.startNewSubPath(cx, cy - q); dm.lineTo(cx + q, cy); dm.lineTo(cx, cy + q); dm.lineTo(cx - q, cy); dm.closeSubPath(); g.fillPath(dm); } else g.fillEllipse(area.getX(), r.getCentreY() - d / 2, d, d); area.removeFromLeft(d + 7); }
+        if (dotFn) { const auto dc = dotFn(); const float d = 8.0f, cx = area.getX() + d / 2, cy = r.getCentreY(); if (dotDiamond) drawTransShape(g, cx, cy, d / 2 + 0.4f, dc, 1.6f); else drawTonalShape(g, cx, cy, d / 2 + 0.4f, dc, 1.6f); area.removeFromLeft(d + 7); }
         if (iconFn) { auto ir = area.removeFromLeft(18.0f).withSizeKeepingCentre(16.0f, 16.0f); iconFn(g, ir, fg); area.removeFromLeft(5); }
         juce::String t = txtFn ? txtFn() : getButtonText();
         const float fs = style == Mini ? 11.0f : (style == Chip ? 12.0f : 12.0f);
@@ -310,10 +310,9 @@ inline void inBand(juce::Graphics& g, R r, juce::Colour c) { const auto b = box(
 inline void wave(juce::Graphics& g, R r, juce::Colour c) { const auto b = box(r); juce::Path p; p.startNewSubPath(b.getX() + 1.0f, b.getCentreY());
     for (int k = 0; k < 4; ++k) { const float x0 = b.getX() + 1.0f + 5.0f * (float) k, a = (k % 2 == 0 ? -1.0f : 1.0f) * 6.5f; p.cubicTo(x0 + 1.0f, b.getCentreY() + a, x0 + 4.0f, b.getCentreY() + a, x0 + 5.0f, b.getCentreY()); }
     g.setColour(c); g.strokePath(p, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
-inline void diamond(juce::Graphics& g, R r, juce::Colour c, float cx, float cy, float h) { juce::Path d; d.addRectangle(-h, -h, 2 * h, 2 * h); g.setColour(c); g.fillPath(d, juce::AffineTransform::rotation(juce::MathConstants<float>::pi / 4).translated(cx, cy)); juce::ignoreUnused(r); }
-inline void splitT(juce::Graphics& g, R r, juce::Colour c) { diamond(g, r, c, r.getCentreX(), r.getCentreY(), 5.2f); }
-inline void splitN(juce::Graphics& g, R r, juce::Colour c) { g.setColour(c); g.fillEllipse(r.getCentreX() - 5.2f, r.getCentreY() - 5.2f, 10.4f, 10.4f); }
-inline void splitBoth(juce::Graphics& g, R r, juce::Colour c) { diamond(g, r, c, r.getCentreX() - 5.0f, r.getCentreY() - 2.5f, 3.6f); g.setColour(c); g.fillEllipse(r.getCentreX() + 1.6f, r.getCentreY() - 1.0f, 7.0f, 7.0f); }
+inline void splitT(juce::Graphics& g, R r, juce::Colour c) { drawTransShape(g, r.getCentreX(), r.getCentreY(), 5.4f, c, 1.7f); }
+inline void splitN(juce::Graphics& g, R r, juce::Colour c) { drawTonalShape(g, r.getCentreX(), r.getCentreY(), 5.4f, c, 1.7f); }
+inline void splitBoth(juce::Graphics& g, R r, juce::Colour c) { drawTransShape(g, r.getCentreX() - 4.6f, r.getCentreY() - 1.4f, 3.7f, c, 1.5f); drawTonalShape(g, r.getCentreX() + 4.4f, r.getCentreY() + 1.6f, 3.5f, c, 1.5f); }
 inline void external(juce::Graphics& g, R r, juce::Colour c) { const auto b = box(r); g.setColour(c); g.drawRoundedRectangle(b.getX() + 10.0f, b.getY() + 3.0f, 10.5f, 12.0f, 2.0f, 1.6f);
     juce::Path p; p.startNewSubPath(b.getX() + 1.0f, b.getCentreY()); p.lineTo(b.getX() + 10.0f, b.getCentreY()); p.startNewSubPath(b.getX() + 7.0f, b.getCentreY() - 3.0f); p.lineTo(b.getX() + 10.0f, b.getCentreY()); p.lineTo(b.getX() + 7.0f, b.getCentreY() + 3.0f);
     g.strokePath(p, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }

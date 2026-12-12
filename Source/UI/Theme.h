@@ -28,8 +28,19 @@ struct Palette {
 };
 
 // Glyphs used in menus and labels: diamond = Transient, dot = Tonal (UTF-8 as octal escapes)
-#define FIDIU_GLYPH_T "\342\227\206"
-#define FIDIU_GLYPH_N "\342\227\217"
+#define FIDIU_GLYPH_T "\342\227\207"   // outline diamond (U+25C7)
+#define FIDIU_GLYPH_N "\342\227\213"   // outline circle (U+25CB)
+
+// Transient diamond / Tonal ring: outline only and optically equal (the diamond's half-diagonal is 1.2 x the circle radius).
+inline juce::Path transShapePath(float cx, float cy, float rc) {
+    const float q = rc * 1.2f; juce::Path d; d.startNewSubPath(cx, cy - q); d.lineTo(cx + q, cy); d.lineTo(cx, cy + q); d.lineTo(cx - q, cy); d.closeSubPath(); return d;
+}
+inline void drawTransShape(juce::Graphics& g, float cx, float cy, float rc, juce::Colour c, float w = 1.8f) {
+    g.setColour(c); g.strokePath(transShapePath(cx, cy, rc), juce::PathStrokeType(w, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
+}
+inline void drawTonalShape(juce::Graphics& g, float cx, float cy, float rc, juce::Colour c, float w = 1.8f) {
+    g.setColour(c); g.drawEllipse(cx - rc, cy - rc, rc * 2.0f, rc * 2.0f, w);
+}
 
 // Stream colours: Transient = magenta / pink, Tonal = sky blue (per theme: see makePalette). Combined node = yellow (amber), dynamics = green.
 inline juce::Colour transColour(const Palette& p) { return p.trans; }

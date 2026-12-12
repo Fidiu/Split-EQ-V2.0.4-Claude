@@ -410,3 +410,15 @@ După fiecare lot de modificări, verifică și actualizează:
 - Display: extensie analoga peste 0.45*sr si pentru High Shelf; cotul din curba cut disparut.
 - Banda noua = mereu Stereo/linked/pan 0/width 100 (resetBandParams), indiferent de default-ul slotului (banda 2 era Mid din fabrica).
 - Ramas: Low Shelf cu Q mare (>=4) si corner ~8k cade pe filtrul vechi (eroare ~10 dB la 20k).
+
+## Decizie 12.12 (neimplementat, in asteptare "Implementeaza")
+- Romb (Transient) si bulina (Tonal) doar contur, ~1.8 px, egale optic (varianta B: diagonala romb ~1.2 x diametrul bulinei), aceeasi marime de baza peste tot: chip-uri antet, butoane inspector (TRANS/TONAL, selector flux), noduri grafic, tooltip. Selectat = contur mai gros + halo; oprit = contur gri.
+- Noduri pe grafic (mockup aprobat): romb (T) deasupra nodului, bulina (N) dedesubt, liniuta scurta de legatura; selectat = halo + contur ~2.4 px, hover = opacitate plina, neselectat = contur ~1.8 px estompat (~55%); tooltip cu romb/bulina contur + valoare in loc de "T"/"N". Romb half-diag ~1.2 x raza bulinei.
+- Glow nod combinat (mockup aprobat 12.12): cauza dublului glow = cele 2 discuri pline proprii (r12 @30% + r17 @18%, PlotComponent ~909-910) + discul de selectie r16 @25% (~883). Inlocuire cu UN singur glow radial (gradient, fara treapta): neselectat r~20 @30%, hover r~22 @42%, selectat r~26 @55%; fara disc separat de selectie (selectia = contur mai gros 2.4 px + glow mai larg). Romb/bulina: neselectat 55% opacitate, hover/selectat 100%.
+
+## 12.12 IMPLEMENTAT: romb/bulina contur egale + glow unic
+- Theme.h: drawTransShape/drawTonalShape/transShapePath (romb half-diag 1.2 x raza bulinei); FIDIU_GLYPH_T/N acum ◇/○ (text: meniuri, tooltip, etichete).
+- Widgets.h: chip-uri + iconite split (splitT/N/Both) contur; DynWidgets: butoane TRANS/TONAL din inspector (contur, combinat = romb+bulina).
+- PlotComponent: nod combinat = un singur glow radial (r20/22/26, 30/42/55%), fara discul de selectie dublu; romb/bulina markere contur (neselectat 55%, hover/selectat 100%, selectat 2.4 px); noduri split T/N contur cu centru inchis + numarul in culoarea benzii; markere stack/preview contur.
+- Ajutor EN/RO actualizat.
+- Nu e verificat vizual in plugin (doar sintaxa). De urmarit: lizibilitatea numarului pe nodurile split, glyph-urile ◇/○ in fontul DM Sans (fallback).

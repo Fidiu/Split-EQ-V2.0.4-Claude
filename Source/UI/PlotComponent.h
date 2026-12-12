@@ -880,7 +880,7 @@ private:
         const auto grey = pl.text3.interpolatedWith(pl.text2, 0.3f);
         const bool comb = h.s == 3;   // combined Transient + Tonal node
         const auto ring = off ? pl.text2.withAlpha(0.85f) : (h.s == 0 ? transColour(pl) : (h.s == 1 ? tonalColour(pl) : juce::Colours::white));
-        if (selected) { g.setColour((off ? grey : (comb ? pl.amber : c)).withAlpha(0.25f)); g.fillEllipse(h.x - 16, h.y - 16, 32, 32); }
+        if (selected && !comb) { g.setColour((off ? grey : c).withAlpha(0.25f)); g.fillEllipse(h.x - 16, h.y - 16, 32, 32); }   // (the combined node has its own single radial glow below)
         auto dynInd = [&](int st) {
             const bool dynOn = b.on && (st == 0 ? b.dTon : b.dNon);
             if (!dynOn) return;
@@ -906,27 +906,30 @@ private:
         if (comb) {
             // yellow, luminous node (the colour of the main curve) with the Transient diamond above and the Tonal dot below
             const auto yel = off ? grey : pl.amber;
-            g.setColour(yel.withAlpha(off ? 0.0f : 0.30f)); g.fillEllipse(h.x - 12.0f, h.y - 12.0f, 24.0f, 24.0f);
-            g.setColour(yel.withAlpha(off ? 0.0f : 0.18f)); g.fillEllipse(h.x - 17.0f, h.y - 17.0f, 34.0f, 34.0f);
-            g.setColour(yel.brighter(0.15f)); g.fillEllipse(h.x - 6.8f, h.y - 6.8f, 13.6f, 13.6f);
-            g.setColour(off ? pl.text2.withAlpha(0.85f) : juce::Colours::white.withAlpha(0.95f)); g.drawEllipse(h.x - 6.8f, h.y - 6.8f, 13.6f, 13.6f, 1.8f);
+            const bool hovN = hover.inside && hover.h.i == h.i;
+            if (!off && std::isfinite(h.x) && std::isfinite(h.y)) {   // ONE soft radial glow (no hard-edged discs): grows with hover / selection
+                const float gR = selected ? 26.0f : (hovN ? 22.0f : 20.0f), gA = selected ? 0.55f : (hovN ? 0.42f : 0.30f);
+                juce::ColourGradient cg(yel.withAlpha(gA), h.x, h.y, yel.withAlpha(0.0f), h.x + gR, h.y, true); cg.addColour(0.45, yel.withAlpha(gA * 0.55f));
+                g.setGradientFill(cg); g.fillEllipse(h.x - gR, h.y - gR, gR * 2.0f, gR * 2.0f);
+            }
+            const float cr = selected ? 7.4f : 6.8f, cw = selected ? 2.4f : 1.8f;
+            g.setColour(yel.brighter(0.15f)); g.fillEllipse(h.x - cr, h.y - cr, cr * 2.0f, cr * 2.0f);
+            g.setColour(off ? pl.text2.withAlpha(0.85f) : juce::Colours::white.withAlpha(0.95f)); g.drawEllipse(h.x - cr, h.y - cr, cr * 2.0f, cr * 2.0f, cw);
             g.setColour(juce::Colour(0xff0b0a10)); g.setFont(mono(9.0f)); g.drawText(juce::String(h.i + 1), juce::Rectangle<float>(h.x - 8, h.y - 6.5f, 16, 14), juce::Justification::centred);
-            const auto hm = combMarkerAt({ hover.x, hover.y }); const float a = (selected || hover.h.i == h.i || hm.i == h.i) ? 0.95f : 0.6f;
+            const auto hm = combMarkerAt({ hover.x, hover.y }); const float a = (selected || hovN || hm.i == h.i) ? 1.0f : 0.55f, mw = selected ? 2.4f : 1.8f;
             for (int k = 0; k < 2; ++k) {
                 const float my = h.y + (k == 0 ? -kMarkOff : kMarkOff); const bool hot = hm.i == h.i && hm.s == k; const auto mc = off ? grey : (k == 0 ? transColour(pl) : tonalColour(pl));
                 if (hot) { g.setColour(mc.withAlpha(0.28f)); g.fillEllipse(h.x - 10.0f, my - 10.0f, 20.0f, 20.0f); }
-                g.setColour(juce::Colours::black.withAlpha(0.35f * a)); g.fillEllipse(h.x - 7.5f, my - 7.5f, 15.0f, 15.0f);
-                if (k == 0) { juce::Path d; d.addRectangle(-3.8f, -3.8f, 7.6f, 7.6f); const auto t = juce::AffineTransform::rotation(juce::MathConstants<float>::pi / 4).translated(h.x, my);
-                    g.setColour(mc.withAlpha(a)); g.fillPath(d, t); g.setColour(juce::Colours::white.withAlpha(0.7f * a)); g.strokePath(d, juce::PathStrokeType(1.0f), t); }
-                else { g.setColour(mc.withAlpha(a)); g.fillEllipse(h.x - 4.4f, my - 4.4f, 8.8f, 8.8f); g.setColour(juce::Colours::white.withAlpha(0.7f * a)); g.drawEllipse(h.x - 4.4f, my - 4.4f, 8.8f, 8.8f, 1.0f); }
+                if (k == 0) drawTransShape(g, h.x, my, 6.2f, mc.withAlpha(a), mw); else drawTonalShape(g, h.x, my, 6.2f, mc.withAlpha(a), mw);
             }
             return;
         }
-        if (h.s == 0) {   // Transient = diamond (angular, percussive), Tonal = dot (sustain)
-            juce::Path d; d.addRectangle(-5.4f, -5.4f, 10.8f, 10.8f); const auto t = juce::AffineTransform::rotation(juce::MathConstants<float>::pi / 4).translated(h.x, h.y);
-            g.setColour(off ? grey : c); g.fillPath(d, t); g.setColour(ring); g.strokePath(d, juce::PathStrokeType(2.0f), t);
-        } else { g.setColour(off ? grey : c); g.fillEllipse(h.x - 6.8f, h.y - 6.8f, 13.6f, 13.6f); g.setColour(ring); g.drawEllipse(h.x - 6.8f, h.y - 6.8f, 13.6f, 13.6f, 2.0f); }
-        g.setColour(juce::Colour(0xff0b0a10)); g.setFont(mono(9.0f)); g.drawText(juce::String(h.i + 1), juce::Rectangle<float>(h.x - 8, h.y - 6.5f, 16, 14), juce::Justification::centred);
+        {   // Transient = diamond (angular, percussive), Tonal = ring (sustain): outline only, dark centre, the band number in the band colour
+            const float rw = selected ? 2.4f : 2.0f, rc = 6.8f; const auto dark = juce::Colour(0xff0b0a10).withAlpha(0.92f);
+            if (h.s == 0) { g.setColour(dark); g.fillPath(transShapePath(h.x, h.y, rc)); drawTransShape(g, h.x, h.y, rc, ring, rw); }
+            else { g.setColour(dark); g.fillEllipse(h.x - rc, h.y - rc, rc * 2.0f, rc * 2.0f); drawTonalShape(g, h.x, h.y, rc, ring, rw); }
+            g.setColour(off ? grey : c); g.setFont(mono(9.0f)); g.drawText(juce::String(h.i + 1), juce::Rectangle<float>(h.x - 8, h.y - 6.5f, 16, 14), juce::Justification::centred);
+        }
     }
     int soloMode(int i) const { const auto& h = ps.b[(size_t) i]; const bool t = h.soloT.getBool(), n = h.soloN.getBool(); return t && n ? 3 : (t ? 1 : (n ? 2 : 0)); }   // 0 none, 1 Transient, 2 Tonal, 3 both
     void drawHandles(juce::Graphics& g) {
@@ -964,8 +967,7 @@ private:
                     const float mx = h.x + (k == 0 ? -15.0f : 15.0f), my = h.y; const bool hot = hm.i == h.i && hm.s == k; const auto mc = k == 0 ? transColour(pl) : tonalColour(pl);
                     if (hot) { g.setColour(mc.withAlpha(0.28f)); g.fillEllipse(mx - 10.0f, my - 10.0f, 20.0f, 20.0f); }
                     g.setColour(juce::Colours::black.withAlpha(0.45f)); g.fillEllipse(mx - 7.5f, my - 7.5f, 15.0f, 15.0f);
-                    if (k == 0) { juce::Path d; d.addRectangle(-3.8f, -3.8f, 7.6f, 7.6f); const auto t = juce::AffineTransform::rotation(juce::MathConstants<float>::pi / 4).translated(mx, my); g.setColour(mc); g.fillPath(d, t); g.setColour(juce::Colours::white.withAlpha(0.7f)); g.strokePath(d, juce::PathStrokeType(1.0f), t); }
-                    else { g.setColour(mc); g.fillEllipse(mx - 4.4f, my - 4.4f, 8.8f, 8.8f); g.setColour(juce::Colours::white.withAlpha(0.7f)); g.drawEllipse(mx - 4.4f, my - 4.4f, 8.8f, 8.8f, 1.0f); }
+                    if (k == 0) drawTransShape(g, mx, my, 5.0f, mc, 1.8f); else drawTonalShape(g, mx, my, 5.0f, mc, 1.8f);
                 }
             }
         }
@@ -1104,9 +1106,7 @@ private:
             const float cy = y + (s == 0 ? -kMarkOff : kMarkOff); const bool hot = prev.markHover == s; const float r = hot ? 6.2f : 4.6f;
             const auto col = s == 0 ? transColour(pl) : tonalColour(pl);
             g.setColour(juce::Colour(0xff14121a).withAlpha(0.85f * la)); g.fillEllipse(x - 9.0f, cy - 9.0f, 18.0f, 18.0f);
-            g.setColour(col.withAlpha((hot ? 1.0f : 0.8f) * la));
-            if (s == 0) { juce::Path d; d.addRectangle(-r * 0.78f, -r * 0.78f, r * 1.56f, r * 1.56f); g.fillPath(d, juce::AffineTransform::rotation(juce::MathConstants<float>::pi / 4).translated(x, cy)); }
-            else g.fillEllipse(x - r, cy - r, r * 2.0f, r * 2.0f);
+            if (s == 0) drawTransShape(g, x, cy, r + 0.6f, col.withAlpha((hot ? 1.0f : 0.8f) * la), 1.8f); else drawTonalShape(g, x, cy, r + 0.6f, col.withAlpha((hot ? 1.0f : 0.8f) * la), 1.8f);
             if (hot) { g.setColour(col.withAlpha(0.55f * la)); g.drawEllipse(x - 9.0f, cy - 9.0f, 18.0f, 18.0f, 1.2f); }
         }
     }

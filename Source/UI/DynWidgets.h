@@ -86,8 +86,9 @@ public:
         const auto gl = cfg.glyphFn ? cfg.glyphFn() : juce::String();
         g.setFont(uiBold(17.0f));
         if (gl.isEmpty()) {   // combined: diamond (Transient colour) + dot (Tonal colour)
-            g.setColour(transColour(p)); g.drawText(juce::String::fromUTF8(FIDIU_GLYPH_T), juce::Rectangle<float>(cx - 16, cy - 11, 16, 22), juce::Justification::centred);
-            g.setColour(tonalColour(p)); g.drawText(juce::String::fromUTF8(FIDIU_GLYPH_N), juce::Rectangle<float>(cx, cy - 11, 16, 22), juce::Justification::centred);
+            drawTransShape(g, cx - 7.0f, cy - 2.0f, 5.2f, transColour(p), 1.8f); drawTonalShape(g, cx + 7.0f, cy + 2.5f, 5.0f, tonalColour(p), 1.8f);
+        } else if (gl == juce::String::fromUTF8(FIDIU_GLYPH_T)) { drawTransShape(g, cx, cy, 6.8f, cfg.colour, 2.0f);
+        } else if (gl == juce::String::fromUTF8(FIDIU_GLYPH_N)) { drawTonalShape(g, cx, cy, 6.8f, cfg.colour, 2.0f);
         } else { g.setColour(cfg.colour); g.drawText(gl, juce::Rectangle<float>(cx - 18, cy - 11, 36, 22), juce::Justification::centred); }
         // label (no value text: the hover balloon shows the value)
         g.setColour(p.light ? p.text2 : juce::Colour(0xffB9C3D1).withAlpha(0.92f)); g.setFont(uiBold(10.0f));
