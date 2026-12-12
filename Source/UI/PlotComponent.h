@@ -1346,7 +1346,7 @@ private:
     }
     void startGrabDrag(int k, juce::Point<float> pt) {
         const auto pk = grab.peaks[(size_t) k]; const int i = freeSlot(); if (i < 0) { if (host.toast) host.toast("24 / 24"); return; }
-        auto& h = ps.b[(size_t) i]; resetBandParams(i); h.type.commit(0.0f); h.freq.commit(std::round(pk.f * 10.0f) / 10.0f); h.q.commit(std::round(pk.q * 100.0f) / 100.0f); h.on.commitBool(true);
+        auto& h = ps.b[(size_t) i]; resetBandParams(i); h.type.commit(0.0f); h.freq.commit(std::round(pk.f * 10.0f) / 10.0f); h.q.commit(std::clamp(std::round(pk.q * 141.421356f) / 100.0f, 0.0316f, 31.6f)); h.on.commitBool(true);
         bv[(size_t) i].on = true; bv[(size_t) i].type = 0; bv[(size_t) i].freq = h.freq.get(); bv[(size_t) i].tG = bv[(size_t) i].nG = 0;
         selectOnly(i);
         Drag d; d.kind = Drag::Band; d.i = i; d.moved = true; d.created = true; d.fromGrab = true; d.mode = prefs().showT && prefs().showN ? 'B' : (prefs().showT ? 'T' : 'N'); d.s = d.mode == 'N' ? 1 : 0;

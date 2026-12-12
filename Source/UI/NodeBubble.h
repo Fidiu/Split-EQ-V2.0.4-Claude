@@ -10,17 +10,18 @@ namespace fidiu::ui {
 
 class NodeBubble : public juce::Component, private juce::TextEditor::Listener {
 public:
-    static constexpr int kW = 152, kBody = 80, kArrow = 7, kH = kBody + kArrow;   // component = body + the room for the pointer
+    static constexpr int kW = 124, kBody = 54, kArrow = 7, kH = kBody + kArrow;   // component = body + the room for the pointer
     std::function<void()> onCommit;
     int arrowSide = 2; float arrowX = 0.0f;   // 0: pointer at the bottom (bubble above its node), 1: at the top (bubble below), 2: none (bubble beside the node)
 
     NodeBubble(ParamSet& s, PlotComponent& p) : ps(s), plot(p) { setOpaque(false); setVisible(false); setAlpha(0.0f); }
 
     int band = -1;
-    bool wantShown = false, slowFade = false;
+    bool wantShown = false, slowFade = false, dragFollow = false;
     bool isEditing() const { return editor != nullptr; }
     // nodes win over the bubble: near any other node (or the paired T / N node) the click falls through to the plot
     bool hitTest(int x, int y) override {
+        if (dragFollow) return false;
         if (band >= 0 && !isEditing()) {
             const auto p = juce::Point<float>((float) (getX() + x), (float) (getY() + y)) - plot.getPosition().toFloat();
             for (auto& o : plot.otherHandlePoints(band)) if (o.getDistanceFrom(p) < 16.0f) return false;
@@ -40,10 +41,9 @@ public:
 
     void paint(juce::Graphics& g) override {
         if (band < 0) return; const auto& p = pal(); const auto& h = ps.b[(size_t) band]; const auto& b = plot.bands()[(size_t) band];
-        const auto bc = bandColour(band); const auto body = bodyR().toFloat(); const float rad = 9.0f;
+        const auto body = bodyR().toFloat(); const float rad = 6.0f;
         // glass body tinted with the band colour + pointer towards the node
-        const auto base = p.light ? p.panel.withAlpha(0.96f) : juce::Colour(0xea12141a);
-        const auto fill = base.interpolatedWith(bc, p.light ? 0.10f : 0.13f);
+        const auto fill = frostedBase(p.light, p.panel2).withAlpha(0xE3 / 255.0f);   // same frosted glass as the right-click menu (no band tint), Pro-Q 4 size
         g.setColour(juce::Colours::black.withAlpha(0.35f)); g.fillRoundedRectangle(body.translated(0, 2.0f), rad);
         g.setColour(fill); g.fillRoundedRectangle(body, rad);
         const auto edge = p.light ? p.line2 : juce::Colours::white.withAlpha(0.13f);
@@ -60,17 +60,17 @@ public:
         }
         auto hl = [&](juce::Rectangle<int> rc, int id) { if (hot == id) { g.setColour(juce::Colours::white.withAlpha(p.light ? 0.0f : 0.09f)); if (p.light) g.setColour(p.raise); g.fillRoundedRectangle(rc.toFloat(), 5.0f); } };
         // row 1: power, frequency, solo, close
-        hl(pw(), 2); icons::power(g, pw().toFloat().reduced(2.0f), h.on.getBool() ? p.amber : p.coral, 1.6f);
-        hl(fq(), 0); g.setColour(p.text); g.setFont(mono(13.0f)); g.drawText(fmtHz(b.freq), fq(), juce::Justification::centred);
+        hl(pw(), 2); icons::power(g, pw().toFloat().reduced(2.5f), h.on.getBool() ? p.amber : p.coral, 1.6f);
+        hl(fq(), 0); g.setColour(p.text); g.setFont(mono(12.0f)); g.drawText(fmtHz(b.freq), fq(), juce::Justification::centred);
         const bool both = h.soloT.getBool() && h.soloN.getBool();
         { auto hr = hp().toFloat(); if (both) { g.setColour(p.green.withAlpha(0.9f)); g.fillRoundedRectangle(hr, 5.0f); } else hl(hp(), 3); headphones(g, juce::Rectangle<float>(0, 0, 12.0f, 11.0f).withCentre(hr.getCentre()), both ? p.bg : p.text2); }
         hl(cl(), 4); { auto c = cl().toFloat().getCentre(); g.setColour(p.text2); g.drawLine(c.x - 3.5f, c.y - 3.5f, c.x + 3.5f, c.y + 3.5f, 1.4f); g.drawLine(c.x - 3.5f, c.y + 3.5f, c.x + 3.5f, c.y - 3.5f, 1.4f); }
         // row 2: Q
-        hl(qr(), 1); g.setColour(p.text); g.setFont(mono(12.0f)); g.drawText("Q: " + juce::String(b.q, 3), qr(), juce::Justification::centred);
+        hl(qr(), 1); g.setColour(p.text); g.setFont(mono(11.5f)); g.drawText("Q: " + juce::String(b.q, 3), qr(), juce::Justification::centred);
         // row 3: shape icon, slope (cuts) or name, stepper (cuts), chevron
         hl(ty(), 5); const bool cut = b.type == 3 || b.type == 4;
-        icons::shape(g, juce::Rectangle<float>(0, 0, 20.0f, 11.0f).withCentre({ (float) ty().getX() + 15.0f, (float) ty().getCentreY() }), p.text, b.type);
-        g.setColour(p.text); g.setFont(mono(12.0f)); g.drawText(cut ? juce::String(eq::kSlopeDb[h.slope.getInt()]) + " dB/oct" : PlotComponent::typeName(b.type), ty().withTrimmedLeft(30), juce::Justification::centredLeft);
+        icons::shape(g, juce::Rectangle<float>(0, 0, 20.0f, 11.0f).withCentre({ (float) ty().getX() + 11.0f, (float) ty().getCentreY() }), p.text, b.type);
+        g.setColour(p.text); g.setFont(mono(11.5f)); g.drawText(cut ? juce::String(eq::kSlopeDb[h.slope.getInt()]) + " dB/oct" : PlotComponent::typeName(b.type), ty().withTrimmedLeft(24), juce::Justification::centredLeft);
         if (cut) { hl(st(), 6); const auto c = st().toFloat().getCentre(); g.setColour(p.text2);
             juce::Path u; u.addTriangle(c.x - 3.2f, c.y - 1.5f, c.x + 3.2f, c.y - 1.5f, c.x, c.y - 4.6f); juce::Path d; d.addTriangle(c.x - 3.2f, c.y + 1.5f, c.x + 3.2f, c.y + 1.5f, c.x, c.y + 4.6f); g.fillPath(u); g.fillPath(d); }
         hl(ch(), 7); icons::chevronDown(g, juce::Rectangle<float>(0, 0, 9.0f, 6.0f).withCentre(ch().toFloat().getCentre()), p.text2);
@@ -114,14 +114,14 @@ private:
 
     juce::Rectangle<int> bodyR() const { return { 0, arrowSide == 1 ? kArrow : 0, kW, kBody }; }
     int bt() const { return bodyR().getY(); }
-    juce::Rectangle<int> pw() const { return { 6, bt() + 5, 22, 22 }; }
-    juce::Rectangle<int> fq() const { return { 30, bt() + 4, 72, 24 }; }
-    juce::Rectangle<int> hp() const { return { 104, bt() + 5, 22, 22 }; }
-    juce::Rectangle<int> cl() const { return { 128, bt() + 5, 20, 22 }; }
-    juce::Rectangle<int> qr() const { return { 8, bt() + 29, kW - 16, 22 }; }
-    juce::Rectangle<int> ty() const { return { 6, bt() + 52, 100, 24 }; }
-    juce::Rectangle<int> st() const { return { 106, bt() + 52, 18, 24 }; }
-    juce::Rectangle<int> ch() const { return { 126, bt() + 52, 22, 24 }; }
+    juce::Rectangle<int> pw() const { return { 3, bt() + 2, 18, 17 }; }
+    juce::Rectangle<int> fq() const { return { 21, bt() + 2, 64, 17 }; }
+    juce::Rectangle<int> hp() const { return { 85, bt() + 2, 18, 17 }; }
+    juce::Rectangle<int> cl() const { return { 103, bt() + 2, 18, 17 }; }
+    juce::Rectangle<int> qr() const { return { 6, bt() + 19, kW - 12, 17 }; }
+    juce::Rectangle<int> ty() const { return { 3, bt() + 36, 87, 17 }; }
+    juce::Rectangle<int> st() const { return { 90, bt() + 36, 12, 17 }; }
+    juce::Rectangle<int> ch() const { return { 102, bt() + 36, 19, 17 }; }
     int hit(juce::Point<int> p) const {
         if (pw().contains(p)) return 2; if (hp().contains(p)) return 3; if (cl().contains(p)) return 4; if (fq().contains(p)) return 0; if (qr().contains(p)) return 1;
         const auto& b = plot.bands()[(size_t) std::max(0, band)]; if (ty().contains(p)) return 5; if ((b.type == 3 || b.type == 4) && st().contains(p)) return 6; if (ch().contains(p)) return 7;

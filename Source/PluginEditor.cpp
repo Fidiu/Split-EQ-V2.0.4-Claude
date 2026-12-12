@@ -468,21 +468,22 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
     else if (bubble->isMouseOver(true) || plot->inBubbleZone() || bubble->busy() || juce::Component::getCurrentlyModalComponent() != nullptr) bubbleSeen = now;
     // never next to the band panel for the same band (Pro-Q style: the panel replaces the bubble for the selected band)
     const bool panelCovers = false;   // the bubble shows on hover whether or not the inspector is open (the placement below keeps it off the inspector)
-    const bool plotDrag = plot->dragBand() >= 0;   // hidden at once while any node is being dragged
+    const bool plotDrag = plot->dragBand() >= 0;   // Pro-Q 4: the bubble stays and follows the node (live values) while it is dragged
     const bool grabNow = plot->grabOn();           // Spectrum Grab: the bubble fades out slowly
-    bubble->wantShown = bubble->band >= 0 && (now - bubbleSeen) < 2000.0 && !pop && !panelCovers && !plotDrag && !grabNow;
+    bubble->wantShown = bubble->band >= 0 && (now - bubbleSeen) < 2000.0 && !pop && !panelCovers && !grabNow;
     bubble->slowFade = grabNow;
-    if (plotDrag && !bubble->busy() && bubble->isVisible()) { bubble->setAlpha(0.0f); bubble->setVisible(false); }   // instant, no fade   // stays (power shown red) after the band is disabled so it can be re-enabled
+    bubble->dragFollow = plotDrag;   // click-through while following a dragged node
+    // stays (power shown red) after the band is disabled so it can be re-enabled
     if (bubble->band >= 0 && bubble->isVisible()) {
         const auto pb = plot->getBounds(); const auto hp = plot->handlePosition(bubble->band);
         const int W = NodeBubble::kW, H = NodeBubble::kH;
         // dynamic placement: above / below / right / left of the node, whichever hides the least (other nodes, band panel, plot edges)
-        const float hx = (float) pb.getX() + hp.x, hy = (float) pb.getY() + hp.y, gap = 13.0f, gapSide = 24.0f;   // the pointer tip sits ~13 px from the node centre
+        const float hx = (float) pb.getX() + hp.x, hy = (float) pb.getY() + hp.y, gap = 13.0f, gapBelow = 21.0f, gapSide = 24.0f;   // the pointer tip sits ~13 px from the node centre
         const auto others = plot->otherHandlePoints(bubble->band);
         const juce::Rectangle<float> area = pb.toFloat().reduced(4.0f);
         const juce::Rectangle<float> pnl = panel->isVisible() ? panel->getBounds().toFloat().reduced((float) BandPanel::kPad, 0.0f).withTrimmedTop((float) BandPanel::kShapeTop).expanded(4.0f) : juce::Rectangle<float>();
         juce::Rectangle<float> cand[4] = {
-            { hx - W * 0.5f, hy - H - gap, (float) W, (float) H }, { hx - W * 0.5f, hy + gap, (float) W, (float) H },
+            { hx - W * 0.5f, hy - H - gap, (float) W, (float) H }, { hx - W * 0.5f, hy + gapBelow, (float) W, (float) H },
             { hx + gapSide, hy - H * 0.5f, (float) W, (float) H },    { hx - W - gapSide, hy - H * 0.5f, (float) W, (float) H } };
         float bestScore = 1e9f; int bestSide = 0; juce::Rectangle<float> best = cand[0];
         for (int k = 0; k < 4; ++k) {
@@ -499,7 +500,7 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
             if (sc < bestScore) { bestScore = sc; bestSide = k; best = r; }
         }
         bubbleSide = bestSide;
-        bubble->arrowSide = bestSide == 0 ? 0 : (bestSide == 1 ? 1 : 2);
+        bubble->arrowSide = bestSide == 0 ? 0 : 2;   // Pro-Q 4: pointer only when the bubble sits above the node
         // last resort (every side is pinned by an edge): push the capsule vertically until it clears the node by 20 px, even if that leaves the plot area a little
         if (bestSide < 2) { const float ddx = std::max({ best.getX() - hx, 0.0f, hx - best.getRight() }), ddy = std::max({ best.getY() - hy, 0.0f, hy - best.getBottom() });
             if (std::hypot(ddx, ddy) < 11.0f) best.setY(bestSide == 0 ? hy - 12.0f - (float) H : hy + 12.0f); }

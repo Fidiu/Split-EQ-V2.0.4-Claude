@@ -112,7 +112,14 @@ public:
         bgAlpha = 0xF5;   // 96 % so the spectrum behind does not disturb reading
         tabs.setItems({ tr("Guide", "Ghid"), tr("Mix & Mastering", "Mix & Mastering"), tr("Shortcuts", "Scurt\304\203turi") }); tabs.setSmall(true); addAndMakeVisible(tabs);
         tabs.onChange = [this](int) { rebuild(); };
-        view.setViewedComponent(&body, false); view.setScrollBarsShown(true, false); addAndMakeVisible(view); rebuild();
+        view.setViewedComponent(&body, false); view.setScrollBarsShown(true, false); addAndMakeVisible(view);
+        body.onZoom = [this](float dir) {   // Ctrl / Cmd + mouse wheel: text size 70 % .. 180 %, the reading position stays
+            auto& sc = Body::textScale(); const float ns = juce::jlimit(0.7f, 1.8f, sc * (dir > 0.0f ? 1.08f : 1.0f / 1.08f)); if (ns == sc) return;
+            const double ratio = body.getHeight() > 0 ? (double) view.getViewPositionY() / (double) body.getHeight() : 0.0;
+            sc = ns; body.layoutFor(view.getMaximumVisibleWidth() > 0 ? view.getMaximumVisibleWidth() : kW - 28);
+            view.setViewPosition(0, (int) std::lround(ratio * body.getHeight())); body.repaint();
+        };
+        rebuild();
     }
     static constexpr int kW = 560, kH = 600;
     void rebuild() {
@@ -140,8 +147,10 @@ public:
                 "Las\304\203 cursorul pe grafic: apare un cerc cu un romb mic deasupra (Transient) \310\231i o bulin\304\203 mic\304\203 dedesubt (Tonal). Creezi banda ca \303\256n mod obi\310\231nuit, cu nodurile Transient \310\231i Tonal suprapuse perfect (un EQ clasic), sau prinzi rombul ori bulina ca s\304\203 creezi banda \310\231i s\304\203 mi\310\231ti doar acel flux. O band\304\203 dezactivat\304\203 \303\256\310\231i p\304\203streaz\304\203 nodurile pe grafic, gri, \310\231i se reactiveaz\304\203 din meniu sau din butonul power; \310\230terge o elimin\304\203. Indicatorii de compresie \310\231i expansiune sunt verzi."));
             body.add("", tr("Low / High Cut nodes", "Noduri Low / High Cut"), tr("A cut node sits at the height of its Q: Q 1.00 is the 0 dB line, dragging the node up raises Q (resonance at the knee), dragging it down lowers it (down to 0.03; the node spans -30 .. +30 dB, Q 0.03 .. 31.6), and the gain range opens up automatically. Left / right changes the frequency, from 10 Hz up to 30 kHz. The curve follows the analog response all the way to the right edge, and the area under it is filled down to the bottom.",
                 "Un nod de cut st\304\203 la \303\256n\304\203l\310\233imea Q-ului s\304\203u: Q 1.00 este linia de 0 dB, tr\304\203g\303\242nd nodul \303\256n sus cre\310\231ti Q (rezonan\310\233\304\203 la genunchi), \303\256n jos \303\256l mic\310\231orezi (p\303\242n\304\203 la 0.03; nodul acoper\304\203 -30 .. +30 dB, Q 0.03 .. 31.6), iar domeniul de gain se deschide automat. St\303\242nga / dreapta schimb\304\203 frecven\310\233a, de la 10 Hz la 30 kHz. Curba urm\304\203re\310\231te r\304\203spunsul analog p\303\242n\304\203 la marginea din dreapta, iar zona de sub ea este umplut\304\203 p\303\242n\304\203 jos."));
-            body.add("", tr("Node bubble", "Bubble-ul nodului"), tr("Hover a node: a small bubble with a pointer appears, whether or not the inspector is open. Top row: power, frequency (drag up / down or double-click to type), headphones (solo) and x (delete band). Middle: Q (drag or double-click to type). Bottom: filter shape, slope (cut filters, with a step arrow) and a menu to change the shape (for Low / High Cut it also lists quick slopes: 12 / 24 / 48 dB/oct; Q stays active on cut filters and shapes the knee). Right-click opens the full node menu.",
-                "Treci cu mouse-ul peste un nod: apare un bubble mic cu o s\304\203geat\304\203, indiferent dac\304\203 inspectorul e deschis. R\303\242ndul de sus: power, frecven\310\233a (tragi sus / jos sau dublu click ca s\304\203 scrii), c\304\203\310\231ti (solo) \310\231i x (\310\231terge banda). Mijloc: Q (tragi sau dublu click). Jos: forma filtrului, panta (la filtrele de t\304\203iere, cu s\304\203geat\304\203 de pas) \310\231i un meniu pentru schimbarea formei (la Low / High Cut ofer\304\203 \310\231i pante rapide: 12 / 24 / 48 dB/oct; Q r\304\203m\303\242ne activ la filtrele de t\304\203iere \310\231i modeleaz\304\203 genunchiul). Click dreapta deschide meniul complet al nodului."));
+            body.add("", tr("Q scale (Pro-Q style)", "Scara Q (ca \303\256n Pro-Q)"), tr("On every filter type (Bell, shelves, Notch and cuts) the Q value 1.00 means a filter Q of 0.7071, exactly like Pro-Q 4: Q 1.00 on a shelf or cut is the flat, maximally smooth response. Presets and sessions saved with the older scale are converted once (Q x 1.414) so they sound exactly the same.",
+                "Pe toate tipurile de filtru (Bell, shelf, Notch \310\231i cut) valoarea Q 1.00 \303\256nseamn\304\203 un Q real de 0.7071, exact ca \303\256n Pro-Q 4: Q 1.00 la shelf sau cut este r\304\203spunsul plat, cel mai neted. Preseturile \310\231i sesiunile salvate cu scara veche sunt convertite o singur\304\203 dat\304\203 (Q x 1.414), deci sun\304\203 identic."));
+            body.add("", tr("Node bubble", "Bubble-ul nodului"), tr("Hover a node: a compact bubble (Pro-Q 4 size, frosted like the menus) with a pointer appears, whether or not the inspector is open. Top row: power, frequency (drag up / down or double-click to type), headphones (solo) and x (delete band). Middle: Q (drag or double-click to type). Bottom: filter shape, slope (cut filters, with a step arrow) and a menu to change the shape (for Low / High Cut it also lists quick slopes: 12 / 24 / 48 dB/oct; Q stays active on cut filters and shapes the knee). It stays visible and follows the node while you drag it (live values). Right-click opens the full node menu.",
+                "Treci cu mouse-ul peste un nod: apare un bubble mic cu o s\304\203geat\304\203, indiferent dac\304\203 inspectorul e deschis. R\303\242ndul de sus: power, frecven\310\233a (tragi sus / jos sau dublu click ca s\304\203 scrii), c\304\203\310\231ti (solo) \310\231i x (\310\231terge banda). Mijloc: Q (tragi sau dublu click). Jos: forma filtrului, panta (la filtrele de t\304\203iere, cu s\304\203geat\304\203 de pas) \310\231i un meniu pentru schimbarea formei (la Low / High Cut ofer\304\203 \310\231i pante rapide: 12 / 24 / 48 dB/oct; Q r\304\203m\303\242ne activ la filtrele de t\304\203iere \310\231i modeleaz\304\203 genunchiul). R\304\203m\303\242ne vizibil \310\231i urm\304\203re\310\231te nodul c\303\242nd \303\256l tragi (valori live). Click dreapta deschide meniul complet al nodului."));
             body.add("", tr("Band panel", "Panoul benzii"), tr("The inspector is a compact floating bell anchored under the graph (the -R dB line of the vertical scale stays above it, so it never jumps: only its horizontal position follows the selected node, and it turns see-through while you drag a node). On a very small window it hides itself, like in Pro-Q 4. Left: power, filter type, stereo and slope. Centre: FREQ, GAIN (one knob for a combined node, TRANS and TONAL for a split band, with the Dynamic Range ring) and Q. Right: previous / next band, close and SOLO (Transient, Tonal or both). The \302\273 button above GAIN opens the Dynamics section between GAIN and Q (Threshold with level light and gain reduction, detector scope and source, Ratio, Attack, Release); it also opens by itself when dynamics is switched on, and \302\253 closes it. A click on an empty part of the graph closes the panel.",
                 "Inspectorul este un clopot compact plutitor, ancorat sub grafic (linia -R dB a scalei verticale r\304\203m\303\242ne deasupra lui, deci nu mai s\304\203re: doar pozi\310\233ia orizontal\304\203 urm\304\203re\310\231te nodul selectat, iar c\303\242nd tragi un nod devine transparent). Pe o fereastr\304\203 foarte mic\304\203 se ascunde singur, ca \303\256n Pro-Q 4. St\303\242nga: power, tip filtru, stereo \310\231i pant\304\203. Centru: FREQ, GAIN (un potentiometru la nodul combinat, TRANS \310\231i TONAL la banda split, cu inelul Dynamic Range) \310\231i Q. Dreapta: banda anterioar\304\203 / urm\304\203toare, \303\256nchide \310\231i SOLO (Transient, Tonal sau ambele). Butonul \302\273 de deasupra lui GAIN deschide sec\310\233iunea Dynamics \303\256ntre GAIN \310\231i Q (Threshold cu lumin\304\203 de nivel \310\231i reducere de gain, domeniul \310\231i sursa detectorului, Ratio, Attack, Release); se deschide singur c\303\242nd porne\310\231ti dinamica, iar \302\253 o \303\256nchide. Un click pe o zon\304\203 goal\304\203 a graficului \303\256nchide panoul."));
             body.add("", tr("Combined node and split", "Nod combinat \310\231i split"), tr("A new band starts as ONE yellow node with a small diamond above (Transient) and a dot below (Tonal): it behaves like a node of any other EQ and moves both gains together. Drag the diamond or the dot and the band splits into separate Transient and Tonal nodes (the yellow node disappears). The node menu has Split and Combine to switch back and forth; Combine gives both streams the gain of the node you clicked. The small bubble next to a node only shows the frequency and Solo; everything else is in the band panel.",
@@ -188,7 +197,8 @@ public:
             struct K { const char* k; const char* en; const char* ro; };
             static const K ks[] = { { "Ctrl/Cmd+Z", "Undo", "Anuleaz\304\203" }, { "Ctrl/Cmd+Y", "Redo", "Reface" }, { "Del", "Remove selected band", "\310\230terge banda selectat\304\203" }, { "Ctrl/Cmd+C / V", "Copy / paste band(s)", "Copiaz\304\203 / lipe\310\231te band\304\203" },
                 { "Shift/Cmd-click", "Multi-select bands", "Selectare multipl\304\203" }, { "Double-click", "Add band / reset knob", "Adaug\304\203 band\304\203 / reset knob" }, { "Scroll", "Q of the band / zoom on the axis", "Q / zoom pe ax\304\203" }, { "Space", "Demo signal (preview only)", "Semnal demo (doar preview)" },
-                { "Esc", "Leave Spectrum Grab / EQ Sketch", "Ie\310\231i din Spectrum Grab / EQ Sketch" }, { "Alt-click on a node", "Bypass that band", "Ocole\310\231te banda" }, { "Hold still (lower half)", "Spectrum Grab", "Spectrum Grab" } };
+                { "Esc", "Leave Spectrum Grab / EQ Sketch", "Ie\310\231i din Spectrum Grab / EQ Sketch" }, { "Alt-click on a node", "Bypass that band", "Ocole\310\231te banda" }, { "Hold still (lower half)", "Spectrum Grab", "Spectrum Grab" },
+                { "Ctrl/Cmd + wheel (Help)", "Make the Help text smaller / larger", "Mic\310\231oreaz\304\203 / m\304\203re\310\231te textul din Help" } };
             for (auto& k : ks) body.add("", k.k, juce::String::fromUTF8(prefs().ro ? k.ro : k.en));
         }
         body.layoutFor(view.getMaximumVisibleWidth() > 0 ? view.getMaximumVisibleWidth() : kW - 28);
@@ -198,21 +208,27 @@ public:
 private:
     struct Body : juce::Component {
         struct It { juce::String tag, title, desc; bool header = false; juce::TextLayout tl; float y = 0, h = 0; };
-        std::vector<It> items; int W = 100;
+        std::vector<It> items; int W = 100; std::function<void(float)> onZoom;
+        static float& textScale() { static float v = 1.0f; return v; }   // Ctrl + wheel in Help: kept while the plug-in stays loaded
+        void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& d) override {
+            if ((e.mods.isCtrlDown() || e.mods.isCommandDown()) && onZoom) { if (d.deltaY != 0.0f) onZoom(d.deltaY > 0.0f ? 1.0f : -1.0f); return; }
+            juce::Component::mouseWheelMove(e, d);
+        }
         void add(const juce::String& tag, const juce::String& title, const juce::String& desc, bool header = false) { items.push_back({ tag, title, desc, header, {}, 0, 0 }); }
         void layoutFor(int w) {
             W = juce::jmax(100, w); float y = 4;
             for (auto& it : items) {
-                if (it.header) { it.y = y + 8; it.h = 20; y += 32; continue; }
+                const float sc = textScale();
+                if (it.header) { it.y = y + 8; it.h = 20.0f * sc; y += 12.0f + 20.0f * sc; continue; }
                 juce::AttributedString a; a.setWordWrap(juce::AttributedString::byWord);
-                a.append(it.title + "\n", uiBold(15.0f), pal().text); a.append(it.desc, ui(14.0f), pal().text2);
+                a.append(it.title + "\n", uiBold(15.0f * sc), pal().text); a.append(it.desc, ui(14.0f * sc), pal().text2);
                 it.tl.createLayout(a, (float) W - 28.0f); it.y = y; it.h = it.tl.getHeight() + 14; y += it.h + 6;
             }
             setSize(W, (int) y + 8);
         }
         void paint(juce::Graphics& g) override {
             for (auto& it : items) {
-                if (it.header) { g.setColour(pal().amber); g.setFont(uiBold(11.5f)); g.drawText(it.tag, 8, (int) it.y, W - 16, 18, juce::Justification::centredLeft); continue; }
+                if (it.header) { g.setColour(pal().amber); g.setFont(uiBold(11.5f * textScale())); g.drawText(it.tag, 8, (int) it.y, W - 16, (int) (18.0f * textScale()), juce::Justification::centredLeft); continue; }
                 auto r = juce::Rectangle<float>(4, it.y, (float) W - 8, it.h);
                 g.setColour(juce::Colours::black.withAlpha(pal().light ? 0.03f : 0.22f)); g.fillRoundedRectangle(r, 8.0f);
                 g.setColour(pal().line); g.drawRoundedRectangle(r, 8.0f, 1.0f);

@@ -111,6 +111,26 @@ static void migrateDynSigned(juce::XmlElement& xml) {
     xml.setAttribute("dynSigned", 1);
 }
 
+// Pro-Q style Q for every filter: the knob value 1.00 now means Q_filter = 0.7071 on Bell / shelves / Notch too (cuts already worked like this).
+// Older states and presets stored the true Q: multiply it by sqrt(2) once so the sound stays identical (marker attribute "qHalf").
+static void migrateQHalf(juce::XmlElement& xml) {
+    if (xml.getIntAttribute("qHalf", 0) != 0) return;
+    std::map<juce::String, int> typeOf;
+    for (auto* e : xml.getChildIterator()) {
+        const auto id = e->getStringAttribute("id");
+        if (id.startsWith("b") && id.endsWith("_type")) typeOf[id.dropLastCharacters(4)] = (int) std::lround(e->getDoubleAttribute("value", 0.0));
+    }
+    for (auto* e : xml.getChildIterator()) {
+        const auto id = e->getStringAttribute("id");
+        if (!(id.startsWith("b") && id.endsWith("_q"))) continue;
+        const auto it = typeOf.find(id.dropLastCharacters(1));
+        const int t = it != typeOf.end() ? it->second : 0;
+        if (t == 3 || t == 4) continue;
+        e->setAttribute("value", juce::jlimit(0.0316, 31.6, e->getDoubleAttribute("value", 1.0) * 1.41421356237));
+    }
+    xml.setAttribute("qHalf", 1);
+}
+
 FidiuSplitEQAudioProcessor::FidiuSplitEQAudioProcessor()
     : AudioProcessor(BusesProperties()
           .withInput("Input", juce::AudioChannelSet::stereo(), true)
@@ -464,7 +484,7 @@ void FidiuSplitEQAudioProcessor::applyFactoryPreset(int index) {
         setParamValue(p + "soloTonal", 0.0f);
         setParamValue(p + "type", static_cast<float>(static_cast<int>(b.type)));
         setParamValue(p + "freq", static_cast<float>(b.freqHz));
-        setParamValue(p + "q", static_cast<float>(b.q));
+        setParamValue(p + "q", static_cast<float>((b.type == fidiu::FilterType::LowCut || b.type == fidiu::FilterType::HighCut) ? b.q : juce::jlimit(0.0316, 31.6, b.q * 1.41421356237)));   // presets hold the true Q; the knob is Pro-Q style (x 0.7071)
         setParamValue(p + "slope", static_cast<float>(b.slopeIndex));
         setParamValue(p + "tGain", static_cast<float>(b.transientGainDb));
         setParamValue(p + "nGain", static_cast<float>(b.tonalGainDb));
@@ -723,7 +743,7 @@ bool FidiuSplitEQAudioProcessor::saveUserPreset(const juce::String& presetName) 
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     if (!xml) return false;
     xml->setAttribute("presetName", trimmed);
-    xml->setAttribute("dynSigned", 1);
+    xml->setAttribute("dynSigned", 1); xml->setAttribute("qHalf", 1);
     if (xml->writeTo(target)) {
         activePresetDisplayName = trimmed;
         capturePresetBaseline();
@@ -738,7 +758,7 @@ bool FidiuSplitEQAudioProcessor::loadUserPreset(const juce::File& file) {
     if (!file.existsAsFile()) return false;
     std::unique_ptr<juce::XmlElement> xml(juce::XmlDocument::parse(file));
     if (xml && xml->hasTagName(apvts.state.getType())) {
-        migrateDynSigned(*xml);
+        migrateDynSigned(*xml); migrateQHalf(*xml);
         apvts.replaceState(juce::ValueTree::fromXml(*xml));
         activePresetDisplayName = xml->getStringAttribute("presetName", file.getFileNameWithoutExtension());
         capturePresetBaseline();
@@ -1046,9 +1066,9 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         s.type = static_cast<fidiu::FilterType>(juce::jlimit(0, 5, static_cast<int>(loadParam(cb.type, 0.0f))));
         s.freqHz = loadParam(cb.freq, static_cast<float>(s.freqHz));
         s.q = loadParam(cb.q, static_cast<float>(s.q));
-        // Pro-Q style cut Q: the knob value 1.00 is the flat Butterworth response (Q_filter = 0.7071), so Q > 1 adds a resonance bump and
+        // Pro-Q style cut Q: the knob value 1.00 is Q_filter = 0.7071 (flat Butterworth for cuts), so Q > 1 adds a resonance bump and
         // Q < 1 rounds the corner. The plot applies the very same mapping (eq::magDb).
-        if (s.type == fidiu::FilterType::LowCut || s.type == fidiu::FilterType::HighCut) s.q = std::clamp(s.q * 0.70710678, 0.02, 40.0);
+        s.q = std::clamp(s.q * 0.70710678, 0.02, 40.0);   // all filter types (Bell, shelves, Notch too)
         s.slopeIndex = juce::jlimit(0, 8, static_cast<int>(loadParam(cb.slope, 1.0f)));
         s.transientGainDb = loadParam(cb.tGain, 0.0f);
         s.tonalGainDb = loadParam(cb.nGain, 0.0f);
@@ -1392,7 +1412,7 @@ void FidiuSplitEQAudioProcessor::getStateInformation(juce::MemoryBlock& destData
     auto state = apvts.copyState();
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     if (xml) {
-        xml->setAttribute("dynSigned", 1);
+        xml->setAttribute("dynSigned", 1); xml->setAttribute("qHalf", 1);
         xml->setAttribute("uiScale", static_cast<double>(uiScale.load(std::memory_order_relaxed)));
         const int w = savedEditorWidth.load(std::memory_order_relaxed);
         const int h = savedEditorHeight.load(std::memory_order_relaxed);
@@ -1462,7 +1482,7 @@ void FidiuSplitEQAudioProcessor::setStateInformation(const void* data, int sizeI
         const juce::String savedBaselineHex = xmlState->getStringAttribute("presetBaselineHash", "");
         const bool savedModifiedFlag = xmlState->getIntAttribute("presetModified", 0) != 0;
 
-        migrateDynSigned(*xmlState);
+        migrateDynSigned(*xmlState); migrateQHalf(*xmlState);
         apvts.replaceState(juce::ValueTree::fromXml(*xmlState));
 
         currentProgramIndex = restoredProg;
@@ -1505,7 +1525,7 @@ void FidiuSplitEQAudioProcessor::applyAnalyzedBandPlan(const fidiu::AnalyzedBand
     setParamValue(p + "soloTonal", 0.0f);
     setParamValue(p + "type", static_cast<float>(static_cast<int>(plan.type)));
     setParamValue(p + "freq", static_cast<float>(juce::jlimit(10.0, 30000.0, plan.freqHz)));
-    setParamValue(p + "q", (plan.type == fidiu::FilterType::LowCut || plan.type == fidiu::FilterType::HighCut) ? 1.0f : static_cast<float>(juce::jlimit(0.0316, 31.6, plan.q)));   // cuts: Q 1.00 = flat
+    setParamValue(p + "q", (plan.type == fidiu::FilterType::LowCut || plan.type == fidiu::FilterType::HighCut) ? 1.0f : static_cast<float>(juce::jlimit(0.0316, 31.6, plan.q * 1.41421356237)));   // cuts: Q 1.00 = flat
     setParamValue(p + "slope", static_cast<float>(juce::jlimit(0, 8, plan.slopeIndex)));
 
     const float scaledTGain = juce::jlimit(-24.0f, 24.0f, static_cast<float>(plan.baseTransGainDb) * scale);

@@ -509,3 +509,13 @@ După fiecare lot de modificări, verifică și actualizează:
 ## 2026-12-12 14:35 - Meniurile folosesc LookAndFeel-ul plugin-ului (iconite tip filtru + patratel)
 - Cauza: meniurile sunt copii ai editorului (pentru GL), dar LookAndFeel-ul era setat doar pe root => meniurile cadeau pe LookAndFeel-ul implicit JUCE (randuri gri, iconita mica, caracterul-marker \x01 desenat ca patratel).
 - Fix: editorul isi seteaza propriul LookAndFeel (anulat in destructor) si showMenuIn() il da fiecarui meniu (PopupMenu::setLookAndFeel dupa parintele din Options). Toate meniurile au acum stilul propriu (frosted, randuri compacte); meniurile de tip filtru: iconita 34x20, rand 28, text 13, fara patratel.
+
+## 2026-12-12 15:40 — Q Pro-Q (0.707 pe toate), bubble nod, font meniuri
+- Q afișat 1.00 = Q real 0.7071 la TOATE tipurile (Bell, shelf-uri, Notch; cut-urile aveau deja). Procesor + EqMath (inclusiv extensia High Shelf). Preseturi din fabrică, plan analizor și Spectrum Grab convertite (Q×√2) ca sunetul să rămână identic; stări/preseturi utilizator vechi migrate o dată (atribut `qHalf`, funcția migrateQHalf).
+- Bubble nod: dimensiune Pro-Q 4 (124×54), culoare = meniul click dreapta (#121317 89 %), fără tentă de bandă; pointer doar când e deasupra nodului (dedesubt fără pointer, gap 21 px); rămâne vizibil și urmărește nodul în timpul drag-ului (click-through).
+- Font meniuri 12 → 13.5 (rânduri 22 → 24; rânduri cu icon 13 → 14, 28 → 30). Se aplică meniurilor click dreapta, dropdown-urilor din inspector și bubble-ului.
+- Ajutor EN+RO actualizat (secțiune nouă „Scara Q", bubble).
+- De testat în FL: sunetul presetelor vechi identic, Q 1.00 la shelf = curbă ca Pro-Q, bubble în timpul drag-ului, mărimea fontului.
+
+## 2026-12-12 15:50 — Help: zoom text
+- Ctrl/Cmd + roata mouse-ului în Help schimbă mărimea textului (70–180 %, pas 8 %), poziția de citire se păstrează; valoarea rămâne cât timp pluginul e încărcat. Adăugat și în tab-ul Scurtături (EN+RO).
