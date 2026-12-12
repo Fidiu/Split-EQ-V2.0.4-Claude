@@ -529,3 +529,9 @@ După fiecare lot de modificări, verifică și actualizează:
 - Cauză „umărul" la 17–20 kHz: pentru Bell −30 dB la 11,8–19 kHz cel mai bun fit de ordin 2 are eroare ~3,2–3,7 dB, deci era respins de pragul de 3 dB și filtrul cădea pe designul vechi (eroare 9 dB la 20 kHz, ajungea la 0 dB la Nyquist). Praguri: accept < 8 dB (față de 9 dB design vechi), restart-uri la start rece (6 puncte) doar dacă primul rezultat > 4,5 dB.
 - Măsurat: 0 / 700 fit-uri respinse (Bell, shelf-uri, Notch, Q 0,3–4, gain −30..+30, f0 3–21 kHz); sweep f0: medie 31 µs, max 157 µs/apel; Bell −30 dB @11,8 kHz: la 20 kHz −18,6 dB față de −17,0 analog (înainte −8,3), afișaj fără umăr.
 - De urmărit în FL: umplerea benzii dincolo de ~17 kHz (captura Bell 12,5 kHz) — în cod umplerea merge până la marginea dreaptă; dacă se vede tăiată, e nevoie de captură de aproape.
+
+## 2026-12-12 17:20 — Fit numeric și pentru corturi joase (umărul la 15–20 kHz)
+- Din capturile mari: pe Bell cu f0 sub 5,76 kHz (ex. −30 dB @4 kHz, +30 dB @2,3 / 4,9 kHz) apărea un umăr la 15–20 kHz, pentru că filtrul audio folosea forma închisă (abatere față de analog până la 5–11 dB la ±30 dB), iar afișajul trecea de la el la curba analogică.
+- Acum fit-ul numeric se folosește de la 0,02·sr (≈960 Hz) pentru Bell / shelf-uri / Notch (era 0,12·sr). Abaterea maximă față de analog (8–23 kHz, Q 0,5–4, ±3..30 dB): Bell 0,6 / 0,6 / 1,6 / 2,2 / 2,3 dB la f0 800 / 1500 / 2300 / 3500 / 5000 Hz (înainte 0,6 / 3,2 / 5,4 / 8,1 / 10,3); shelf-uri ≤0,7 dB (înainte 4,9); Notch ≤0,3 dB (înainte 2,1).
+- Cost CPU: coeficienții benzilor cu colț 0,02–0,12·sr se actualizează la 16 eșantioane (nu 8); fit mediu 31 µs / apel, max 387 µs în sweep.
+- De verificat în FL: sunetul benzilor 1–5 kHz cu gain mare (curbă mai aproape de Pro-Q), consum CPU la mișcarea nodurilor.

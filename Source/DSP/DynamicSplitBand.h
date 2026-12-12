@@ -131,8 +131,8 @@ public:
             const bool cut = type == FilterType::HighCut || type == FilterType::LowCut;
             const bool gainType = (type == FilterType::Bell || type == FilterType::LowShelf || type == FilterType::HighShelf) && std::abs(gainDb) > 1.0e-4;
             // Corners high enough for the closed-form matched biquad to cramp near Nyquist (the node may sit anywhere up to 30 kHz): fit the analog curve numerically.
-            // High Cut from 0.25 * sr (the closed form bumps between 18 and 20 kHz at 48 kHz), Low Cut from 0.30 * sr, Bell / shelves / Notch from 0.12 * sr.
-            const double lim = type == FilterType::HighCut ? 0.25 : (type == FilterType::LowCut ? 0.30 : 0.12);
+            // High Cut from 0.25 * sr (the closed form bumps between 18 and 20 kHz at 48 kHz), Low Cut from 0.30 * sr, Bell / shelves / Notch from 0.02 * sr (below that the closed form is within ~0.6 dB of the analog curve up to Nyquist).
+            const double lim = type == FilterType::HighCut ? 0.25 : (type == FilterType::LowCut ? 0.30 : 0.02);
             const bool want = ((cut || gainType || type == FilterType::Notch) && f0raw > lim * sr) || (cut && f0raw > f0);
             if (want) {
                 const double key[5] = { (double) (int) type, f0raw, qBase, gainDb, sr };
@@ -1049,7 +1049,7 @@ public:
         smoothTonalWidth += (targetTonalWidth - smoothTonalWidth) * paramSmooth;
 
         // coefficient updates every 8 samples; bands whose corner needs a numerical analog fit (above ~0.12 * sr) only every 64 samples
-        if ((subBlockCounter++ & 7) == 0 && (((subBlockCounter >> 3) & 7) == 1 || !(analogMatchedHF && smoothLogFreq > std::log(0.12 * sr)))) {
+        if ((subBlockCounter++ & 7) == 0 && (analogMatchedHF && smoothLogFreq > std::log(0.12 * sr) ? ((subBlockCounter >> 3) & 7) == 1 : (analogMatchedHF && smoothLogFreq > std::log(0.02 * sr) ? ((subBlockCounter >> 3) & 1) == 1 : true))) {   // fitted corners update less often (every 16 / 64 samples)
             const double effTransGain = smoothTransGain + smoothTransDynDb;
             const double effTonalGain = smoothTonalGain + smoothTonalDynDb;
             const bool paramsMoved = std::abs(smoothLogFreq - lastCoeffLogFreq) > 1e-6
