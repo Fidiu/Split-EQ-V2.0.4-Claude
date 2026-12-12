@@ -91,7 +91,7 @@ public:
     void setSketch(bool on) {
         sketch.on = on; sketch.pts.clear(); sketch.drawing = false;
         if (on) exitGrab();
-        setMouseCursor(on ? juce::MouseCursor::CrosshairCursor : juce::MouseCursor::NormalCursor);
+        setMouseCursor(juce::MouseCursor::NormalCursor);   // only the pointing hand differs from the OS cursor
         if (host.hint) host.hint(on ? hintText(3) : hintText(0));
         repaint();
     }
@@ -1243,10 +1243,10 @@ private:
             else if (grab.leaveAt == 0) grab.leaveAt = juce::Time::getMillisecondCounterHiRes() + 2000.0;
             return;
         }
-        if (pt.y > p.getBottom() + (prefs().piano ? kPianoH : 0.0f)) { setMouseCursor(juce::MouseCursor::UpDownResizeCursor); tip = {}; return; }
+        if (pt.y > p.getBottom() + (prefs().piano ? kPianoH : 0.0f)) { setMouseCursor(juce::MouseCursor::NormalCursor); tip = {}; return; }
         if (prefs().piano && pt.y >= p.getBottom()) { piano.hover = (int) std::round(hz2midi(fOf(pt.x))); tip = noteName(midi2hz(piano.hover)) + "  " + fmtHz(midi2hz(piano.hover)); tipPos = { pt.x, pt.y - 26.0f }; hover.overHandle = false; return; }
         piano.hover = -1; const auto h = hit(pt); hover.h = h; hover.overHandle = h.valid(); hover.curve = !h.valid() && curveHit(pt);
-        setMouseCursor(sketch.on ? juce::MouseCursor::CrosshairCursor : (h.valid() || markerAt(pt) >= 0 || combMarkerAt(pt).i >= 0 || stackMarkerAt(pt).i >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor));   // OS arrow everywhere; hand only over band nodes (crosshair only while EQ Sketch is drawing)
+        setMouseCursor((sketch.on ? false : (h.valid() || markerAt(pt) >= 0 || combMarkerAt(pt).i >= 0 || stackMarkerAt(pt).i >= 0)) ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);   // OS cursor everywhere; the hand only over band nodes
         if (h.valid()) {
             const auto& b = bv[(size_t) h.i]; tip = fmtHz(b.freq) + "  " + noteName(b.freq) + "  " + typeName(b.type) + (hasGain(b.type) ? "  T " + sgn1(b.tG) + "  N " + sgn1(b.nG) : "  Q " + juce::String(b.q, 2));
             { const auto ov = overlapped(h); if (!ov.empty()) { tip += "   |   " + juce::String(tr("Band ", "Banda ")) + juce::String(h.i + 1) + tr(" - click again = Band ", " - click din nou = Banda ") + juce::String(ov.front() + 1); } if (stacked2(h)) tip += "   |   " + tr("grab the diamond / dot beside it = only that stream", "prinde romb / bulin\304\203 din lateral = doar acel flux"); }
@@ -1465,7 +1465,7 @@ public:
                 m.addItem(juce::String::fromUTF8(FIDIU_GLYPH_T FIDIU_GLYPH_N) + tr(" Solo Both (T + N)", " Solo ambele (T + N)"), true, sT && sN, [soloSet, sT, sN] { soloSet(!(sT && sN), !(sT && sN)); });
             }
             m.addSeparator();
-            { juce::PopupMenu sh; for (const int t : { 0, 1, 3, 2, 4, 5 }) { juce::PopupMenu::Item it(typeName(t)); it.setTicked(type == t); { juce::Image img(juce::Image::ARGB, 104, 64, true); { juce::Graphics gi(img); gi.addTransform(juce::AffineTransform::scale(2.0f)); icons::shape(gi, juce::Rectangle<float>(4.0f, 4.0f, 44.0f, 24.0f), type == t ? pal().amber : pal().text2, t); } auto dr = std::make_unique<juce::DrawableImage>(); dr->setImage(img); dr->setTransform(juce::AffineTransform::scale(0.5f)); it.setImage(std::move(dr)); } it.setAction([this, t] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { setBandType(ps.b[(size_t) i], t); ps.b[(size_t) i].on.commitBool(true); } if (host.commit) host.commit(); }); sh.addItem(std::move(it)); }
+            { juce::PopupMenu sh; for (const int t : { 0, 1, 3, 2, 4, 5 }) { juce::PopupMenu::Item it(typeName(t)); it.setTicked(type == t); icons::setShapeMenuItem(it, typeName(t), t, type == t ? pal().amber : pal().text2); it.setAction([this, t] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) { setBandType(ps.b[(size_t) i], t); ps.b[(size_t) i].on.commitBool(true); } if (host.commit) host.commit(); }); sh.addItem(std::move(it)); }
               m.addSubMenu(tr("Shape", "Form\304\203"), sh); }
             { juce::PopupMenu sl; const int cur = b.slope.getInt(); for (int r = 0; r < eq::kNumSlopes; ++r) { const int t = eq::kSlopeOrder[r]; sl.addItem(juce::String(eq::kSlopeDb[t]) + " dB/oct", true, cur == t, [this, t] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && (ps.b[(size_t) i].type.getInt() == 3 || ps.b[(size_t) i].type.getInt() == 4)) ps.b[(size_t) i].slope.commit((float) t); if (host.commit) host.commit(); }); }
               m.addSubMenu(tr("Slope", "Pant\304\203"), sl, true); }

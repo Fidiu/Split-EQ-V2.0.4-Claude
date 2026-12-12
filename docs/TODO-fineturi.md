@@ -492,3 +492,10 @@ După fiecare lot de modificări, verifică și actualizează:
 ## 12.12 13:10 - Meniu de preseturi cu submeniuri (implementat, de testat in FL)
 - Click pe numele presetului (PluginEditor::showPresetMenu): Default (nume fara categorie) direct, apoi 15 submeniuri de categorie (20 preseturi fiecare, fara prefix; categoria presetului curent bifata, presetul bifat), User (submeniu cu presetele salvate, sau "(inca niciun preset al tau)") si "Browse / Search..." care deschide browserul vechi. Sagetile ‹ › neschimbate.
 - Help EN+RO actualizat.
+
+## 12.12 13:30 - Cursor
+- Doar mana (PointingHand) difera de cursorul sistemului: butoane active (FButton::getMouseCursor; dezactivate = cursor sistem), selectoare pe segmente, noduri/markere in grafic; Spectrum Grab pastreaza mana care trage. Eliminate: sageata sus-jos pe knob-uri / Threshold / zona de sub grafic, cruce la Sketch, mana pe Ratio.
+
+## 2026-12-12 13:40 - Iconite tip filtru mai mari in meniuri (varianta B)
+- Cauza: iconita era micsorata de doua ori (drawWithin in zona 26x16 + transformul 0.5 al DrawableImage) => ~8x5 px.
+- Acum: imagine 136x80 px fara transform (34x20 px in meniu), rand 28 px, text 13 px; latimea meniului creste cu gutter-ul iconitei. Rand-iconita recunoscut prin marker '\x01' in text (LookAndFeel), functie comuna icons::setShapeMenuItem folosita de inspector, bubble si submeniul Shape din click dreapta.

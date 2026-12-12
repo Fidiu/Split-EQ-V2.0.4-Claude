@@ -139,8 +139,7 @@ private:
         juce::Component::SafePointer<NodeBubble> sp(this);
         for (const int t : { 0, 1, 3, 2, 4, 5 }) {   // Bell, Low Shelf, Low Cut, High Shelf, High Cut, Notch
             juce::PopupMenu::Item it(PlotComponent::typeName(t)); it.setTicked(cur == t);
-            juce::Image img(juce::Image::ARGB, 104, 64, true); { juce::Graphics g(img); g.addTransform(juce::AffineTransform::scale(2.0f)); icons::shape(g, juce::Rectangle<float>(4.0f, 4.0f, 44.0f, 24.0f), cur == t ? p.amber : p.text2, t); }
-            auto d = std::make_unique<juce::DrawableImage>(); d->setImage(img); d->setTransform(juce::AffineTransform::scale(0.5f)); it.setImage(std::move(d));
+            icons::setShapeMenuItem(it, PlotComponent::typeName(t), t, cur == t ? p.amber : p.text2);
             it.setAction([sp, t] { if (sp == nullptr || sp->band < 0) return; auto& h = sp->ps.b[(size_t) sp->band]; setBandType(h, t); h.on.commitBool(true); sp->done(); });
             m.addItem(std::move(it));
         }

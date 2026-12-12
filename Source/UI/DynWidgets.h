@@ -28,7 +28,6 @@ public:
         ValueBalloon* balloon = nullptr; std::function<juce::String()> gainTitleFn;
     };
     explicit FGainKnob(Cfg c) : cfg(std::move(c)) {
-        setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
         addChildComponent(editor);
         editor.setJustification(juce::Justification::centred); editor.setFont(mono(11.0f)); editor.addListener(this);
         editor.setIndents(0, 0); editor.setBorder(juce::BorderSize<int>(0));
@@ -185,7 +184,7 @@ public:
         std::function<void()> onCommit;
         ValueBalloon* balloon = nullptr;
     };
-    explicit FThreshSlider(Cfg c) : cfg(std::move(c)) { setMouseCursor(juce::MouseCursor::UpDownResizeCursor); }
+    explicit FThreshSlider(Cfg c) : cfg(std::move(c)) {}
     ~FThreshSlider() override { if (cfg.balloon) cfg.balloon->forget(this); if (dragging) { dragging = false; cfg.thresh.end(); } }
     Cfg cfg;
     static constexpr int kTubeW = 10, kTubeTop = 10; int kTubeH = 120;   // the tube height follows the slider (the compact inspector uses 100)
@@ -271,7 +270,7 @@ private:
 class FRatioSlider : public juce::Component, public juce::SettableTooltipClient {
 public:
     struct Cfg { PH ratio; std::function<bool()> enabledFn; std::function<void()> onChanged, onCommit; ValueBalloon* balloon = nullptr; };
-    explicit FRatioSlider(Cfg c) : cfg(std::move(c)) { setMouseCursor(juce::MouseCursor::PointingHandCursor); }
+    explicit FRatioSlider(Cfg c) : cfg(std::move(c)) {}
     ~FRatioSlider() override { if (cfg.balloon) cfg.balloon->forget(this); if (dragging) { dragging = false; cfg.ratio.end(); } }
     Cfg cfg;
     void refresh() { const float v = cfg.ratio.get(); if (v != lastV) { lastV = v; repaint(); } }

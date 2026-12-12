@@ -350,16 +350,12 @@ private:
     }
 
     void stepBand(int d) { plot.stepFreq(d); }   // frequency order, the same as Tab / Shift+Tab
-    static std::unique_ptr<juce::Drawable> shapeIcon(int t, juce::Colour c) {
-        juce::Image img(juce::Image::ARGB, 104, 64, true); { juce::Graphics g(img); g.addTransform(juce::AffineTransform::scale(2.0f)); icons::shape(g, juce::Rectangle<float>(4.0f, 4.0f, 44.0f, 24.0f), c, t); }   // 52 x 32 px in the menu (was 26 x 16: too small to read)
-        auto d = std::make_unique<juce::DrawableImage>(); d->setImage(img); d->setTransform(juce::AffineTransform::scale(0.5f)); return d;
-    }
     void showTypeMenu() {
         juce::PopupMenu m; const int cur = typeNow(); const auto& p = pal();
         juce::Component::SafePointer<BandPanel> sp(this);
         for (const int t : { 0, 1, 3, 2, 4, 5 }) {   // Bell, Low Shelf, Low Cut, High Shelf, High Cut, Notch
             juce::PopupMenu::Item it(PlotComponent::typeName(t)); it.setTicked(cur == t);
-            it.setImage(shapeIcon(t, cur == t ? p.amber : p.text2));
+            icons::setShapeMenuItem(it, PlotComponent::typeName(t), t, cur == t ? p.amber : p.text2);
             it.setAction([sp, t] { if (sp == nullptr) return; auto& s = *sp; for (int i = 0; i < kNumBands; ++i) if (s.plot.isMulti(i)) { setBandType(s.ps.b[(size_t) i], t); s.ps.b[(size_t) i].on.commitBool(true); } if (s.hooks.commit) s.hooks.commit(); });
             m.addItem(std::move(it));
         }

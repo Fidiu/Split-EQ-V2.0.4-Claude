@@ -114,21 +114,26 @@ public:
                            const juce::Drawable* icon, const juce::Colour* textColour) override {
         const auto& p = pal();
         if (isSeparator) { g.setColour(p.line2); g.fillRect(area.reduced(8, 0).withHeight(1).withY(area.getCentreY())); return; }
+        const bool iconRow = text.startsWithChar('\x01');   // filter-type menus: taller rows with a 34 x 20 px icon
+        const juce::String label = iconRow ? text.substring(1) : text;
         auto r = area.reduced(4, 1);
         if (isHighlighted && isActive) { g.setColour(p.raise); g.fillRoundedRectangle(r.toFloat(), 5.0f); }
         g.setColour(!isActive ? p.text3 : (textColour ? *textColour : p.text));
-        g.setFont(uiSemi(12.0f));
+        g.setFont(uiSemi(iconRow ? 13.0f : 12.0f));
         auto tr = r.reduced(8, 0);
         if (isTicked) { g.setColour(p.sky); g.drawText(juce::String::fromUTF8("\342\234\223"), tr.removeFromLeft(14), juce::Justification::centredLeft); }
         else tr.removeFromLeft(14);
-        if (icon != nullptr) { icon->drawWithin(g, tr.removeFromLeft(30).toFloat().reduced(2.0f, 2.0f), juce::RectanglePlacement::centred, 1.0f); }
+        if (icon != nullptr) { const int iw = iconRow ? 42 : 30; icon->drawWithin(g, tr.removeFromLeft(iw).toFloat().reduced(iconRow ? 4.0f : 2.0f, 2.0f), juce::RectanglePlacement::centred, 1.0f); }
         g.setColour(!isActive ? p.text3 : p.text);
-        g.drawText(text, tr, juce::Justification::centredLeft);
+        g.drawText(label, tr, juce::Justification::centredLeft);
         if (shortcutKeyText.isNotEmpty()) { g.setColour(p.text3); g.setFont(mono(10.5f)); g.drawText(shortcutKeyText, tr, juce::Justification::centredRight); }
         if (hasSubMenu) { g.setColour(p.text2); g.drawText(">", tr, juce::Justification::centredRight); }
     }
     void getIdealPopupMenuItemSize(const juce::String& text, bool isSeparator, int standardMenuItemHeight, int& idealWidth, int& idealHeight) override {
         if (isSeparator) { idealWidth = 50; idealHeight = 7; return; }   // 1 px rule with 3 px above and below
+        if (text.startsWithChar('\x01')) {                                 // filter-type rows: icon 34 x 20 px, text 13 px, rows 28 px
+            idealHeight = 28; idealWidth = (int) uiSemi(13.0f).getStringWidthFloat(text.substring(1)) + 38 + 12; return;
+        }
         idealHeight = 22;                                                  // compact rows
         idealWidth = (int) uiSemi(12.0f).getStringWidthFloat(text) + 38;   // text + check / arrow gutters only: no empty space on the right
         juce::ignoreUnused(standardMenuItemHeight);
@@ -169,6 +174,13 @@ inline void shape(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c, i
         default: M(3, 5); C(9, 5, 11, 10, 13, 10); C(15, 10, 17, 5, 23, 5); M(13, 10); L(13, 17); break;                              // Notch
     }
     g.setColour(c); g.strokePath(p, juce::PathStrokeType(juce::jmax(1.5f, 2.0f * juce::jmin(1.0f, s * 1.4f)), juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+// Menu item for a filter type: marker char (taller row in the look-and-feel) + name, and a 34 x 20 px icon (image 4x, no extra transform: it is fitted once into the row)
+inline void setShapeMenuItem(juce::PopupMenu::Item& it, const juce::String& name, int type, juce::Colour c) {
+    it.text = juce::String::charToString('\x01') + name;
+    juce::Image img(juce::Image::ARGB, 136, 80, true);
+    { juce::Graphics gi(img); gi.addTransform(juce::AffineTransform::scale(4.0f)); shape(gi, juce::Rectangle<float>(0.0f, 0.0f, 34.0f, 20.0f), c, type); }
+    auto d = std::make_unique<juce::DrawableImage>(); d->setImage(img); it.setImage(std::move(d));
 }
 inline void chevronDown(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) {
     juce::Path p; p.startNewSubPath(r.getX(), r.getCentreY() - 2); p.lineTo(r.getCentreX(), r.getCentreY() + 2); p.lineTo(r.getRight(), r.getCentreY() - 2);
@@ -218,7 +230,8 @@ public:
     enum Style { Flat, Chip, Bar, Mini, Power, Icon };
     using IconFn = std::function<void(juce::Graphics&, juce::Rectangle<float>, juce::Colour)>;
 
-    FButton(const juce::String& text = {}, Style s = Flat) : juce::Button(text), style(s) { setMouseCursor(juce::MouseCursor::PointingHandCursor); setClickingTogglesState(false); }
+    FButton(const juce::String& text = {}, Style s = Flat) : juce::Button(text), style(s) { setClickingTogglesState(false); }
+    juce::MouseCursor getMouseCursor() override { return isEnabled() ? juce::MouseCursor(juce::MouseCursor::PointingHandCursor) : juce::MouseCursor(juce::MouseCursor::NormalCursor); }   // the hand only on live buttons; everything else keeps the OS cursor
     FButton& accent(juce::Colour c) { acc = c; useAcc = true; repaint(); return *this; }
     FButton& accentFn(std::function<juce::Colour()> f) { accFn = std::move(f); repaint(); return *this; }
     FButton& icon(IconFn f) { iconFn = std::move(f); return *this; }
@@ -329,7 +342,8 @@ inline void external(juce::Graphics& g, R r, juce::Colour c) { const auto b = bo
 
 class FSeg : public juce::Component, public juce::SettableTooltipClient {
 public:
-    FSeg() { setMouseCursor(juce::MouseCursor::PointingHandCursor); }
+    FSeg() {}
+    juce::MouseCursor getMouseCursor() override { return juce::MouseCursor(juce::MouseCursor::PointingHandCursor); }
     void setItems(juce::StringArray s) { items = std::move(s); repaint(); }
     void setSelected(int i) { if (sel != i) { sel = i; repaint(); } }
     int getSelected() const noexcept { return sel; }
@@ -475,7 +489,6 @@ public:
         ValueBalloon* balloon = nullptr; juce::String balloonTitle;
     };
     explicit FKnob(Cfg c) : cfg(std::move(c)) {
-        setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
         addChildComponent(editor);
         editor.setJustification(juce::Justification::centred); editor.setFont(mono(11.0f)); editor.addListener(this);
         editor.setIndents(0, 0); editor.setBorder(juce::BorderSize<int>(0));
