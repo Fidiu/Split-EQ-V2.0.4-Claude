@@ -902,3 +902,8 @@ Decizii:
 - Implementat (SpectrumAnalyzer.h): `kLowDbAvg = 1.0` - curba principala (Pre/Post) mediata in domeniul dB (media geometrica, EMA 50 ms) sub 150 Hz, treptat spre media de putere la 300 Hz (`dbPre/dbPost`). Un eveniment scurt (kick prin 80 Hz) nu mai umple valea. 0 = dezactivat.
 - Efecte posibile: nivelul zgomotului roz sub 150 Hz poate scadea cativa dB (media dB < media de putere) -> daca da, se recalibreaza anchorele `ay` pentru <300 Hz.
 - Suspect secundar (neimplementat): decaderea lenta in dB (kDecayDbPerSec ~34 dB/s) in `upd()` tine valea ridicata intre lovituri; poate fi nevoie de decadere mai rapida in joase.
+
+## 13.12 21:55 - Reglaj vale kick+bas (clip cu media dB = 1)
+- Level Match nu influenteaza testul (se aplica doar in Tracking Bypass; EQ plat => 0 dB).
+- Masurat (manual, ±2 dB): valea Pro-Q ~8 dB (t=16/18 s; pana la 23 dB alt moment), noi 13-16 dB => depasit. Reglat: kLowDbAvg 1.0 -> 0.5, kLowValleyKeep 0.05 -> 0.3 (cele doua se adunau). Tinta ~8-10 dB.
+- Ramas: cocoase Pro-Q mai late/rotunjite (a noastra de 105 Hz e ac), treapta 150-400 Hz, nivel sub 30 Hz mai jos decat Pro-Q.
