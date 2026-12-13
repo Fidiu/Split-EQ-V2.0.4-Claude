@@ -719,3 +719,21 @@ Decizii:
 - Clip FL 3440x1440: cu editorul deschis FL are 7-11 cadre unice/s (vs 20 cu editorul inchis), inghetari 200-330 ms; pluginul se actualizeaza la 7-14 fps.
 - Nou: UI/PaintProf.h + sectiune "UI (diagnostic)" in About: timp medie/peak, apeluri/s si ms ocupate/s pentru Root paint, Graph paint, Band panel paint, Meters paint, Graph tick, UI timer. Activ doar cat tabul About e deschis.
 - Urmeaza (dupa masuratori): imagini cache pentru straturi statice (fundal, grila, antet), "Animatii reduse", spectru 30 fps in CPU mode.
+
+## 13.12 10:10 - Performanta interfata (cache, plafon fara focus, Animatii reduse, contor pe sectiuni)
+- Clip FL: Graph paint ~11 ms x 44/s (~500 ms/s), Root ~2.3 ms; total ~65 % din thread-ul UI. Cauza "freeze": la pierderea focusului contextul GL se detaseaza (decizie anti-crash dxgi cu Pro-Q 4) si graficul se deseneaza pe CPU.
+- Cache pentru fundal CPU + grila + etichete (imagine reconstruita doar la schimbare de marime/scala/tema/range/zoom/piano/compactMix); la hover ramane doar eticheta de frecventa + glow.
+- fillSpectrum: puncte decimate (grupuri de 2, in Animatii reduse 3; se pastreaza maximul grupului).
+- Repaint pe CPU: cu focus interactiune 60, GR live 30 fps; fara focus 20 fps (idle cu audio 20, fara audio 15). Pe GPU neschimbat.
+- "Animatii reduse" (gear menu > Performance): fara GR live (arcuri pe noduri, panglici dinamice), fara glow de cursor, spectru mai grosier, GR nu mai forteaza repaint.
+- Contor About: sectiuni Graph (fundal+grila, cursor+glow, spectru, curbe+panglici, noduri). Help EN+RO actualizat.
+- Nemasurat dupa schimbari; urmeaza clip cu About deschis.
+
+## 13.12 09:35 - Dynamic Range pe grafic: nod combinat
+- Decis: la nodul combinat (Transient + Tonal impreuna) tragerea marcajului ▲▼ modifica AMBELE plaje (Transient si Tonal), ca la un nod de EQ obisnuit. Limita ±30 dB ramane. Inca neimplementat (asteapta "Implementeaza").
+
+## 13.12 10:45 - Dynamic Range pe grafic: implementat
+- Marcajul ▲▼ al nodului selectat (pozitie = gain + plaja cu semn, limitat la ±30 dB) se trage vertical: Drag::Range, zona de click ~±8 px, castiga fata de nod doar cand cursorul e mai aproape de marcaj. Plaja = pozitia marcajului - gain, rotunjita la 0.1, in [-30, 30]; trecerea peste nod schimba compresie <-> expansiune.
+- Nod combinat: se modifica ambele plaje (Transient + Tonal). Nod separat: doar fluxul lui.
+- Balon "Dynamic Range +x.x dB" la hover si la drag (apare si cand bubble-ul de editare e afisat); cursor sus/jos; gesturi host begin/end pe parametrii dynRange (undo/automatizare); commit la mouse up. Dublu-click pe marcaj: nimic. Alt+click: comportament vechi (bypass band).
+- Help EN+RO actualizat.

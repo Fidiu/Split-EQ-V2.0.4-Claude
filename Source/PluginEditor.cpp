@@ -326,8 +326,10 @@ void FidiuSplitEQAudioProcessorEditor::build() {
         m.addSeparator(); m.addSectionHeader(tr("Language", "Limb\304\203"));
         m.addItem("English", true, !prefs().ro, [sp] { if (sp == nullptr || !prefs().ro) return; prefs().ro = false; prefs().save(); sp->rebuildLater(); });
         m.addItem(juce::String::fromUTF8("Rom\xc3\xa2n\xc4\x83"), true, prefs().ro, [sp] { if (sp == nullptr || prefs().ro) return; prefs().ro = true; prefs().save(); sp->rebuildLater(); });
+        m.addSeparator(); m.addSectionHeader(tr("Performance", "Performan\310\233\304\203"));
+        m.addItem(tr("Reduced animations", "Anima\310\233ii reduse"), true, prefs().reducedAnim, [sp] { if (sp == nullptr) return; prefs().reducedAnim = !prefs().reducedAnim; prefs().save(); if (sp->plot) sp->plot->repaint(); sp->repaint(); });
         fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&bGear).withMinimumWidth(170)); };
-    bGear.setTooltip(tr("Settings: colour theme and interface language.", "Set\304\203ri: tema de culori \310\231i limba interfe\310\233ei."));
+    bGear.setTooltip(tr("Settings: colour theme, interface language and performance (reduced animations).", "Set\304\203ri: tema de culori, limba interfe\310\233ei \310\231i performan\310\233\304\203 (anima\310\233ii reduse)."));
     for (auto* b : { &bUndo, &bRedo, &bA, &bB, &bCopy, &pPrev, &pName, &pNext, &bDelta, &bHelp, &bGear }) b->ghostStyle();
     pName.ghostStyle(false);
     for (auto* b : { &bUndo, &bRedo, &bA, &bB, &bCopy, &pPrev, &pName, &pNext, &bDelta, &bTheme, &bHelp, &bGear }) root->addAndMakeVisible(*b);
@@ -659,6 +661,7 @@ void FidiuSplitEQAudioProcessorEditor::watchFocus(double now) {
     bool ours = false;
     for (int i = 0; i < juce::ComponentPeer::getNumPeers(); ++i)
         if (auto* p = juce::ComponentPeer::getPeer(i)) if (p->isFocused()) { ours = true; break; }
+    if (plot) plot->windowFocused.store(ours, std::memory_order_relaxed);
     if (ours) { hadFocus = true; focusLostSince = 0.0; if (glSuspended) { glSuspended = false; showSince = now - 300.0; } return; }
     if (!hadFocus) return;
     if (focusLostSince <= 0.0) { focusLostSince = now; return; }
