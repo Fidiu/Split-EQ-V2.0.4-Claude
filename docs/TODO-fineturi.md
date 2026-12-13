@@ -819,3 +819,20 @@ Decizii:
 - paintRoot: acelasi gradient (originea la graf) se picteaza si pe coloana de metere (kRail, de la kTop pana la bara de jos) si pe toata latimea benzii de sus. Tema deschisa: culoarea plot.
 - GPU: `GLScene::bg` (0,0 -> latimea radacinii, marginea de jos a grafului); SpectrumGL deseneaza fundalul pe acest dreptunghi (gradientul isi pastreaza centrul / raza de la graf), apoi scissor-ul revine la graf pentru spectre.
 - Netestat in FL: de verificat lipsa oricarei margini intre grafic si metere / banda de sus, in ambele teme si la comutarea CPU <-> GPU.
+
+## 13.12 16:00 - NOTAT (neimplementat): pozitia iconitelor Sketch / Pian
+- Iconita Sketch se urca mai sus; iconita Pian vine sub ea, pe pozitia unde a fost Sketch pana acum. Ambele aliniate la stanga (aceeasi coloana x).
+
+## 13.12 16:10 - Implementat: fundal continuu si sub bara de jos + pozitia iconitelor Sketch / Pian
+- Bara de jos: fara gradientul ridicat si fara linia fina de deasupra; fundalul graficului (acelasi gradient, originea la graf) se prelungeste sub ea pe toata latimea (`paintHeaderBackground(..., bottom)`); GPU: `scene.bg` acopera acum toata fereastra. Despartitoarele subtiri dintre grupuri raman. Grila verticala NU se prelungeste in bara de jos (text mai curat).
+- Sketch urcat cu 26 px; Pian pe pozitia veche a Sketch-ului, ambele aliniate la stanga (x = marginea grafului + 4).
+- Netestat in FL.
+
+## 13.12 16:25 - NOTAT (neimplementat)
+- Ferestrele flotante de la noduri (bubble-ul nodului, eventual si tooltip-ul de nod) nu trebuie afisate cand se da click pe preseturi (meniul / browserul de preseturi): se ascund imediat si nu reapar cat timp meniul e deschis.
+- Textul-hint de langa selectorul de range al EQ-ului ("Drag: frequency + gain - Scroll: Q - Right-click: menu") nu mai trebuie sa apara cand randarea e pe GPU (captura: hint-ul ramane vizibil langa chip-ul "30 dB").
+
+## 13.12 16:35 - Implementat: bubble ascuns la preseturi + hint ascuns pe GPU
+- Click pe numele presetului: bubble-ul nodului se ascunde imediat (`bubbleHide`) si ramane ascuns cat timp meniul sau browserul de preseturi e deschis (+ 300 ms dupa inchiderea meniului, ca sa nu licareasca intre meniu si browser); nu reapare din bubbleSeen / modal.
+- Textul-hint de langa range ("Drag: frequency + gain ...") nu se mai deseneaza cand setarea Render = GPU (prefs().gpu), nici cand fereastra e nefocusata (pictare CPU temporara), ca sa nu apara / dispara la schimbarea focusului. Pe CPU ramane ca inainte.
+- Netestat in FL.

@@ -317,7 +317,9 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     pPrev.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { juce::Path p; const float cx = r.getCentreX(), cy = r.getCentreY(); p.startNewSubPath(cx + 2.6f, cy - 7.0f); p.lineTo(cx - 2.6f, cy); p.lineTo(cx + 2.6f, cy + 7.0f); g.setColour(c); g.strokePath(p, juce::PathStrokeType(2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); });   // bigger arrow, the button keeps its size pPrev.onClick = [this] { presetStep(-1); };
     pNext.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { juce::Path p; const float cx = r.getCentreX(), cy = r.getCentreY(); p.startNewSubPath(cx - 2.6f, cy - 7.0f); p.lineTo(cx + 2.6f, cy); p.lineTo(cx - 2.6f, cy + 7.0f); g.setColour(c); g.strokePath(p, juce::PathStrokeType(2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }); pNext.onClick = [this] { presetStep(1); };
     pName.textFn([this] { return proc.getFormattedPresetDisplayName(); }); pName.chevron(); pName.fontSize(14.0f);
-    pName.onClick = [this] { showPresetMenu(); };   // categories as submenus; "Browse / Search..." opens the full browser
+    pName.onClick = [this] {   // the floating node bubble disappears at once and stays away while the preset menu / browser is open
+        bubbleHide = true; if (bubble) { bubble->wantShown = false; bubble->setAlpha(0.0f); bubble->setVisible(false); } if (plot) { plot->bubbleShown = false; plot->bubbleZone = {}; }
+        showPresetMenu(); };   // categories as submenus; "Browse / Search..." opens the full browser
     bReset.setButtonText(tr("Reset", "Reset")); bReset.accent(pal().amber); bReset.onClick = [this] { proc.resetToDefault(); closeFloating(); if (panelPtr) panelPtr->rebind(); commit(); };
     bDelta.setButtonText("Delta"); bDelta.accent(pal().amber); bDelta.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::delta(g, r, c); }); bDelta.onClick = [this] { ps.g.delta.toggle(); };
     bTheme.chevron(); bTheme.textFn([this] { return juce::String(themeName(proc.uiTheme.load())); }); bTheme.onClick = [this] { showPop(9, bTheme); };
@@ -435,7 +437,7 @@ void FidiuSplitEQAudioProcessorEditor::layoutRoot() {
     // the range selector takes the place of the top gain label (+R): same row as the analyzer "0 dB" label and the +R line, in the orange label column
     { const int zeroY = pb.getY() + (int) std::round(plot->specZeroY()); bRange.setBounds(pb.getRight() - 28 - 54, zeroY - 11, 54, 22); }
     // Sketch and Piano sit on the frequency-label row (bottom strip of the plot, label centre = bottom - 13), left of the "20" label: off the graph, Pro-Q 4 style
-    { const int iy = pb.getBottom() - 13 - 11; bSketch.setBounds(pb.getX() + 4, iy, 24, 22); bPiano.setBounds(pb.getX() + 30, iy, 24, 22); }
+    { const int iy = pb.getBottom() - 13 - 11; bSketch.setBounds(pb.getX() + 4, iy - 26, 24, 22); bPiano.setBounds(pb.getX() + 4, iy, 24, 22); }   // Sketch above, Piano on the old Sketch spot, both left-aligned
     if (instOverlay) instOverlay->setBounds(pb.getX() + 14, pb.getBottom() - InstanceOverlay::kH - 12, pb.getWidth() - 28, InstanceOverlay::kH);
 }
 
@@ -494,13 +496,14 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
         bubble->setAlpha(0.0f); bubble->setVisible(false); plot->bubbleShown = false; plot->bubbleZone = {};
         if (tgt < 0) { bubble->tick(); return; }
     }
+    if (bubbleHide) { if (!fidiu::ui::isMenuOpen() && popKind != 7 && !fidiu::ui::menuClosedWithin(300.0)) bubbleHide = false; else { tgt = -1; bubbleSeen = 0.0; } }
     if (tgt >= 0) { bubble->band = tgt; bubbleSeen = now; bubble->stream = plot->bubbleStream(tgt); }   // the Gain row follows the node under the cursor (Transient / Tonal / combined)
-    else if (bubble->isMouseOver(true) || plot->inBubbleZone() || bubble->busy() || juce::Component::getCurrentlyModalComponent() != nullptr) bubbleSeen = now;
+    else if (!bubbleHide && (bubble->isMouseOver(true) || plot->inBubbleZone() || bubble->busy() || juce::Component::getCurrentlyModalComponent() != nullptr)) bubbleSeen = now;
     // never next to the band panel for the same band (Pro-Q style: the panel replaces the bubble for the selected band)
     const bool panelCovers = false;   // the bubble shows on hover whether or not the inspector is open (the placement below keeps it off the inspector)
     const bool plotDrag = plot->dragBand() >= 0;   // Pro-Q 4: the bubble stays and follows the node (live values) while it is dragged
     const bool grabNow = plot->grabOn();           // Spectrum Grab: the bubble fades out slowly
-    bubble->wantShown = bubble->band >= 0 && (now - bubbleSeen) < 2000.0 && !pop && !panelCovers && !grabNow;
+    bubble->wantShown = bubble->band >= 0 && !bubbleHide && (now - bubbleSeen) < 2000.0 && !pop && !panelCovers && !grabNow;
     bubble->slowFade = grabNow;
     bubble->dragFollow = plotDrag;   // click-through while following a dragged node
     // stays (power shown red) after the band is disabled so it can be re-enabled
@@ -591,11 +594,9 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
     // Pro-Q style floating header: no bar, controls sit directly on the page; the brand hangs from the top as a plate.
     juce::ColourGradient tg(p.page.withAlpha(0.0f), 0, (float) kTop - 10, p.page.withAlpha(0.0f), 0, (float) kTop, false); juce::ignoreUnused(tg);
     {   // Pro-Q 4 style header and footer strips: slightly lifted, with a fine edge line towards the plot
-        const float lift = p.light ? 0.0f : 0.05f;
-        if (plot) plot->paintHeaderBackground(g, (float) kTop, (float) rootW, juce::Rectangle<float>((float) (rootW - kRail), (float) kTop, (float) kRail, (float) (rootH - kTop - kBottom)));   // the plot's background continues up under the toolbar and to the right under the meter column (no seam)
+        if (plot) plot->paintHeaderBackground(g, (float) kTop, (float) rootW, juce::Rectangle<float>((float) (rootW - kRail), (float) kTop, (float) kRail, (float) (rootH - kTop - kBottom)), juce::Rectangle<float>(0.0f, (float) (rootH - kBottom), (float) rootW, (float) kBottom));   // the plot's background continues up under the toolbar and to the right under the meter column (no seam)
         if (plot) plot->drawHeaderGrid(g, (float) kTop);   // graph divisions continue under the toolbar (drawn over the extended background)
-        juce::ColourGradient fg(p.page.withAlpha(0.0f), 0, (float) (rootH - kBottom), p.panel2.brighter(lift).withAlpha(0.55f), 0, (float) rootH, false); g.setGradientFill(fg); g.fillRect(0, rootH - kBottom, rootW, kBottom);
-        g.setColour(p.line.withAlpha(0.55f)); g.fillRect(0, rootH - kBottom, rootW, 1);
+        // bottom bar: the plot's background carries on underneath (painted above, no lifted strip and no edge line)
         // thin dividers between the footer groups
         g.setColour(p.line2.withAlpha(0.6f));
         for (auto* c : { (juce::Component*) &bbHF, (juce::Component*) &bbBands, (juce::Component*) &bbAn, (juce::Component*) &bbGd, (juce::Component*) &bbTrack, (juce::Component*) &bbOut })
@@ -626,7 +627,7 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
         const auto pb = plot->getBounds(); g.setColour(p.text3); g.setFont(ui(11.0f));
         // the hint lives in the free part of the top row of the plot (never over the frequency labels), right-aligned before the range selector
         const int hx0 = chipsInBar ? pb.getX() + 14 : (chSolo.isVisible() ? chSolo.getRight() : chipsRight) + 14, hx1 = pb.getRight() - 26 - 62 - 14;
-        if (hx1 > hx0 + 60) { g.setFont(ui(11.0f)); g.drawText(hintText, hx0, pb.getY() + 6, hx1 - hx0, 24, juce::Justification::centredRight, true); }
+        if (hx1 > hx0 + 60 && !prefs().gpu) { g.setFont(ui(11.0f)); g.drawText(hintText, hx0, pb.getY() + 6, hx1 - hx0, 24, juce::Justification::centredRight, true); }
     }
     if (juce::Time::getMillisecondCounterHiRes() < toastUntil) {
         const float w = uiSemi(12.0f).getStringWidthFloat(toastText) + 28; auto r = juce::Rectangle<float>(((float) rootW - w) / 2, (float) kTop + 10, w, 28);

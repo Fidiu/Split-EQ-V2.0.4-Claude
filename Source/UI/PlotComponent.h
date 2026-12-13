@@ -668,7 +668,7 @@ private:
         scene.valid = true;
         scene.plot = juce::Rectangle<float>((float) getX(), (float) getY(), (float) getWidth(), (float) getHeight());
         scene.page = pl.page;
-        if (auto* par = getParentComponent()) scene.bg = juce::Rectangle<float>(0.0f, 0.0f, (float) par->getWidth(), (float) getBottom()); else scene.bg = {};
+        if (auto* par = getParentComponent()) scene.bg = juce::Rectangle<float>(0.0f, 0.0f, (float) par->getWidth(), (float) par->getHeight()); else scene.bg = {};
         if (lastTheme == 0) { scene.radial = true; scene.bg0 = juce::Colour(0xff2b2535); scene.bg1 = juce::Colour(0xff1c1a25); scene.bg2 = juce::Colour(0xff15131b); }
         else { scene.radial = false; scene.bg0 = pl.plot; scene.bg1 = pl.plot; scene.bg2 = pl.plot; }
         const int aud = ps.g.audition.getInt(); const bool dimN = aud == 1, dimT = aud == 2;
@@ -1004,15 +1004,15 @@ public:
     // The same vertical divisions drawn in the header band above the plot (the editor calls this with the origin at the top of the window), so the graph reads as running under the toolbar
     // Background of the strip ABOVE the plot (the toolbar band, root coordinates 0..h): the plot's own background carried on upwards, so there is no seam where the graph starts
     // The same background is also carried under the meter column (rail: root-coordinate rectangle, may be empty)
-    void paintHeaderBackground(juce::Graphics& g, float h, float width, juce::Rectangle<float> rail = {}) const {
+    void paintHeaderBackground(juce::Graphics& g, float h, float width, juce::Rectangle<float> rail = {}, juce::Rectangle<float> bottom = {}) const {
         const auto& pl = pal(); const auto p = getLocalBounds().toFloat(); if (h <= 0.0f || width <= 0.0f) return;
         if (lastTheme == 0) {
             const float cy = h + p.getHeight() * 1.05f;   // same gradient as paintBackgroundCpu, with the plot origin h px lower
             juce::ColourGradient cg(juce::Colour(0xff2b2535), p.getCentreX(), cy, juce::Colour(0xff15131b), p.getCentreX() + p.getWidth() * 1.3f, cy, true);
             cg.addColour(0.52, juce::Colour(0xff1c1a25));
             juce::FillType ft(cg); ft.transform = juce::AffineTransform::scale(1.0f, p.getHeight() / (p.getWidth() * 1.3f), p.getCentreX(), cy);
-            g.setFillType(ft); g.fillRect(0.0f, 0.0f, width, h); if (!rail.isEmpty()) g.fillRect(rail);
-        } else { g.setColour(pl.plot); g.fillRect(0.0f, 0.0f, width, h); if (!rail.isEmpty()) g.fillRect(rail); }
+            g.setFillType(ft); g.fillRect(0.0f, 0.0f, width, h); if (!rail.isEmpty()) g.fillRect(rail); if (!bottom.isEmpty()) g.fillRect(bottom);
+        } else { g.setColour(pl.plot); g.fillRect(0.0f, 0.0f, width, h); if (!rail.isEmpty()) g.fillRect(rail); if (!bottom.isEmpty()) g.fillRect(bottom); }
     }
     void drawHeaderGrid(juce::Graphics& g, float h) const {
         const auto& pl = pal();
