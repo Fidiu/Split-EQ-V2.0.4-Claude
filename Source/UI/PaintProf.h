@@ -8,6 +8,10 @@ namespace fidiu::ui::pp {
 enum Id { Root = 0, Plot, Panel, Meters, Tick, Timer, SecBg, SecGrid, SecSpec, SecCurves, SecNodes, SecPre, SecBand, SecMain, SecRib, kCount };
 struct Stat { double ema = 0.0, peak = 0.0, winMs = 0.0, busyMs = 0.0; int winCnt = 0, fps = 0; double winStart = 0.0; };
 inline bool& on() { static bool v = false; return v; }
+// state of the plot's repaint logic (written by the plot's tick, shown in About): 1 = GPU, focus yes; every = timer ticks per repaint
+inline int& stGpu() { static int v = 0; return v; }
+inline int& stFocus() { static int v = 1; return v; }
+inline int& stEvery() { static int v = 0; return v; }
 inline Stat* stats() { static Stat s[kCount]; return s; }
 inline void reset() { for (int i = 0; i < kCount; ++i) stats()[i] = Stat{}; }
 struct Scope {

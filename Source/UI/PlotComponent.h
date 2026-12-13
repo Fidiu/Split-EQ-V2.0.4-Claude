@@ -164,6 +164,7 @@ public:
             else if (interact) every = focused ? 2 : 5;
             else if (dynLive) every = focused ? 3 : 5;                                  // only the live gain-reduction moves: ~16-20 fps
             else every = snapData.hasAudio ? (focused ? 3 : 5) : 6;
+            if (fidiu::ui::pp::on()) { fidiu::ui::pp::stGpu() = onGpu ? 1 : 0; fidiu::ui::pp::stFocus() = focused ? 1 : 0; fidiu::ui::pp::stEvery() = every; }
             if (++repaintDiv >= every) { repaintDiv = 0; repaint(); }
         }
     }
@@ -752,7 +753,7 @@ private:
         std::vector<juce::Point<float>> all, run; all.reserve((size_t) cols); run.reserve((size_t) cols);
         bool prevFloor = false; juce::Point<float> pf;
         auto flush = [&] { if (run.size() >= 2) { addCurve(line.path, run, true); line.started = true; } run.clear(); };
-        const int G = prefs().reducedAnim ? 3 : (cols > 700 ? 2 : 1);   // columns per drawn point: the highest value of the group is kept (peaks stay), the path gets 2-3x fewer points
+        const int G = prefs().reducedAnim ? 4 : (cols > 700 ? 3 : 1);   // columns per drawn point: the highest value of the group is kept (peaks stay), the path gets 3-4x fewer points (the CPU rasteriser cost follows the number of edges)
         for (int i = 0; i < cols; i += G) {
             float yb = yS(arr[(size_t) i]); int nb = 1;
             for (int j = 1; j < G && i + j < cols; ++j) { const float yj = yS(arr[(size_t) (i + j)]); if (std::isfinite(yj) && (!std::isfinite(yb) || yj < yb)) yb = yj; ++nb; }

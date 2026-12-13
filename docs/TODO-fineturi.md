@@ -779,3 +779,10 @@ Decizii:
 - Neimplementat (respins dupa analiza): spectru la jumatate de rezolutie + scalare (rescalarea bilineara in software JUCE costa cat umplerea).
 - Help (Performance) EN+RO actualizat.
 - De remasurat: Graph paint pe cadru, cele 3 contoare noi, total UI (tinta < 35 %).
+
+## 13.12 13:25 - Rand de stare in About + spectru cu mai putine puncte
+- Clip 11:11 (CPU, About): Graph paint 18,8-20,4 ms (era 22,5-25,7), curbe 10-11,5 ms (era 14-15,7), spectru 7,7-9,6 ms (neschimbat: umplerea plata nu a ajutat, costul e legat de numarul de margini), total UI 52-61 %, FL ~11-16 fps.
+- About > UI: linia "State: GPU|CPU, focus: yes|NO, repaint every N timer ticks" (pp::stGpu/stFocus/stEvery, scrise in tick-ul plotului doar cat About e deschis). Pentru a sti daca un clip e cu sau fara focus.
+- Spectru: pe grafice late (cols > 700) G = 3 coloane pe punct (era 2), cu "Animatii reduse" G = 4; varfurile raman (max pe grup). Estimat spectru ~8 -> ~5 ms.
+- Varianta amanata: umplere estompata la ~35 % din inaltime (schimba look-ul); plafon ~6 fps fara focus.
+- De verificat in clipul urmator (focus pe FL, About deschis): linia State, cate cadre/s, daca "focus: NO" apare cand plugin-ul nu are focus.
