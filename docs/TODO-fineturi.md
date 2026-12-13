@@ -696,3 +696,12 @@ Decizii:
 - Actualizarea coeficientilor la modificari doar de gain (dinamica): la 32 esantioane (inainte 8). Flush denormal pe benzile dezactivate.
 - Benchmark izolat, 2 benzi (1 dinamica): ~1.4 % nucleu; 24 benzi dezactivate ~0.5 %; banda dinamica ~0.6 %. Costul ramas e distribuit (detector log10, biquad double, bucla pe 24 benzi).
 - Idei ramase: biquad float/SIMD, detector decimat 1:2-1:4, sarit complet benzile dezactivate dupa fade, Linear Phase B.
+
+## 13.12 07:30 - Optimizari audio (rest) - evaluate, nu toate pastrate
+- Detector decimat 1:4: implementat si masurat, castig neglijabil (log10 din detector e mica fata de restul; masuratorile pe masina de test au zgomot ~10-20 %) -> REVERTIT, ramane per-sample.
+- Biquad float/SIMD: NU facut (precizie float insuficienta la frecvente joase / Q mare; risc audibil).
+- Benzi dezactivate: calea de iesire rapida exista deja; castig ramas ~0.1 % -> nefacut.
+- Ramas din runda anterioara: coeficienti la 32 esantioane (gain-only), flush denormal.
+
+## 13.12 07:50 - Contor CPU in Help > About
+- Cat timp tabul About e deschis, procesorul masoara timpul pe bloc (total, split+analyze, Global Dynamics, benzi, Linear Phase, mix/output/analizor) + peak + buget. Activ doar cu tabul deschis (cost zero in rest). Refresh 3x/s. Nu e compilat ca plugin; doar verificat sintactic.

@@ -714,7 +714,7 @@ void FidiuSplitEQAudioProcessorEditor::showPop(int kind, juce::Component& anchor
         case 2: { auto g = std::make_unique<GlobalDynPop>(c); w = GlobalDynPop::kW; h = GlobalDynPop::kH; g->refresh(); p = std::move(g); break; }
         case 3: { auto o = std::make_unique<OutputPop>(c); w = OutputPop::kW; h = OutputPop::kH; o->refresh(); p = std::move(o); break; }
         case 4: { auto o = std::make_unique<OverviewPop>(c, *plot); w = OverviewPop::kW; h = OverviewPop::kH; p = std::move(o); break; }
-        case 5: { auto hp = std::make_unique<HelpPop>(); w = HelpPop::kW; h = HelpPop::kH; p = std::move(hp); break; }
+        case 5: { auto hp = std::make_unique<HelpPop>(&proc); w = HelpPop::kW; h = HelpPop::kH; p = std::move(hp); break; }
         case 6: { auto s = std::make_unique<StereoPop>(c, panelPtr->stereoCh); auto* sp = s.get(); w = StereoPop::kW; s->refresh(); h = s->wantedHeight(); sp->onSizeChange = [this, sp] { if (popKind == 6) { auto b = sp->getBounds(); sp->setBounds(b.withHeight(sp->wantedHeight()).withY(b.getBottom() - sp->wantedHeight())); } }; p = std::move(s); break; }
         case 9: { juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor> sp(this);
                   auto t = std::make_unique<ThemePop>(proc.uiTheme.load(), [sp](int i) { if (sp == nullptr) return; sp->proc.uiTheme.store(i); sp->proc.saveUserPreferences(); sp->rebuildLater(); });

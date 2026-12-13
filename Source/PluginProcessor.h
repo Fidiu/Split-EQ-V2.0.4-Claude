@@ -223,6 +223,8 @@ private:
     int phaseActive = 0;
     double phaseFade = 1.0;
 public:
+    // CPU diagnostics (Help > About): per-block times in microseconds (smoothed): [0] total, [1] split, [2] global dyn, [3] bands, [4] linear phase, [5] mix/output/rings, [6] peak
+    std::atomic<bool> profOn{ false }; std::array<std::atomic<float>, 8> profUs{}; std::atomic<int> profBlock{ 0 };
     static constexpr int kLinearPhaseLatency = fidiu::LinearPhaseEngine::kLatency;
 private:
     fidiu::StructuralSplitter64 splitter;
@@ -248,6 +250,7 @@ private:
     std::atomic<uint64_t> selectedMaskingPeerId{ 0 };
     std::shared_ptr<std::atomic<bool>> aliveToken{ std::make_shared<std::atomic<bool>>(true) };
     std::array<float, kAnaRing> anaRingPre{}, anaRingPost{}; std::atomic<int> anaWp{ 0 };
+
     std::shared_ptr<fidiu::SharedPeerAudioBuffer> sharedAudioBuffer{ std::make_shared<fidiu::SharedPeerAudioBuffer>() };
     std::unique_ptr<juce::DocumentWindow> peerFloatingWindow;
 

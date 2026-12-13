@@ -940,6 +940,10 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
     const int outCh = mainOutBusObj ? mainOutBusObj->getNumberOfChannels() : 0;
     const int inCh  = mainInBusObj  ? mainInBusObj->getNumberOfChannels()  : 0;
     if (outCh < 2 || inCh < 1) return;
+    const bool prof = profOn.load(std::memory_order_relaxed);
+    const juce::int64 profT0 = prof ? juce::Time::getHighResolutionTicks() : 0;
+    juce::int64 profPt = profT0; double profAcc[5] = { 0, 0, 0, 0, 0 };
+    auto lap = [&](int k) { if (prof) { const auto t = juce::Time::getHighResolutionTicks(); profAcc[k] += (double) (t - profPt); profPt = t; } };
 
     const int inIdxL  = getChannelIndexInProcessBlockBuffer(true, 0, 0);
     const int inIdxR  = (inCh >= 2) ? getChannelIndexInProcessBlockBuffer(true, 0, 1) : inIdxL;
@@ -1202,6 +1206,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         splitter.processStereo(inL, inR, tL, tR, nL, nR);
         const double dryTL = tL, dryTR = tR, dryNL = nL, dryNR = nR;
         smartAnalyze.processSample(dryTL, dryTR, dryNL, dryNR);
+        lap(0);
 
         // Processing-mode switch: 10 ms fade out -> swap engine state -> fade in
         if (phaseTarget != phaseActive) {
@@ -1217,16 +1222,20 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         if (lpOn) { double d[6] = { dryTL, dryTR, dryNL, dryNR, inL, inR }; lpDryDelay.process(d); refTL = d[0]; refTR = d[1]; refNL = d[2]; refNR = d[3]; bypL = d[4]; bypR = d[5]; }
 
         if (!globalPost) globalDynamics.processStereo(tL, tR, nL, nR, gTrans, gTonal);
+        lap(1);
 
         const double preTL = tL, preTR = tR, preNL = nL, preNR = nR;
 
         const double eL = (hasSC && std::isfinite(scL[n])) ? scL[n] : 0.0;
         const double eR = (hasSC && std::isfinite(scR[n])) ? scR[n] : 0.0;
         for (auto& b : bands) b.processStereo(tL, tR, nL, nR, eL, eR);
+        lap(2);
         double sTapTL = tL, sTapTR = tR, sTapNL = nL, sTapNR = nR;   // un-delayed post-band tap for Band Solo
         if (lpOn) lpEngine.process(tL, tR, nL, nR);
+        lap(3);
 
         if (globalPost) globalDynamics.processStereo(tL, tR, nL, nR, gTrans, gTonal);
+        lap(1);
 
         if (!lpOn) { sTapTL = tL; sTapTR = tR; sTapNL = nL; sTapNR = nR; }
         // True frequency-isolated Band Solo audition with independent Transient & Tonal stream routing
@@ -1329,6 +1338,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         peakOutL = std::max(peakOutL, std::abs(outL));
         peakOutR = std::max(peakOutR, std::abs(outR));
         sumOutSq += 0.5 * (outL * outL + outR * outR);
+        lap(4);
     }
 
     // Update continuous wet/dry RMS loudness ratio for zero-latency Tracking Bypass level matching
@@ -1353,6 +1363,16 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         levelMatchDb.store(lmDb, std::memory_order_relaxed);
     }
 
+    if (prof) {
+        const double toUs = 1.0e6 / (double) juce::Time::getHighResolutionTicksPerSecond();
+        const float a = 0.08f;   // smoothing over ~12 blocks
+        auto put = [&](int k, double us) { const float o = profUs[(size_t) k].load(std::memory_order_relaxed); profUs[(size_t) k].store(o + a * ((float) us - o), std::memory_order_relaxed); };
+        const double total = (double) (juce::Time::getHighResolutionTicks() - profT0) * toUs;
+        put(0, total); for (int k = 0; k < 5; ++k) put(k + 1, profAcc[k] * toUs);
+        const float pk = profUs[6].load(std::memory_order_relaxed);
+        profUs[6].store(std::max((float) total, pk * 0.995f), std::memory_order_relaxed);   // peak, slow decay
+        profBlock.store(numSamples, std::memory_order_relaxed);
+    }
     anaWp.store(awp, std::memory_order_release);
     if (ringBuf) ringBuf->ringWritePos.store(wp, std::memory_order_release);
     meterInL.store(static_cast<float>(peakInL), std::memory_order_relaxed);

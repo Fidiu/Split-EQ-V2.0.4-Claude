@@ -106,12 +106,12 @@ private:
 };
 
 // ------------------------------------------------------------------------------------------------
-class HelpPop : public PopCard {
+class HelpPop : public PopCard, private juce::Timer {
 public:
-    HelpPop() {
+    explicit HelpPop(FidiuSplitEQAudioProcessor* pr = nullptr) : procPtr(pr) {
         bgAlpha = 0xF5;   // 96 % so the spectrum behind does not disturb reading
         tabs.setItems({ tr("Guide", "Ghid"), tr("Mix & Mastering", "Mix & Mastering"), tr("Shortcuts", "Scurt\304\203turi"), tr("About", "Despre") }); tabs.setSmall(true); addAndMakeVisible(tabs);
-        tabs.onChange = [this](int) { rebuild(); };
+        tabs.onChange = [this](int) { setProf(tabs.getSelected() == 3); rebuild(); };
         view.setViewedComponent(&body, false); view.setScrollBarsShown(true, false); addAndMakeVisible(view);
         body.onZoom = [this](float dir) {   // Ctrl / Cmd + mouse wheel: text size 70 % .. 180 %, the reading position stays
             auto& sc = Body::textScale(); const float ns = juce::jlimit(0.7f, 1.8f, sc * (dir > 0.0f ? 1.08f : 1.0f / 1.08f)); if (ns == sc) return;
@@ -206,12 +206,28 @@ public:
             body.add("", "Fidiu Split EQ", tr("Version 2.0.4  -  by Fidiu Audio.", "Versiunea 2.0.4  -  de Fidiu Audio."));
             body.add("", tr("Presets", "Preseturi"), juce::String((int) fidiu::getFactoryPresets().size()) + tr(" factory presets (including Templates Flat 5 / 6 / 7) plus your own user presets.", " preseturi din f\303\242brica (inclusiv Templates Flat 5 / 6 / 7) \310\231i preseturile tale.") );
             body.add("", tr("Format", "Format"), tr("VST3, 24 bands, each with a Transient and a Tonal stream.", "VST3, 24 de benzi, fiecare cu flux Transient \310\231i Tonal."));
+            if (procPtr != nullptr) {
+                const auto& u = procPtr->profUs; const int nb = procPtr->profBlock.load();
+                auto f = [&](int k) { return juce::String(u[(size_t) k].load(), 0) + " us"; };
+                const double budget = nb > 0 ? 1.0e6 * nb / juce::jmax(1.0, procPtr->getSampleRate()) : 0.0;
+                body.add("", tr("CPU (diagnostics)", "CPU (diagnostic)"),
+                    tr("Audio time per block (smoothed), measured while this tab is open.\nTotal ", "Timp audio pe bloc (mediat), m\304\203surat c\303\242t timp tabul e deschis.\nTotal ") + f(0) + "  (peak " + f(6) + ",  " + tr("budget ", "buget ") + juce::String(budget, 0) + " us,  " + juce::String(nb) + " smp)"
+                    + "\nSplit + analyze: " + f(1) + "\nGlobal Dynamics: " + f(2) + "\nBands: " + f(3) + "\nLinear Phase: " + f(4) + "\nMix / output / analyzer feed: " + f(5));
+            }
         }
         body.layoutFor(view.getMaximumVisibleWidth() > 0 ? view.getMaximumVisibleWidth() : kW - 28);
         repaint();
     }
     void resized() override { tabs.setBounds(14, 14, getWidth() - 28, 26); view.setBounds(10, 50, getWidth() - 20, getHeight() - 60); body.layoutFor(view.getMaximumVisibleWidth()); }
+    ~HelpPop() override { setProf(false); stopTimer(); }
 private:
+    FidiuSplitEQAudioProcessor* procPtr = nullptr;
+    void setProf(bool on) {
+        if (procPtr == nullptr) return;
+        procPtr->profOn.store(on);
+        if (on) startTimerHz(3); else stopTimer();
+    }
+    void timerCallback() override { if (tabs.getSelected() == 3) { const int y = view.getViewPositionY(); rebuild(); view.setViewPosition(0, y); } }
     struct Body : juce::Component {
         struct It { juce::String tag, title, desc; bool header = false; juce::TextLayout tl; float y = 0, h = 0; };
         std::vector<It> items; int W = 100; std::function<void(float)> onZoom;
