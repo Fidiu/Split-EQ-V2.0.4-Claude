@@ -854,3 +854,33 @@ Decizii:
 - Log: scoase trace-urile de pornire (editor / processor / build / setState / createEditor begin-done / fonts loaded-probe); raman doar cele de esec (createEditor EXCEPTION, font respins / neutilizabil) + logger-ul de crash.
 - Help EN + RO: intrari noi "Listen" si "Compress | Expand".
 - De verificat in FL: fereastra Listen (ordine, Delta, Level Match, inaltime), textul butonului Listen in bara (latime), comutatorul Compress | Expand pe teme (mai ales Neon Magenta, Daylight), fereastra Stereo mai scurta, lipsa fisierului FidiuSplitEQ-trace.log la o incarcare normala.
+
+## 13.12 19:50 - Source: Smart Analyze vizibil
+- Butonul Source din bara de jos are iconita Analyze (unda + lupa) intre "Source" si nume; dupa un Smart Analyze aplicat (Undo disponibil) numele profilului detectat apare dupa sursa ("Master · Vocal").
+- Latimea butonului urmareste eticheta (relayout in timer). Tooltip EN/RO actualizat.
+- Netestat in FL. Punctul de accent la prima deschidere: sarit.
+
+## 13.12 19:55 - Decizie
+- Blur real al sticlei panoului benzii: RENUNTAT (ramane sticla mata translucida actuala).
+
+## 13.12 19:58 - Confirmat
+- Bug ferestre ramase dupa stergerea unei benzi: REZOLVAT (confirmat de utilizator in FL, nu mai apare).
+
+## 13.12 20:05 - Meniuri + tooltip-uri urmeaza scalarea interfetei
+- Cauza: meniurile (parinte = editorul, deasupra GL) si TooltipWindow nu sunt sub transformarea `root`, deci ramaneau la marimea de 100 %.
+- Widgets.h: `fidiu::ui::gUiScale` (+ `uiS()`, `uiPx()`); LookAndFeel inmulteste cu scala fontul meniului, inaltimea/latimea randurilor, separatoarele, gutter-ele, iconitele, raza highlight-ului, fontul/marginile/latimea tooltip-ului. PluginEditor::resized seteaza gUiScale. La 100 % rezultatul e identic.
+- Test izolat (/tmp/t/ms): rotunjiri la 100/125/150/175/200 % corecte (randuri 27->54 px, tooltip 320->640), identitate la 1.0. Neverificat vizual in FL (nu poate fi testat la 100 %).
+
+## 13.12 20:15 - Medium 1180x684
+- Calcul: inspectorul reapare cand (H_grafic - 212) > 354 => fereastra >= 661 px (683 cu pianul). Medium era 656 (350 px, in histerezis => ramanea ascuns dupa resize). Medium si dimensiunea implicita (kH) acum 684.
+
+## 13.12 19:55 - Spectrum Grab ca Pro-Q 4 (DECIS, neimplementat)
+- Observat in clipuri (Pro-Q vs noi): Pro-Q = spectru LIVE in Grab, etichete de peak se reevalueaza continuu (apar/dispar cu fade, peak-urile stabile raman, setul se schimba in timp), eticheta doar frecventa, frecventa de la cursor pe randul axei; hover pe nod / mini-fereastra => grab se retrage. Noi = copie inghetata (captureGrabLayer + grab.peaks o singura data), etichete cu nota muzicala, valoare in bara de jos.
+- Plan: (1) spectru live in Grab; (2) etichete recalculate ~10-15/s cu histerezis, fade in/out, fara suprapuneri; (3) eticheta fara nota; (4) hover pe nod retrage grab-ul (~150 ms) si revine dupa; (5) frecventa cursor pe randul axei; (6) drag pe eticheta creeaza banda la peak-ul curent; (7) culori: etichete galben-chihlimbar (mai inchis pe teme deschise), contur alb, umplere alb-cald translucida (mockup /tmp/mock12/grabcolor.png, varianta 1 aprobata).
+
+## 13.12 20:35 - Implementat: Spectrum Grab ca Pro-Q 4
+- PlotComponent.h: `updateGrabLive()` (din tick): stratul Grab urmeaza spectrul LIVE (captureGrabLayer la fiecare tick cat timp nu se trage o banda); peak-urile se reevalueaza la ~80 ms (`Peak` are acum `a`, `miss`, `dying`): peak persistent isi pastreaza eticheta si o urmareste (toleranta 7 px), peak nou apare cu fade-in ~220 ms, peak disparut > 3 scanari (~0.25 s) iese cu fade-out ~300 ms; max 6 etichete vii, distanta >= 30 px. peakAt ignora etichetele estompate/disparute.
+- Eticheta = doar frecventa (fara nota). Culori: etichete/marcatori/pastila chihlimbar (#FFC428 inchis, #D99600 deschis), contur alb (maro inchis pe teme deschise), umplere alb-cald translucida; nu mai e albastru/cian.
+- Hover pe un nod (< 16 px) retrage Grab-ul temporar (nu si cel permanent); revine dupa pauza obisnuita (+700 ms cooldown).
+- Frecventa de la cursor pe randul axei exista deja (chip "1.68 kHz"); textul cu dB din bara de jos neschimbat.
+- Help EN+RO actualizat. Netestat in FL (nu s-a compilat pluginul, doar sintaxa).

@@ -23,6 +23,10 @@ constexpr float kDragOctPerPx = 0.035f, kDragNormPx = 285.0f, kDragGainPx = 214.
 inline std::atomic<int> gMenuOpenCount{ 0 };
 inline std::atomic<double> gMenuOpenSince{ 0.0 }, gMenuClosedAt{ 0.0 };
 inline bool menuClosedWithin(double ms) noexcept { const double c = gMenuClosedAt.load(std::memory_order_relaxed); return c > 0.0 && juce::Time::getMillisecondCounterHiRes() - c < ms; }
+// Interface scale (100..200 %): menus and tooltips live on the (unscaled) editor, so their look-and-feel multiplies its pixel sizes by this value.
+inline std::atomic<float> gUiScale{ 1.0f };
+inline float uiS() noexcept { return gUiScale.load(std::memory_order_relaxed); }
+inline int uiPx(int v) noexcept { return (int) std::lround((float) v * uiS()); }
 inline bool isMenuOpen() noexcept {
     if (gMenuOpenCount.load(std::memory_order_acquire) <= 0) return false;
     if (juce::Time::getMillisecondCounterHiRes() - gMenuOpenSince.load(std::memory_order_relaxed) > 60000.0) { gMenuOpenCount.store(0, std::memory_order_release); return false; }
@@ -90,23 +94,24 @@ public:
         setColour(juce::TextButton::buttonColourId, p.panel2);
         setColour(juce::TextButton::textColourOffId, p.text);
     }
-    juce::Font getPopupMenuFont() override { return uiSemi(15.0f); }
+    juce::Font getPopupMenuFont() override { return uiSemi(15.0f * uiS()); }
     // frosted-glass tooltips (same family as the popovers); wrapped at 320 px
     static juce::TextLayout tipLayout(const juce::String& text, float maxW) {
-        juce::AttributedString a; a.setJustification(juce::Justification::topLeft); a.append(text, uiSemi(11.5f), pal().text);
+        juce::AttributedString a; a.setJustification(juce::Justification::topLeft); a.append(text, uiSemi(11.5f * uiS()), pal().text);
         juce::TextLayout l; l.createLayout(a, maxW); return l;
     }
     juce::Rectangle<int> getTooltipBounds(const juce::String& text, juce::Point<int> screenPos, juce::Rectangle<int> parentArea) override {
-        const auto l = tipLayout(text, 320.0f);
-        const int w = (int) std::ceil(l.getWidth()) + 20, h = (int) std::ceil(l.getHeight()) + 14;
-        return juce::Rectangle<int>(screenPos.x > parentArea.getCentreX() ? screenPos.x - w - 12 : screenPos.x + 14,
-                                    screenPos.y + 24 > parentArea.getBottom() - h ? screenPos.y - h - 6 : screenPos.y + 24, w, h).constrainedWithin(parentArea);
+        const auto l = tipLayout(text, 320.0f * uiS());
+        const int w = (int) std::ceil(l.getWidth()) + uiPx(20), h = (int) std::ceil(l.getHeight()) + uiPx(14);
+        return juce::Rectangle<int>(screenPos.x > parentArea.getCentreX() ? screenPos.x - w - uiPx(12) : screenPos.x + uiPx(14),
+                                    screenPos.y + uiPx(24) > parentArea.getBottom() - h ? screenPos.y - h - uiPx(6) : screenPos.y + uiPx(24), w, h).constrainedWithin(parentArea);
     }
     void drawTooltip(juce::Graphics& g, const juce::String& text, int w, int h) override {
         const auto r = juce::Rectangle<float>(0.0f, 0.0f, (float) w, (float) h).reduced(0.5f);
         g.setColour(frostedBase(pal().light, pal().panel2).withAlpha(0xF0 / 255.0f)); g.fillRoundedRectangle(r, 6.0f);
         g.setColour(juce::Colours::white.withAlpha(0.12f)); g.drawRoundedRectangle(r, 6.0f, 1.0f);
-        tipLayout(text, 320.0f).draw(g, juce::Rectangle<float>(10.0f, 7.0f, (float) w - 20.0f, (float) h - 14.0f));
+        const float s = uiS();
+        tipLayout(text, 320.0f * s).draw(g, juce::Rectangle<float>(10.0f * s, 7.0f * s, (float) w - 20.0f * s, (float) h - 14.0f * s));
     }
     juce::Typeface::Ptr getTypefaceForFont(const juce::Font& f) override {
         return f.isBold() ? fonts().bold : fonts().regular;
@@ -120,29 +125,29 @@ public:
                            bool isTicked, bool hasSubMenu, const juce::String& text, const juce::String& shortcutKeyText,
                            const juce::Drawable* icon, const juce::Colour* textColour) override {
         const auto& p = pal();
-        if (isSeparator) { g.setColour(p.line2); g.fillRect(area.reduced(8, 0).withHeight(1).withY(area.getCentreY())); return; }
+        if (isSeparator) { g.setColour(p.line2); g.fillRect(area.reduced(uiPx(8), 0).withHeight(1).withY(area.getCentreY())); return; }
         const bool iconRow = text.startsWithChar('\x01');   // filter-type menus: taller rows with a 34 x 20 px icon
         const juce::String label = iconRow ? text.substring(1) : text;
-        auto r = area.reduced(4, 1);
-        if (isHighlighted && isActive) { g.setColour(p.raise); g.fillRoundedRectangle(r.toFloat(), 5.0f); }
+        auto r = area.reduced(uiPx(4), uiPx(1));
+        if (isHighlighted && isActive) { g.setColour(p.raise); g.fillRoundedRectangle(r.toFloat(), 5.0f * uiS()); }
         g.setColour(!isActive ? p.text3 : (textColour ? *textColour : p.text));
-        g.setFont(uiSemi(iconRow ? 15.5f : 15.0f));
-        auto tr = r.reduced(8, 0);
-        if (isTicked) { g.setColour(p.sky); g.drawText(juce::String::fromUTF8("\342\234\223"), tr.removeFromLeft(14), juce::Justification::centredLeft); }
-        else tr.removeFromLeft(14);
-        if (icon != nullptr) { const int iw = iconRow ? 42 : 30; icon->drawWithin(g, tr.removeFromLeft(iw).toFloat().reduced(iconRow ? 4.0f : 2.0f, 2.0f), juce::RectanglePlacement::centred, 1.0f); }
+        g.setFont(uiSemi((iconRow ? 15.5f : 15.0f) * uiS()));
+        auto tr = r.reduced(uiPx(8), 0);
+        if (isTicked) { g.setColour(p.sky); g.drawText(juce::String::fromUTF8("\342\234\223"), tr.removeFromLeft(uiPx(14)), juce::Justification::centredLeft); }
+        else tr.removeFromLeft(uiPx(14));
+        if (icon != nullptr) { const int iw = uiPx(iconRow ? 42 : 30); icon->drawWithin(g, tr.removeFromLeft(iw).toFloat().reduced((iconRow ? 4.0f : 2.0f) * uiS(), 2.0f * uiS()), juce::RectanglePlacement::centred, 1.0f); }
         g.setColour(!isActive ? p.text3 : p.text);
         g.drawText(label, tr, juce::Justification::centredLeft);
-        if (shortcutKeyText.isNotEmpty()) { g.setColour(p.text3); g.setFont(mono(11.5f)); g.drawText(shortcutKeyText, tr, juce::Justification::centredRight); }
+        if (shortcutKeyText.isNotEmpty()) { g.setColour(p.text3); g.setFont(mono(11.5f * uiS())); g.drawText(shortcutKeyText, tr, juce::Justification::centredRight); }
         if (hasSubMenu) { g.setColour(p.text2); g.drawText(">", tr, juce::Justification::centredRight); }
     }
     void getIdealPopupMenuItemSize(const juce::String& text, bool isSeparator, int standardMenuItemHeight, int& idealWidth, int& idealHeight) override {
-        if (isSeparator) { idealWidth = 50; idealHeight = 7; return; }   // 1 px rule with 3 px above and below
+        if (isSeparator) { idealWidth = uiPx(50); idealHeight = uiPx(7); return; }   // 1 px rule with 3 px above and below
         if (text.startsWithChar('\x01')) {                                 // filter-type rows: icon 34 x 20 px, text 13 px, rows 28 px
-            idealHeight = 32; idealWidth = (int) uiSemi(15.5f).getStringWidthFloat(text.substring(1)) + 38 + 12; return;
+            idealHeight = uiPx(32); idealWidth = (int) uiSemi(15.5f * uiS()).getStringWidthFloat(text.substring(1)) + uiPx(38 + 12); return;
         }
-        idealHeight = 27;                                                  // compact rows
-        idealWidth = (int) uiSemi(15.0f).getStringWidthFloat(text) + 40;   // text + check / arrow gutters only: no empty space on the right
+        idealHeight = uiPx(27);                                                  // compact rows
+        idealWidth = (int) uiSemi(15.0f * uiS()).getStringWidthFloat(text) + uiPx(40);   // text + check / arrow gutters only: no empty space on the right
         juce::ignoreUnused(standardMenuItemHeight);
     }
     void drawScrollbar(juce::Graphics& g, juce::ScrollBar&, int x, int y, int w, int h, bool isVertical, int thumbStart, int thumbSize, bool, bool) override {
@@ -222,6 +227,13 @@ inline void delta(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) {
     juce::Path p; p.startNewSubPath(X(8), Y(2.5f)); p.lineTo(X(14), Y(13)); p.lineTo(X(2), Y(13)); p.closeSubPath();
     g.setColour(c); g.strokePath(p, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
+// Analyze: a small waveform with a magnifying glass (Source > Smart Analyze)
+inline void analyze(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) {
+    const float s = r.getWidth() / 16.0f; auto X = [&](float x) { return r.getX() + x * s; }; auto Y = [&](float y) { return r.getY() + y * s; };
+    juce::Path w; w.startNewSubPath(X(1), Y(8)); w.lineTo(X(3), Y(8)); w.lineTo(X(4.5f), Y(3.5f)); w.lineTo(X(6.5f), Y(12.5f)); w.lineTo(X(8), Y(6.5f)); w.lineTo(X(9), Y(8));
+    g.setColour(c); g.strokePath(w, juce::PathStrokeType(1.3f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.drawEllipse(X(8.2f), Y(6.2f), 5.2f * s, 5.2f * s, 1.3f); juce::Path h; h.startNewSubPath(X(12.4f), Y(11.4f)); h.lineTo(X(15), Y(14)); g.strokePath(h, juce::PathStrokeType(1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
 inline void gear(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) {
     const float cx = r.getCentreX(), cy = r.getCentreY(), s = r.getWidth() / 16.0f;
     juce::Path p; const int teeth = 8;
@@ -260,6 +272,7 @@ public:
     void mouseUp(const juce::MouseEvent& e) override { if (e.mods.isPopupMenu() && hostFn) return; juce::Button::mouseUp(e); }
     FButton& diamondDot() { dotDiamond = true; return *this; }   // Transient marker: a diamond instead of a dot
     FButton& leading(const juce::String& s) { lead = s; return *this; }
+    FButton& iconAfter(IconFn f) { iconFn = std::move(f); iconAfterLead = true; return *this; }   // the icon sits between the leading label and the text
     FButton& trailing(std::function<juce::String()> f) { trailFn = std::move(f); return *this; }
     FButton& chevron(bool b = true) { hasChevron = b; return *this; }
     FButton& textFn(std::function<juce::String()> f) { txtFn = std::move(f); return *this; }
@@ -306,11 +319,12 @@ public:
             return;
         }
         if (dotFn) { const auto dc = dotFn(); const float d = 8.0f, cx = area.getX() + d / 2, cy = r.getCentreY(); if (dotDiamond) drawTransShape(g, cx, cy, d / 2 + 0.4f, dc, 1.6f); else drawTonalShape(g, cx, cy, d / 2 + 0.4f, dc, 1.6f); area.removeFromLeft(d + 7); }
-        if (iconFn) { auto ir = area.removeFromLeft(18.0f).withSizeKeepingCentre(16.0f, 16.0f); iconFn(g, ir, fg); area.removeFromLeft(5); }
+        if (iconFn && !iconAfterLead) { auto ir = area.removeFromLeft(18.0f).withSizeKeepingCentre(16.0f, 16.0f); iconFn(g, ir, fg); area.removeFromLeft(5); }
         juce::String t = txtFn ? txtFn() : getButtonText();
         const float fs = fsOverride > 0.0f ? fsOverride : (style == Mini ? 11.0f : (style == Chip ? 12.0f : 12.0f));
         std::vector<std::pair<juce::String, juce::Font>> parts;
         if (lead.isNotEmpty()) { g.setFont(uiSemi(11.0f)); g.setColour(p.text3); const float w = uiSemi(11.0f).getStringWidthFloat(lead); g.drawText(lead, area.removeFromLeft(w + 6), juce::Justification::centredLeft); }
+        if (iconFn && iconAfterLead) { auto ir = area.removeFromLeft(18.0f).withSizeKeepingCentre(15.0f, 15.0f); iconFn(g, ir, fg.withAlpha(0.85f)); area.removeFromLeft(4); }
         juce::String tail = trailFn ? trailFn() : juce::String();
         float tailW = tail.isNotEmpty() ? mono(10.5f).getStringWidthFloat(tail) + 4 : 0.0f;
         float chevW = hasChevron ? 14.0f : 0.0f;
@@ -332,7 +346,7 @@ public:
     }
 private:
     std::function<PH()> hostFn;
-    Style style; juce::Colour acc; bool useAcc = false; std::function<juce::Colour()> accFn; IconFn iconFn;
+    Style style; bool iconAfterLead = false; juce::Colour acc; bool useAcc = false; std::function<juce::Colour()> accFn; IconFn iconFn;
     float fsOverride = 0.0f; std::function<juce::Colour()> fgFn; bool dotDiamond = false; std::function<juce::Colour()> dotFn; juce::String lead; std::function<juce::String()> trailFn, txtFn; bool hasChevron = false, chevPair = false, leftAlign = false, on = false, warn = false, ghost = false;
 };
 

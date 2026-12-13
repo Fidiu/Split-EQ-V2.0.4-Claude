@@ -191,8 +191,11 @@ void FidiuSplitEQAudioProcessorEditor::undoRedo(int d) {
 }
 
 juce::String FidiuSplitEQAudioProcessorEditor::sourceLabel() const {
-    if (auto* c = dynamic_cast<juce::AudioParameterChoice*>(ps.g.sourceType.p)) { const int i = ps.g.sourceType.getInt(); if (i >= 0 && i < c->choices.size()) return c->choices[i]; }
-    return {};
+    juce::String s;
+    if (auto* c = dynamic_cast<juce::AudioParameterChoice*>(ps.g.sourceType.p)) { const int i = ps.g.sourceType.getInt(); if (i >= 0 && i < c->choices.size()) s = c->choices[i]; }
+    // after a Smart Analyze that is still applied (Undo available) the detected profile follows the source name
+    if (proc.canUndoSmartAnalyze() && proc.getLastAnalyzeSolution().valid) s += juce::String::fromUTF8(" \302\267 ") + juce::String::fromUTF8(fidiu::getAnalyzeProfileName(proc.getLastAnalyzeSolution().appliedProfile, prefs().ro));
+    return s;
 }
 juce::String FidiuSplitEQAudioProcessorEditor::analyzerLabel() const {
     auto& pr = prefs(); juce::String s;   // active sources joined like Pro-Q 4: Pre+Post+SC
@@ -335,7 +338,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     bTheme.setVisible(false);   // kept only as the anchor of the theme popover (Alt + wheel); Theme / Language live in the gear menu now
 
     // bottom bar
-    bbSrc.leading(tr("Source", "Surs\304\203")); bbSrc.textFn([this] { return sourceLabel(); }); bbSrc.chevron(); bbSrc.onClick = [this] { showPop(0, bbSrc); };
+    bbSrc.leading(tr("Source", "Surs\304\203")); bbSrc.iconAfter([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::analyze(g, r, c); }); bbSrc.textFn([this] { return sourceLabel(); }); bbSrc.chevron(); bbSrc.onClick = [this] { showPop(0, bbSrc); };
     bbHF.textFn([this] { static const char* n[3] = { "Zero Latency", "Natural Phase", "Linear Phase" }; const int m = ps.g.phase.getInt(); juce::String t = n[juce::jlimit(0, 2, m)]; if (m == 2) t += "  " + juce::String(proc.kLinearPhaseLatency * 1000.0 / proc.getSampleRateSafe(), 0) + " ms"; return t; });
     bbHF.chevron(); bbHF.accent(pal().green);
     bbHF.onClick = [this] { juce::PopupMenu m; const int cur = ps.g.phase.getInt(); static const char* n[3] = { "Zero Latency", "Natural Phase", "Linear Phase" };
@@ -374,7 +377,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     bRange.setTooltip(tr("Vertical range of the EQ display.", "Intervalul vertical al afi\310\231ajului EQ."));
     bSketch.setTooltip(tr("Sketch mode: draw a curve with the mouse and the bands are fitted to it.", "Mod schi\310\233\304\203: desenezi o curb\304\203 cu mouse-ul, iar benzile se potrivesc pe ea."));
     bPiano.setTooltip(tr("Shows a piano keyboard under the graph to read notes from frequencies.", "Afi\310\231eaz\304\203 o claviatur\304\203 de pian sub grafic pentru a citi notele din frecven\310\233e."));
-    bbSrc.setTooltip(tr("Source profile used by the transient / tonal separation (vocals, drums, guitar, synth...).", "Profilul sursei folosit la separarea transient / tonal (voce, tobe, chitar\304\203, synth...)."));
+    bbSrc.setTooltip(tr("Source Tuning + Smart Analyze: the source profile used by the transient / tonal separation (vocals, drums, guitar, synth...), and Smart Analyze, which listens to the signal and proposes the bands for the chosen profile.", "Source Tuning + Smart Analyze: profilul sursei folosit la separarea transient / tonal (voce, tobe, chitar\304\203, synth...) \310\231i Smart Analyze, care ascult\304\203 semnalul \310\231i propune benzile pentru profilul ales."));
     bbHF.setTooltip(tr("Processing mode: Zero Latency (IIR), Natural Phase (analog-matched IIR) or Linear Phase (FIR, reports latency).", "Mod de procesare: Zero Latency (IIR), Natural Phase (IIR potrivit analogic) sau Linear Phase (FIR, raporteaz\304\203 laten\310\233\304\203)."));
     bbBands.setTooltip(tr("Overview of all 24 bands: type, frequency, gains and on/off.", "Privire de ansamblu asupra celor 24 de benzi: tip, frecven\310\233\304\203, gain-uri \310\231i on/off."));
     bbInst.setTooltip(tr("Other Fidiu Split EQ instances in the project (names, masking peers).", "Alte instan\310\233e Fidiu Split EQ din proiect (nume, parteneri de mascare)."));
@@ -402,6 +405,7 @@ void FidiuSplitEQAudioProcessorEditor::resized() {
     if (pop && popKind != 1) closePop(false);   // (the Analyzer window is only re-placed) popups keep their pixel size and are re-opened by the user (Pro-Q 4 does the same)
     if (plot) { plot->suppressHover = true; plot->suppressPos = resizeMouse; plot->exitTempGrab(); }
     root->setBounds(0, 0, rootW, rootH); root->setTransform(scale == 1.0f ? juce::AffineTransform() : juce::AffineTransform::scale(scale));
+    fidiu::ui::gUiScale.store(scale, std::memory_order_relaxed);   // menus + tooltips (unscaled editor children) follow the interface scale
     saveSize(); layoutRoot();
     {   const juce::SpinLock::ScopedLockType sl(scene.lock); scene.rootScale = scale; scene.editorW = getWidth(); scene.editorH = getHeight(); }
 }
@@ -650,7 +654,8 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
     if ((++uiTick & 3) == 0) {
         panelPtr->refresh(); chT.setOn(prefs().showT); chN.setOn(prefs().showN); chMask.setOn(ps.g.maskingOn.getBool());
         bSketch.setOn(plot->sketchOn()); bPiano.setOn(prefs().piano); bA.setOn(proc.getActiveABSlot() == 0); bB.setOn(proc.getActiveABSlot() == 1);
-        bDelta.setOn(ps.g.delta.getBool()); bbOut.setWarn(ps.g.delta.getBool()); { const bool tOn = fidiu::GlobalTrackingBypassBus::state().load(); if (tOn != trackTipOn || trackTipLang != prefs().ro) { trackTipOn = tOn; trackTipLang = prefs().ro; bbTrack.setTooltip(tOn ? tr("Tracking Bypass: ON. Every instance is bypassed at once (level matched when Level Match is on). Click to switch off.", "Tracking Bypass: ACTIV. Toate instan\310\233ele sunt ocolite simultan (cu volum egalizat dac\304\203 Level Match e pornit). Click ca s\304\203 opre\310\231ti.") : tr("Tracking Bypass: off. Click to bypass every instance at once for 0 ms latency (level matched when Level Match is on).", "Tracking Bypass: oprit. Click ca s\304\203 ocole\310\231ti toate instan\310\233ele simultan, laten\310\233\304\203 0 ms (cu volum egalizat dac\304\203 Level Match e pornit).")); } } bbHF.setOn(ps.g.hf.getBool()); bbTrack.setOn(fidiu::GlobalTrackingBypassBus::state().load()); bbTrack.setWarn(bbTrack.isOn());
+        bDelta.setOn(ps.g.delta.getBool()); bbOut.setWarn(ps.g.delta.getBool()); { const auto sl = sourceLabel(); if (sl != lastSrcLabel) { lastSrcLabel = sl; layoutRoot(); bbSrc.repaint(); } }
+        { const bool tOn = fidiu::GlobalTrackingBypassBus::state().load(); if (tOn != trackTipOn || trackTipLang != prefs().ro) { trackTipOn = tOn; trackTipLang = prefs().ro; bbTrack.setTooltip(tOn ? tr("Tracking Bypass: ON. Every instance is bypassed at once (level matched when Level Match is on). Click to switch off.", "Tracking Bypass: ACTIV. Toate instan\310\233ele sunt ocolite simultan (cu volum egalizat dac\304\203 Level Match e pornit). Click ca s\304\203 opre\310\231ti.") : tr("Tracking Bypass: off. Click to bypass every instance at once for 0 ms latency (level matched when Level Match is on).", "Tracking Bypass: oprit. Click ca s\304\203 ocole\310\231ti toate instan\310\233ele simultan, laten\310\233\304\203 0 ms (cu volum egalizat dac\304\203 Level Match e pornit).")); } } bbHF.setOn(ps.g.hf.getBool()); bbTrack.setOn(fidiu::GlobalTrackingBypassBus::state().load()); bbTrack.setWarn(bbTrack.isOn());
         bRO.setOn(prefs().ro); bEN.setOn(!prefs().ro); bbSrc.repaint(); bbAn.repaint(); bbGd.repaint(); bbOut.repaint(); bbInst.repaint(); pName.repaint(); bRange.repaint();
         layoutPanel(); if (instOverlay) instOverlay->refresh(); { const auto pr = plot->plotRect(); meters->mapY = pr.getY(); meters->mapH = pr.getHeight(); }
         if (auto* s = dynamic_cast<SourcePop*>(pop.get())) s->refresh(); else if (auto* a = dynamic_cast<AnalyzerPop*>(pop.get())) a->refresh(); else if (auto* gd = dynamic_cast<GlobalDynPop*>(pop.get())) gd->refresh();
@@ -865,7 +870,7 @@ void FidiuSplitEQAudioProcessorEditor::showSizeMenu() {   // window-size presets
     auto px = [&](int lw, int lh) { return juce::Point<int>(juce::jlimit((int) std::ceil((float) kMinW * scale), juce::jmax(kMinW, area.getWidth()), (int) std::lround((float) lw * scale)),
                                                              juce::jlimit((int) std::ceil((float) kMinH * scale), juce::jmax(kMinH, area.getHeight()), (int) std::lround((float) lh * scale))); };
     struct Pr { juce::String name; juce::Point<int> sz; };
-    const std::vector<Pr> prs = { { tr("Mini", "Mini"), px(kMinW + 40, 440) }, { tr("Medium", "Mediu"), px(1180, 656) }, { tr("Large", "Mare"), px(1381, 776) },
+    const std::vector<Pr> prs = { { tr("Mini", "Mini"), px(kMinW + 40, 440) }, { tr("Medium", "Mediu"), px(1180, 684) }, { tr("Large", "Mare"), px(1381, 776) },
                                   { tr("Full screen", "Ecran complet"), { juce::jlimit((int) std::ceil((float) kMinW * scale), 5120, area.getWidth() - 16), juce::jlimit((int) std::ceil((float) kMinH * scale), 2880, area.getHeight() - 48) } } };
     juce::PopupMenu m; for (const auto& pr : prs) { const int w = pr.sz.x, h = pr.sz.y;
         m.addItem(pr.name + "  (" + juce::String(w) + " x " + juce::String(h) + ")", true, getWidth() == w && getHeight() == h, [sp = juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor>(this), w, h] { if (sp != nullptr) sp->setSize(w, h); }); }

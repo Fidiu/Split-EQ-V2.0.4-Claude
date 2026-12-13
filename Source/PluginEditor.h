@@ -28,7 +28,7 @@ public:
 
     bool slowTimer = false;   // true while the editor is hidden: the 60 Hz UI timer runs at ~8 Hz and does nothing
     int chipsRight = 0; bool chipsInBar = false; int chipRoomX0 = 0, chipRoomX1 = 0; juce::Rectangle<int> platePreset, plateRight;
-    static constexpr int kW = 1180, kH = 656, kMinW = 760, kMinH = 360, kTop = 52, kBottom = 42, kRail = 60;   // kW/kH = default size; the window is freely resizable, chrome keeps its pixel size
+    static constexpr int kW = 1180, kH = 684, kMinW = 760, kMinH = 360, kTop = 52, kBottom = 42, kRail = 60;   // kW/kH = default size; the window is freely resizable, chrome keeps its pixel size
     int rootW = kW, rootH = kH;                     // current size of the root (== editor size, scale is always 1)
     double lastResizeMs = 0.0; juce::Point<float> resizeMouse;   // hover/Grab stay off after a resize until the mouse really moves
 
@@ -66,7 +66,7 @@ private:
     std::unique_ptr<Root> root;
     std::unique_ptr<fidiu::ui::PlotComponent> plot;
     std::unique_ptr<fidiu::ui::BandPanel> panel;
-    std::unique_ptr<fidiu::ui::NodeBubble> bubble; double bubbleSeen = 0; int bubbleCreatedSeen = -1; int bubbleSide = 0; bool bubbleHide = false; bool trackTipOn = false, trackTipLang = false; float panelDragMul = 1.0f; bool panelTooSmall = false, miniUi = false, narrowUi = false, narrowTheme = false;
+    std::unique_ptr<fidiu::ui::NodeBubble> bubble; double bubbleSeen = 0; int bubbleCreatedSeen = -1; int bubbleSide = 0; bool bubbleHide = false; bool trackTipOn = false, trackTipLang = false; juce::String lastSrcLabel; float panelDragMul = 1.0f; bool panelTooSmall = false, miniUi = false, narrowUi = false, narrowTheme = false;
     void updateBubble();
     std::unique_ptr<Meters> meters;
     std::unique_ptr<juce::Component> pop; juce::Component* popAnchor = nullptr; int popKind = -1;
