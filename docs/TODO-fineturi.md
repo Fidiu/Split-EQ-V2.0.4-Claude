@@ -891,3 +891,8 @@ Decizii:
 - Diferente: (1) kick+bas suprapuse: valea dintre 55 Hz si armonica 110 Hz ~3,6 dB la noi vs ~6,6 dB la Pro-Q; (2) coada de HF la semnale sintetice foarte slabe: la noi cade pe la ~21 kHz (gate la nivel mic), la Pro-Q continua pana la margine - probabil nu conteaza pe muzica; (3) sinus 18 kHz: la noi mai lat + un peak fals mic (~-55 dB) in stanga; (4) zgomot alb: estimare grosiera +3..5 dB la HF si -2 dB la 1 kHz fata de Pro-Q, NECONFIRMAT.
 - Modificat (SpectrumAnalyzer.h, noiseComp): `kLowValleyKeep = 0.3` - sub 120 Hz (pana la 0 efect la 300 Hz) vaile reale (sgs) sunt trase in sus cu doar 30 % din forta de inainte, ca valea dintre doua peak-uri joase sa ramana adanca. Granul de pixel ramane netezit. Netestat in FL; daca e prea/putin, se regleaza constanta (1 = ca inainte).
 - De facut: (b) coada HF / peak fals 18 kHz, (c) normalizare zgomot - dupa masuratori mai atente.
+
+## 13.12 21:25 - Clip cu build-ul nou (kLowValleyKeep 0.3): valea kick+bas
+- Masurat manual pe cadrul t=14 s (kick+bas sintetice): noi ~4.7 dB adancime a vaii (inainte 3.6), Pro-Q ~6.7 dB (±1 dB). Cocoasele Pro-Q sunt si mai late (~35 %) si de aceeasi inaltime; a noastra la 110 Hz e ~2 dB mai jos decat cea de la 55 Hz.
+- Ajustat: kLowValleyKeep 0.3 -> 0.05 (aproape fara umplere a vailor reale sub 120 Hz). Asteptat: ~5.7-6 dB. De testat din nou cu acelasi clip.
+- Ramase: latimea cocoaselor (rezolutie joasa), egalizarea inaltimii armonicii de 110 Hz, coada HF / peak fals 18 kHz, normalizare zgomot.
