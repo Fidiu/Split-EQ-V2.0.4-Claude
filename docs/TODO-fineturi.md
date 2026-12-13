@@ -737,3 +737,21 @@ Decizii:
 - Nod combinat: se modifica ambele plaje (Transient + Tonal). Nod separat: doar fluxul lui.
 - Balon "Dynamic Range +x.x dB" la hover si la drag (apare si cand bubble-ul de editare e afisat); cursor sus/jos; gesturi host begin/end pe parametrii dynRange (undo/automatizare); commit la mouse up. Dublu-click pe marcaj: nimic. Alt+click: comportament vechi (bypass band).
 - Help EN+RO actualizat.
+
+## 13.12 10:40 - Curbe / umpleri de banda mai ieftine (UI)
+- Masuratoare: "curves + ribbons" ~112 ms/s (43 % din UI) dupa cache-ul de fundal.
+- `fillBand` / `curtainEdge` evaluau filtrul (`bandDbAt`) de 3 ori pe coloana, pe banda si pe stream, la fiecare paint. Acum citesc cache-ul existent `bandCurve` (calculat o singura data per schimbare de parametri) = fara evaluari de filtru in paint.
+- Pe grafice late (cols > 700) umplerea si marginea "curtain" folosesc fiecare a 2-a coloana (ultima coloana inclusa); aspectul ramane acelasi (umplere translucida, curbe line).
+- De remasurat in About > UI diagnostics: "graph: curves + ribbons".
+
+## 13.12 10:45 - Dynamic Range: autorange + sensibilitate inel
+- `targetRange()` include markerul Dynamic Range (gain + range, limitat +-30) al nodurilor dinamice selectate: scala afisata creste ca la un nod, markerul nu iese din grafic.
+- Inspector: inelul Dynamic Range (FGainKnob) tras cu dB/px = plaja afisata / kDragGainPx (ca gain-ul), Shift /6; era 285 px pe 60 dB.
+- GR pe inel: nu lipsea (eroare de observare), neschimbat.
+- Help EN + RO actualizat.
+
+## 13.12 10:50 - Tranzitii GPU <-> CPU la focus fara cadru negru
+- Reatasare GL (focus recapatat): `glScene()` cere acum `glFrameReady` = ~50 ms dupa primul cadru GL real (SpectrumGL `lastFrameMs`); pana atunci continua desenul pe CPU. Reset in attachGl / detachGl.
+- Detasare GL (focus pierdut): dupa `detach()` se face `repaint()` + `performAnyPendingRepaintsNow()` (cadru CPU sincron, nu in urmatoarea tura a buclei de mesaje). Nu in timpul inchiderii editorului.
+- Regula anti-crash neschimbata (GL se elibereaza la pierderea focusului).
+- De verificat in FL: nu mai apare cadrul negru la focus in / out; nicio dublare vizibila a spectrului in cele ~50 ms de dupa reatasare.

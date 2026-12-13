@@ -508,6 +508,15 @@ private:
         // boosts only: the deep roll-off of a cut must not force the maximum range (negative gains are covered by the band nodes below) }
         for (auto& b : bv) if (b.on && hasGain(b.type)) mx = std::max({ mx, (float) std::abs(b.tG), (float) std::abs(b.nG) });
         for (auto& b : bv) if (b.on && isCut(b.type)) mx = std::max(mx, (float) std::abs(cutNodeDb(b.q)));
+        // Dynamic Range marker of a selected dynamic node (gain + signed range, limited to +-30 dB): the display range follows it like it follows a node, so the marker never leaves the plot
+        for (int i = 0; i < kNumBands; ++i) {
+            const auto& b = bv[(size_t) i]; if (!b.on || !isMulti(i)) continue;
+            for (int st = 0; st < 2; ++st) {
+                if (!(st == 0 ? b.dTon : b.dNon)) continue;
+                const double gS = hasGain(b.type) ? (st == 0 ? b.tG : b.nG) : 0.0, rg = st == 0 ? b.rngT : b.rngN;
+                const double m = std::abs(std::clamp(gS + rg, -30.0, 30.0)); if (std::isfinite(m)) mx = std::max(mx, (float) m);
+            }
+        }
         // Pro-Q 4 behaviour (measured): the scale grows to the next tier when the value passes the current tier by ~8 % (3 dB -> at +3.24), and falls back
         // to the lower tier exactly when the value comes back to that tier (+3.0). Between the two the current tier stays: a small hysteresis, no flicker.
         while (rangeTier < 3 && mx > R[rangeTier] * 1.08f) ++rangeTier;
@@ -857,38 +866,47 @@ private:
         if (dashed) { juce::Path d; const float dl[2] = { 6.0f, 5.0f }; juce::PathStrokeType(lw).createDashedStroke(d, path, dl, 2); g.fillPath(d); }
         else g.strokePath(path, juce::PathStrokeType(lw, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
+    // band fills read the per-band response cache (bandCurve) instead of re-evaluating the filter three times per column; on wide plots every 2nd column is enough for a soft fill
+    template <typename F> void forBandCols(F&& fn) const {
+        const int st = cols > 700 ? 2 : 1;
+        for (int k = 0; k < cols; k += st) fn(k);
+        if (st > 1 && ((cols - 1) % st) != 0) fn(cols - 1);
+    }
     void fillBand(juce::Graphics& g, int i) {
         const auto& b = bv[(size_t) i]; const auto p = P(); const float z = yOf(0.0); const auto col = bandColour(i);
+        const bool hf = hfAnalog(); const double srate = sr(); const double lim = (double) curRange * 8.0;
         if (isCut(b.type)) {   // Pro-Q 4: a cut fills everything under its curve down to the bottom of the plot, fading downwards
+            const auto& cv = bandCurve(i, 0, b, hf, srate);
             SPath pa; pLine(pa, p.getX(), p.getBottom());
-            for (int k = 0; k < cols; ++k) pLine(pa, p.getX() + (float) k * kStep, std::min(p.getBottom(), yOf(std::clamp(bandDbAt(b, colF[(size_t) k], 0), -curRange * 8.0, curRange * 8.0))));
+            forBandCols([&](int k) { pLine(pa, p.getX() + (float) k * kStep, std::min(p.getBottom(), yOf(std::clamp((double) cv[(size_t) k], -lim, lim)))); });
             pLine(pa, p.getX() + (float) (cols - 1) * kStep, p.getBottom()); pa.closeSubPath();
             // "curtain" glass: translucent, ~20 % at the curve fading to ~2 % at the bottom, plus a luminous edge along the curve where it leaves the flat line
             const bool sel = isMulti(i); const float aTop = sel ? 0.24f : 0.20f;
             g.setGradientFill(juce::ColourGradient(col.withAlpha(aTop), 0.0f, std::min(z, p.getBottom() - 6.0f), col.withAlpha(0.02f), 0.0f, p.getBottom(), false)); g.fillPath(pa);
-            curtainEdge(g, b, col, 0); return;
+            curtainEdge(g, cv, col, 0); return;
         }
         for (int s = 0; s < 2; ++s) {
             if ((s == 0 && !prefs().showT) || (s == 1 && !prefs().showN) || (!hasGain(b.type) && s == 1)) continue;
+            const auto& cv = bandCurve(i, s, b, hf, srate);
             SPath pa; pLine(pa, p.getX(), z);
-            for (int k = 0; k < cols; ++k) pLine(pa, p.getX() + (float) k * kStep, yOf(std::clamp(bandDbAt(b, colF[(size_t) k], s), -curRange * 8.0, curRange * 8.0)));
+            float yFar = z; const float yNear = z;   // the curve's furthest point from the 0 dB line decides where the gradient is at full strength
+            forBandCols([&](int k) { const float yy = yOf(std::clamp((double) cv[(size_t) k], -lim, lim)); pLine(pa, p.getX() + (float) k * kStep, yy); if (std::abs(yy - z) > std::abs(yFar - z)) yFar = yy; });
             pLine(pa, p.getX() + (float) (cols - 1) * kStep, z); pa.closeSubPath();
             // "curtain" glass: ~20 % (selected ~24 %) next to the curve, fading to ~2 % towards the 0 dB line; Transient a little stronger than Tonal
             const float k = s == 0 ? 1.0f : 0.85f, aTop = (isMulti(i) ? 0.24f : 0.20f) * k;
-            float yFar = z, yNear = z;   // the curve's furthest point from the 0 dB line decides where the gradient is at full strength
-            for (int c2 = 0; c2 < cols; ++c2) { const float yy = yOf(std::clamp(bandDbAt(b, colF[(size_t) c2], s), -curRange * 8.0, curRange * 8.0)); if (std::abs(yy - z) > std::abs(yFar - z)) yFar = yy; }
             if (std::abs(yFar - yNear) < 2.0f) yFar = z - 2.0f;
             g.setGradientFill(juce::ColourGradient(col.withAlpha(aTop), 0.0f, yFar, col.withAlpha(0.02f), 0.0f, z, false)); g.fillPath(pa);
-            curtainEdge(g, b, col, s);
+            curtainEdge(g, cv, col, s);
         }
     }
     // luminous 1.6 px edge in the band colour, only where the curve differs from the 0 dB line
-    void curtainEdge(juce::Graphics& g, const BV& b, juce::Colour col, int s) {
-        const auto p = P(); const float z = yOf(0.0); bool open = false; juce::Path out;
-        for (int k = 0; k < cols; ++k) {
-            const float y = std::min(p.getBottom(), yOf(std::clamp(bandDbAt(b, colF[(size_t) k], s), -curRange * 8.0, curRange * 8.0))), x = p.getX() + (float) k * kStep;
+    void curtainEdge(juce::Graphics& g, const std::vector<float>& cv, juce::Colour col, int s) {
+        const auto p = P(); const float z = yOf(0.0); bool open = false; juce::Path out; const double lim = (double) curRange * 8.0;
+        forBandCols([&](int k) {
+            const float y = std::min(p.getBottom(), yOf(std::clamp((double) cv[(size_t) k], -lim, lim))), x = p.getX() + (float) k * kStep;
+            if (!finXY(x, y)) { open = false; return; }
             if (std::abs(y - z) > 0.8f) { if (!open) { out.startNewSubPath(x, y); open = true; } else out.lineTo(x, y); } else open = false;
-        }
+        });
         if (out.isEmpty()) return;
         g.setColour(col.withAlpha(s == 0 ? 0.5f : 0.4f)); g.strokePath(out, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }

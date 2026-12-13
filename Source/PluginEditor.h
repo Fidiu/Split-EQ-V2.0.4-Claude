@@ -92,6 +92,7 @@ private:
     bool building = false;              // build() or the destructor is tearing components down: timers / commits / callbacks must not touch them
     bool inCommit = false;              // commit() re-entrancy guard (a refresh must never trigger another commit)
     // OpenGL lifecycle (deferred attach, health check, crash sentinel)
+    bool glFrameReady = false; double glFirstFrameAt = 0.0;   // the scene counts as GL only ~50 ms after the first real GL frame (before that the CPU path keeps painting: no black flash on re-attach)
     bool glSuspended = false;           // GL detached because another window took the focus; re-attached when we get it back
     bool glToken = false;               // this editor owns the (single) GL context allowed per plugin DLL
     bool glWanted = false, glGaveUp = false; double showSince = 0.0, glHealthySince = 0.0;

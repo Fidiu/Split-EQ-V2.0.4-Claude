@@ -132,7 +132,7 @@ void FidiuSplitEQAudioProcessorEditor::attachGl() {
     glContext.setRenderer(this); glContext.setComponentPaintingEnabled(true); glContext.setContinuousRepainting(false);   // frames are requested by timerCallback (60 Hz, only while showing): no free-running render loop competing for the WGL driver with other plug-ins' contexts
     glContext.setMultisamplingEnabled(false); glContext.setSwapInterval(1);
     glContext.attachTo(*this);
-    glAttachedAt = juce::Time::getMillisecondCounterHiRes(); glHealthySince = 0.0; glAttached = glContext.isAttached();
+    glAttachedAt = juce::Time::getMillisecondCounterHiRes(); glHealthySince = 0.0; glAttached = glContext.isAttached(); glFrameReady = false; glFirstFrameAt = 0.0;
 }
 
 void FidiuSplitEQAudioProcessorEditor::detachGl() {
@@ -144,11 +144,15 @@ void FidiuSplitEQAudioProcessorEditor::detachGl() {
         glContext.detach();
     }
     glContext.setRenderer(nullptr);                  // only legal (and safe) once the render thread has stopped, i.e. AFTER detach()
-    glAttached = false; glHealthySince = 0.0;
+    glAttached = false; glHealthySince = 0.0; glFrameReady = false; glFirstFrameAt = 0.0;
     if (glToken) { glToken = false; sGlOwners.fetch_sub(1); }
     GlGuard::disarm();                               // a clean detach means the session did not crash
     if (plot) plot->glActive.store(false);
-    if (! building) repaint();
+    if (! building) {
+        repaint();
+        // GPU -> CPU: the CPU frame is painted right now (not on the next message-loop turn), so the window is never left without content after the context is gone
+        if (! isShuttingDown.load(std::memory_order_acquire)) if (auto* pe = getPeer()) pe->performAnyPendingRepaintsNow();
+    }
 }
 
 void FidiuSplitEQAudioProcessorEditor::serviceGl(double now) {
@@ -161,7 +165,7 @@ void FidiuSplitEQAudioProcessorEditor::serviceGl(double now) {
     if (glContext.isAttached() && glWanted) {
         const double last = gl->lastFrameMs.load();
         if (gl->failed.load() || (last <= 0.0 && now - glAttachedAt > 2500.0)) { glGaveUp = true; detachGl(); gl->failed.store(true); }
-        else if (last > 0.0) { if (glHealthySince <= 0.0) glHealthySince = now; if (now - glHealthySince > 6000.0) GlGuard::disarm(); }
+        else if (last > 0.0) { if (glFirstFrameAt <= 0.0) glFirstFrameAt = now; if (!glFrameReady && now - glFirstFrameAt >= 50.0) { glFrameReady = true; repaint(); } if (glHealthySince <= 0.0) glHealthySince = now; if (now - glHealthySince > 6000.0) GlGuard::disarm(); }
     }
     glAttached = glContext.isAttached();
 }
@@ -561,7 +565,7 @@ void FidiuSplitEQAudioProcessorEditor::layoutPanel() {
 }
 
 // ------------------------------------------------------------------------------------------------ painting
-bool FidiuSplitEQAudioProcessorEditor::glScene() const { return glAttached && glWanted && !gl->failed.load(); }
+bool FidiuSplitEQAudioProcessorEditor::glScene() const { return glAttached && glWanted && glFrameReady && !gl->failed.load(); }
 void FidiuSplitEQAudioProcessorEditor::paint(juce::Graphics& g) {
     static bool first = true; if (first) { first = false; fidiuTrace("editor first paint"); }
     if (!glScene()) g.fillAll(pal().page);

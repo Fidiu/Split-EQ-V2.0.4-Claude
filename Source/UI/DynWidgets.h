@@ -127,7 +127,7 @@ public:
         if (!dragging) return;
         const float d = (float) (lastY - e.y) * (e.mods.isShiftDown() ? kDragFine : 1.0f); lastY = e.y;
         const auto& P = activeParam(); const float old = P.get();
-        if (ringDrag) { accN = juce::jlimit(0.0f, 1.0f, accN + d / kDragNormPx); P.setNorm(accN); }
+        if (ringDrag) { accV = juce::jlimit(P.lo(), P.hi(), accV + d * gDisplayRange.load(std::memory_order_relaxed) / kDragGainPx); P.set(accV); }   // Dynamic Range: dB per pixel follows the display range, like the gain (and like the marker on the graph)
         else { accV = juce::jlimit(P.lo(), P.hi(), accV + d * gDisplayRange.load(std::memory_order_relaxed) / kDragGainPx); P.set(accV); }   // gain: dB per pixel follows the display range
         if (ringDrag) { if (cfg.onRangeChanged) cfg.onRangeChanged(P.get()); } else if (cfg.onGainChanged) cfg.onGainChanged(old, P.get());
     }
