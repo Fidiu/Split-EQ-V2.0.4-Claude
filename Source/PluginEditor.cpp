@@ -15,7 +15,7 @@ void FidiuSplitEQAudioProcessorEditor::Meters::tick() {
         else if (now - t[i] > 1800.0) hold[i] = juce::jmax(v[i], hold[i] - 20.0f * dt);          // peak hold frozen 1.8 s, then 20 dB/s
     }
     lastTick = now;
-    repaint();
+    if (++div >= every) { div = 0; repaint(); }
 }
 void FidiuSplitEQAudioProcessorEditor::Meters::paint(juce::Graphics& g) {
     fidiu::ui::pp::Scope _pp(fidiu::ui::pp::Meters);
@@ -627,6 +627,7 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
 // ------------------------------------------------------------------------------------------------ timer
 void FidiuSplitEQAudioProcessorEditor::timerCallback() {
     fidiu::ui::pp::Scope _ppT(fidiu::ui::pp::Timer);
+    if (fidiu::ui::pp::on()) fidiu::ui::pp::noteTick(juce::Time::getMillisecondCounterHiRes());
     if (building || isShuttingDown.load(std::memory_order_acquire)) return;
     { const double nowMs = juce::Time::getMillisecondCounterHiRes(); serviceGl(nowMs); watchFocus(nowMs); }
     if (!plot || !panelPtr || !meters) return;
@@ -641,6 +642,7 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
 
     proc.pushAnalyzeSpectrumFromUI();
     if (proc.smartAnalyze.consumeAutoReadyTrigger()) { proc.applySmartAnalyzeNow(true); commit(); panelPtr->rebind(); }
+    meters->every = plot->glActive.load() ? 1 : (plot->windowFocused.load(std::memory_order_relaxed) ? 2 : 4);   // the bars move by time (ballistics); with CPU painting a 60 Hz repaint dirties the whole window: 30 Hz with focus, 15 Hz without (GPU: unchanged)
     plot->tick(); meters->tick(); updateBubble();
     { const bool any = plot->anyPlaced(); if (hadBands && !any) closeFloating(); hadBands = any; }   // last band deleted / Reset / Default preset: nothing stays open
     // the scene was just published by plot->tick(): ask for exactly one GL frame per timer tick (60 Hz), and only while the editor is really on screen

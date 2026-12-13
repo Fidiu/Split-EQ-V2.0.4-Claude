@@ -43,7 +43,7 @@ private:
         void paint(juce::Graphics& g) override { fidiu::ui::pp::Scope _pp(fidiu::ui::pp::Root); ed.paintRoot(g); }
     };
     struct Meters : juce::Component {
-        FidiuSplitEQAudioProcessor& p; float v[4] = {}, hold[4] = {}; double t[4] = {}; double lastTick = 0.0; float mapY = 34.0f, mapH = 800.0f;
+        FidiuSplitEQAudioProcessor& p; float v[4] = {}, hold[4] = {}; double t[4] = {}; double lastTick = 0.0; int div = 0, every = 2; float mapY = 34.0f, mapH = 800.0f;
         explicit Meters(FidiuSplitEQAudioProcessor& pr) : p(pr) { setOpaque(false); }
         void tick();
         void paint(juce::Graphics& g) override;

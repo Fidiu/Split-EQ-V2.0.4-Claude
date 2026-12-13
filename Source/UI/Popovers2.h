@@ -221,6 +221,7 @@ public:
                         "   graph: background + grid (cached)", "   graph: cursor read-out + glow", "   graph: spectrum fills", "   graph: curves + ribbons", "   graph: nodes", "   graph: pre-spectrum fills", "      curves: band fills (curtain)", "      curves: main curve + forks", "      curves: dynamic ribbons" };
                     juce::String t = tr("Message-thread jobs of this editor (while this tab is open). avg / peak ms, count per second, busy ms per second.", "Lucr\304\203ri pe thread-ul principal ale acestui editor (c\303\242t timp tabul e deschis). medie / peak ms, apeluri pe secund\304\203, ms ocupate pe secund\304\203.");
                     t << "\nState: " << (fidiu::ui::pp::stGpu() ? "GPU" : "CPU") << ",  " << (fidiu::ui::pp::stFocus() ? "focus: yes" : "focus: NO") << ",  repaint every " << fidiu::ui::pp::stEvery() << " timer ticks";
+                    t << "\nUI timer gap (last second): avg " << juce::String(fidiu::ui::pp::gap().shownAvg, 1) << " ms,  max " << juce::String(fidiu::ui::pp::gap().shownMax, 0) << " ms  (60 Hz = 16.7 ms)";
                     double busy = 0.0;
                     for (int k = 0; k < fidiu::ui::pp::kCount; ++k) {
                         t << "\n" << nm[k] << ": " << juce::String(st[k].ema, 1) << " / " << juce::String(st[k].peak, 1) << " ms,  " << st[k].fps << "/s,  " << juce::String(st[k].busyMs, 0) << " ms/s";

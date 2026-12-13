@@ -786,3 +786,9 @@ Decizii:
 - Spectru: pe grafice late (cols > 700) G = 3 coloane pe punct (era 2), cu "Animatii reduse" G = 4; varfurile raman (max pe grup). Estimat spectru ~8 -> ~5 ms.
 - Varianta amanata: umplere estompata la ~35 % din inaltime (schimba look-ul); plafon ~6 fps fara focus.
 - De verificat in clipul urmator (focus pe FL, About deschis): linia State, cate cadre/s, daca "focus: NO" apare cand plugin-ul nu are focus.
+
+## 13.12 14:05 - Metre mai rare pe CPU + pauza intre tick-uri UI in About
+- Clip 11:46 (CPU, About, fara banda selectata): cu focus "repaint every 3", Graph 7,4 ms x 32/s, UI 36 %; fara focus "every 5", Graph 5,5-6,3 ms x 25-27/s, UI 27-32 %; spectru 3,3-4,4 ms (era 7,7-9,6); curbe 1,6-2,2 ms. Detectarea focusului functioneaza.
+- Observatie: Root paint 58/s si Graph 25-27/s fara focus (asteptat ~11/s): metrele (58 Hz) murdaresc fereastra. `Meters::every`: repaint la fiecare tick pe GPU, la al 2-lea cu focus pe CPU, la al 4-lea fara focus; baleiajul ramane pe timp (nu pe tick).
+- About > UI: "UI timer gap (last second): avg / max ms" (pp::noteTick in timerCallback). Daca max e mic cat imaginea FL scade la ~5 fps, cauza e in afara pluginului.
+- Vizibil in clip: fps-ul ferestrei scade 22 -> 5 pe parcurs, in pas cu metrele FL, desi contoarele noastre sunt constante (tick 58/s). De comparat cu un clip de control cu editorul inchis.
