@@ -14,7 +14,7 @@ struct UiPrefs {
     bool piano = false;
     bool reducedAnim = false;   // 'Reduced animations': no live gain-reduction animation (node arcs, dynamic ribbons), no cursor glow, coarser spectrum
     bool freeze = false;
-    bool anPeak = true;         // peak-hold line on the main analyzer curve (hold 1.8 s, then falls 20 dB/s)
+    bool anPeak = false;        // peak-hold line on the main analyzer curve (hold 1.8 s, then falls 20 dB/s)
     float tilt = 4.5f;          // analyzer tilt dB/oct
     int uiScalePct = 0;         // interface scale: 0 = Auto (from the display's usable height), else 100..200 %
     bool autoRange = true;      // Auto-Adjust Display Range (Pro-Q): a fixed range expands while a band goes past it

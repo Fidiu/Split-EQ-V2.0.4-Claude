@@ -912,3 +912,28 @@ Decizii:
 - Serie de timp din clip (30 fps, coloana 77 Hz): valea kick+bas la Pro-Q oscileaza 5 <-> 22 dB odata cu kick-ul (nivelul la 77 Hz: -39 ... -58 dB, cade ~19 dB in <0.4 s), la noi 7 <-> 10 dB (nivel -42 ... -50). Cocoasele 56/105 Hz: Pro-Q aproape stabile (±2 dB), noi ±3-4 dB. Concluzie: diferenta e RASPUNSUL IN TIMP (caderea), nu nivelul mediu. Masuratorile statice dintr-un singur cadru erau inselatoare (Pro-Q varia 8 <-> 23 dB).
 - Implementat (SpectrumAnalyzer.h, upd()): `kLowGapFall = 2.0` 1/s - sub 200 Hz (zero de la 600 Hz) caderea afisata are in plus un termen proportional cu distanta pana la tinta (cade repede initial, incet aproape de tinta), pe langa dB/s constant. Asteptat: la 19 dB distanta ~ +38 dB/s.
 - De revizuit dupa test: kLowDbAvg (0.5) si kLowValleyKeep (0.3) pot fi readuse spre valori mai mari daca valea devine prea adanca/instabila.
+
+## 13.12 22:30 - Clipuri peak hold ON/OFF (build #148): ipoteza confirmata, reglaj
+- Cu peak hold OFF curba live are swing kick la 77/105 Hz = 24/30 dB (Pro-Q 27/30); cu ON doar 5/3 dB => masuratorile anterioare erau linia de peak hold.
+- Ramas la curba live: mediana vaii cu 5-8 dB mai jos decat Pro-Q; ton stabil 56 Hz oscileaza 6 dB (Pro-Q 2); podea <20 Hz ~-91 dB (Pro-Q -76); treapta ~300 Hz.
+- Implementat: `anPeak` implicit false (UiPrefs.h; setarea salvata anterior ramane); `kLowGapFall` 2.0 -> 0.7; `kLowDbAvg` 0.5 -> 0.25; `kLowValleyKeep` ramane 0.3. De retestat: segment 131-165 s, peak hold OFF.
+
+## 13.12 22:50 - Test: fara netezire in frecventa sub 150 Hz (build #150)
+- Verificat in cod: hop analiza = 21 ms (suprapunere ~8x pe fereastra de 8192), throttle 90 ms neapelat => pasul nu explica ondulatia basului (6 dB la noi vs 2-3 la Pro-Q) si nici valea mai adanca. GPU vs CPU: valori identice (render nu influenteaza); #149 confirmat de utilizator, efect mic al kLowGapFall 0.7 / kLowDbAvg 0.25.
+- Implementat (SpectrumAnalyzer.h, noiseComp): `kLowSmoothOff = 1.0` - netezirea in frecventa (media locala spre avgDb) oprita la <=150 Hz, scade liniar (log) la 0 la 300 Hz; calibrarea de nivel (`raise`, kNoiseCompDb) si cea pentru tonuri pure raman. 0 = ca inainte.
+- De retestat: segment 131-165 s, peak hold OFF; tinta: swing bas 56 Hz ~2-3 dB, valea mai aproape de Pro-Q. Daca nu schimba nimic => ondularea e in spectrul brut / upd(). Daca strica zgomotul roz sub 150 Hz => revenim la 0 sau valoare intermediara.
+
+## 13.12 23:05 - Clip #150 (fara netezire <150 Hz): fara efect => revenire + "fusta" vârfurilor
+- #150 ~ #148/#149: bas 56 Hz swing 5.6 vs 6.3 (Pro-Q 2.4); vale bas 77 Hz -57.3 vs Pro-Q -50.5. Netezirea in frecventa nu e cauza.
+- Revenit la 0: `kLowSmoothOff`, `kLowGapFall`, `kLowDbAvg` (nu ajutau; media in dB cobora si medianele kick-ului cu cativa dB). `kLowValleyKeep` ramane 0.3.
+- Implementat: `lowSkirt()` (SpectrumAnalyzer.h) pe curba principala Pre/Post, dupa noiseComp/bridgeValleys: flancurile unui ton sunt tinute la (ton - 8 dB - 0.6 dB/Hz*d) in +-40 Hz; plin sub 300 Hz, zero de la 600 Hz; `kLowSkirtOn = 0` il opreste. Tinta: bas singur, 77 Hz ~ -50 (acum -57), 105 Hz ~ -38 (acum -42).
+- Ne-rezolvat: ondulatia basului 56 Hz (5-6 dB vs 2), nivel mediu kick (-4..-5 dB fata de Pro-Q la 56/77/105 Hz) - timp/atac-cadere, nu leakage; de masurat separat.
+
+## 13.12 23:15 - lowSkirt nu avea efect (clip #151): corectat
+- Clip #151 (confirmat pe GitHub): bas 77 Hz tot -58.5 (asteptat ~-51). Cauza: coloanele "cut" din noiseComp (skirt de lob lateral, coborate spre -130 dB) erau excluse de conditia `v0 > -100` din `lowSkirt()`. Conditia inlocuita cu `best > -100` (flancul se ridica doar daca tonul-sursa e real). Build urmator: #152.
+
+## 13.12 23:20 - Marcaj de build in Help
+- Help -> sectiunea "Fidiu Split EQ": a doua linie "Build: <data> <ora> (UTC, compile time)" din `__DATE__`/`__TIME__` (ora compilarii pe GitHub, UTC; +2 h fata de Romania). Dovada sigura ca rulezi ultimul build.
+
+## 13.12 23:35 - Marcajul de build pe aceeasi linie
+- Linia "Build: ..." cu `\n` nu aparea in About (cardul are inaltime pentru o singura linie; posibil taiata). Acum: "Version 2.0.4 - by Fidiu Audio.  |  Build <data> <ora> UTC" pe o linie (se infasoara singura). Test izolat al `lowSkirt()` (harness /tmp/t/sk.cpp): ton -30 dB la 56 Hz => flanc ~-51 dB la 77 Hz, deci logica e corecta; daca in FL tot nu apare efectul, cauza e in alta parte a lantului.

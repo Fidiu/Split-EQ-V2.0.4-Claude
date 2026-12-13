@@ -209,7 +209,7 @@ public:
                 { "Ctrl/Cmd + wheel (Help)", "Make the Help text smaller / larger", "Mic\310\231oreaz\304\203 / m\304\203re\310\231te textul din Help" } };
             for (auto& k : ks) body.add("", k.k, juce::String::fromUTF8(prefs().ro ? k.ro : k.en));
         } else {
-            body.add("", "Fidiu Split EQ", tr("Version 2.0.4  -  by Fidiu Audio.", "Versiunea 2.0.4  -  de Fidiu Audio."));
+            body.add("", "Fidiu Split EQ", tr("Version 2.0.4  -  by Fidiu Audio.", "Versiunea 2.0.4  -  de Fidiu Audio.") + juce::String("  |  Build ") + juce::String(__DATE__) + " " + juce::String(__TIME__) + " UTC");
             body.add("", tr("Presets", "Preseturi"), juce::String((int) fidiu::getFactoryPresets().size()) + tr(" factory presets (including Templates Flat 5 / 6 / 7) plus your own user presets.", " preseturi din f\303\242brica (inclusiv Templates Flat 5 / 6 / 7) \310\231i preseturile tale.") );
             body.add("", tr("Format", "Format"), tr("VST3, 24 bands, each with a Transient and a Tonal stream.", "VST3, 24 de benzi, fiecare cu flux Transient \310\231i Tonal."));
             if (procPtr != nullptr) {
