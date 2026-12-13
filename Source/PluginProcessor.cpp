@@ -942,7 +942,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
     if (outCh < 2 || inCh < 1) return;
     const bool prof = profOn.load(std::memory_order_relaxed);
     const juce::int64 profT0 = prof ? juce::Time::getHighResolutionTicks() : 0;
-    juce::int64 profPt = profT0; double profAcc[5] = { 0, 0, 0, 0, 0 };
+    juce::int64 profPt = profT0; double profAcc[6] = { 0, 0, 0, 0, 0, 0 };
     auto lap = [&](int k) { if (prof) { const auto t = juce::Time::getHighResolutionTicks(); profAcc[k] += (double) (t - profPt); profPt = t; } };
 
     const int inIdxL  = getChannelIndexInProcessBlockBuffer(true, 0, 0);
@@ -1194,6 +1194,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         return (x >= 0.0) ? soft : -soft;
     };
 
+    lap(5);   // end of the per-block setup (parameter reads, band configure, solo flags, ...)
     for (int n = 0; n < numSamples; ++n) {
         const double inL = std::isfinite(inPtrL[n]) ? inPtrL[n] : 0.0;
         const double inR = std::isfinite(inPtrR[n]) ? inPtrR[n] : 0.0;
@@ -1368,7 +1369,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         const float a = 0.08f;   // smoothing over ~12 blocks
         auto put = [&](int k, double us) { const float o = profUs[(size_t) k].load(std::memory_order_relaxed); profUs[(size_t) k].store(o + a * ((float) us - o), std::memory_order_relaxed); };
         const double total = (double) (juce::Time::getHighResolutionTicks() - profT0) * toUs;
-        put(0, total); for (int k = 0; k < 5; ++k) put(k + 1, profAcc[k] * toUs);
+        put(0, total); for (int k = 0; k < 5; ++k) put(k + 1, profAcc[k] * toUs); put(7, profAcc[5] * toUs);
         const float pk = profUs[6].load(std::memory_order_relaxed);
         profUs[6].store(std::max((float) total, pk * 0.995f), std::memory_order_relaxed);   // peak, slow decay
         profBlock.store(numSamples, std::memory_order_relaxed);

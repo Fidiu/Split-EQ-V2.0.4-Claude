@@ -212,7 +212,7 @@ public:
                 const double budget = nb > 0 ? 1.0e6 * nb / juce::jmax(1.0, procPtr->getSampleRate()) : 0.0;
                 body.add("", tr("CPU (diagnostics)", "CPU (diagnostic)"),
                     tr("Audio time per block (smoothed), measured while this tab is open.\nTotal ", "Timp audio pe bloc (mediat), m\304\203surat c\303\242t timp tabul e deschis.\nTotal ") + f(0) + "  (peak " + f(6) + ",  " + tr("budget ", "buget ") + juce::String(budget, 0) + " us,  " + juce::String(nb) + " smp)"
-                    + "\nSplit + analyze: " + f(1) + "\nGlobal Dynamics: " + f(2) + "\nBands: " + f(3) + "\nLinear Phase: " + f(4) + "\nMix / output / analyzer feed: " + f(5));
+                    + "\nBlock setup (once per block): " + f(7) + "\nSplit + analyze (per sample): " + f(1) + "\nGlobal Dynamics: " + f(2) + "\nBands: " + f(3) + "\nLinear Phase: " + f(4) + "\nMix / output / analyzer feed: " + f(5));
             }
         }
         body.layoutFor(view.getMaximumVisibleWidth() > 0 ? view.getMaximumVisibleWidth() : kW - 28);

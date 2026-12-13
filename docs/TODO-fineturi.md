@@ -705,3 +705,7 @@ Decizii:
 
 ## 13.12 07:50 - Contor CPU in Help > About
 - Cat timp tabul About e deschis, procesorul masoara timpul pe bloc (total, split+analyze, Global Dynamics, benzi, Linear Phase, mix/output/analizor) + peak + buget. Activ doar cu tabul deschis (cost zero in rest). Refresh 3x/s. Nu e compilat ca plugin; doar verificat sintactic.
+
+## 13.12 08:05 - Contor CPU: etapa "Block setup" separata
+- Primul clip din FL a aratat blocuri de 18 esantioane (buget 375 us): Total 91 us, Split+analyze 28, Bands 49, Global 6, LP 2, Mix 5.5. "Split+analyze" continea si pregatirea blocului (citiri param, configure pe 24 benzi) -> acum etapa separata "Block setup".
+- Urmeaza: daca setup domina, sarit configure/citiri cand parametrii nu s-au schimbat (cheie per banda).
