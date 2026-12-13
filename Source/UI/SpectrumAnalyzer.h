@@ -114,6 +114,9 @@ private:
     static constexpr float kNoiseCompDb = 8.0f, kNoiseCompHiDb = 0.0f; static constexpr int kNoiseCompHalf = 8;
     // Noise-only smoothing (Pro-Q 4 stays 'creamy' on pink noise even at Resolution = Maximum while its tones stay 3 px sharp): noise-like columns are blended (dB domain, so the calibrated
     // level does not move) toward the mean of +-kNoiseSmoothHalf neighbours. Asymmetric (Pro-Q 4 look: a calm baseline with 'bubbles' pushing up): columns under the local dB-average (valleys) are pulled up by kNoiseSmoothValley, columns over it (noise peaks) only by kNoiseSmoothPeak. 0 = off, 1 = full. Tones (prominent columns) are untouched.
+    // Low end temporal mean (clip vs Pro-Q 4, kick + bass): a power-domain mean lets a short event (the sweep of a kick through 80 Hz) fill the valley between two low peaks for the whole average,
+    // Pro-Q 4 keeps such valleys deep (up to ~23 dB). Below 150 Hz the main curve is therefore averaged in the dB domain (geometric mean), fading to the power mean at 300 Hz; 0 = off (as before), 1 = full.
+    static constexpr float kLowDbAvg = 1.0f;
     static constexpr float kLowValleyKeep = 0.05f;   // share of the valley pull-up that is kept for real dips below 120 Hz (1 = as before, lower = deeper valleys between low peaks)
     static constexpr float kNoiseSmoothValley = 0.95f, kNoiseSmoothValleyBig = 0.7f, kNoiseSmoothGrain = 0.92f, kNoiseSmoothPeak = 0.35f;   // grain (< 2 dB off the local average): removed almost fully; bubbles (>= 5 dB): peaks keep 65 %, valleys 30 % static constexpr int kNoiseSmoothHalf = 9, kNoiseSmoothMax = 40;
     // Window leakage gate: anything more than kLeakDb below the strongest column within +-kLeakHalf columns is window side-lobe skirt, not signal (Pro-Q 4 shows none): cut to the floor.
@@ -258,6 +261,7 @@ private:
     }
     std::array<float, kFftWin> histPre{}, histPost{}; FineArr workFPre{}, workFPost{}, peakF{}; std::array<float, kFine> peakHold{};   // peakHold: seconds left before a peak starts to fall
     std::array<float, kFine> emaPre{}, emaPost{}; bool emaPPInit = false;   // power-domain EMA of the clean Pre / Post frames
+    std::array<float, kFine> dbPre{}, dbPost{};   // dB-domain EMA of the same frames (used below 300 Hz, see kLowDbAvg)
     std::array<float, kFine> avgPT{}, avgPN{}; bool avgInit = false;   // linear-power running average of the fine frames (calms noise-like regions)
     std::array<float, kFft> fineA{}, fineB{};
 
@@ -492,11 +496,15 @@ private:
                         // temporal smoothing in the POWER domain, tau ~50 ms (attack of the main curve; no jitter from the FFT window phase). The release is not touched here:
                         // the dB-domain fall (34 dB/s) in upd() is far slower than this filter, so it alone sets the decay.
                         {
-                            const float a = emaPPInit ? coef(50.0) : 1.0f; emaPPInit = true;
+                            const float a = emaPPInit ? coef(50.0) : 1.0f; const bool emaPPInitDb = emaPPInit; emaPPInit = true;
                             for (size_t i = 0; i < kFine; ++i) {
                                 const float pp = std::exp(juce::jlimit(-160.0f, 20.0f, fin(fp[i], -160.0f)) * 0.230258509f), pq = std::exp(juce::jlimit(-160.0f, 20.0f, fin(fq[i], -160.0f)) * 0.230258509f);
                                 emaPre[i] = fin(emaPre[i] + (pp - emaPre[i]) * a, 1e-16f); emaPost[i] = fin(emaPost[i] + (pq - emaPost[i]) * a, 1e-16f);
-                                fp[i] = std::log(std::max(emaPre[i], 1e-16f)) * 4.34294482f; fq[i] = std::log(std::max(emaPost[i], 1e-16f)) * 4.34294482f;
+                                const float dp = juce::jlimit(-160.0f, 20.0f, fin(fp[i], -160.0f)), dq = juce::jlimit(-160.0f, 20.0f, fin(fq[i], -160.0f));
+                                dbPre[i] = emaPPInitDb ? dbPre[i] + (dp - dbPre[i]) * a : dp; dbPost[i] = emaPPInitDb ? dbPost[i] + (dq - dbPost[i]) * a : dq;
+                                const float lw = kLowDbAvg * juce::jlimit(0.0f, 1.0f, 1.0f - std::log2(std::max(10.0f, fineF[i]) / 150.0f));   // 1 up to 150 Hz, 0 from 300 Hz
+                                const float pPow = std::log(std::max(emaPre[i], 1e-16f)) * 4.34294482f, qPow = std::log(std::max(emaPost[i], 1e-16f)) * 4.34294482f;
+                                fp[i] = pPow + (std::min(dbPre[i], pPow) - pPow) * lw; fq[i] = qPow + (std::min(dbPost[i], qPow) - qPow) * lw;   // never above the power mean (the dB mean is <= it by Jensen, min() only guards rounding)
                             }
                         }
                         upd(workFPre, fp); upd(workFPost, fq);   // raw frames: no 130 ms averaging on the clean Pre / Post curves

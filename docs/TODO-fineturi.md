@@ -896,3 +896,9 @@ Decizii:
 - Masurat manual pe cadrul t=14 s (kick+bas sintetice): noi ~4.7 dB adancime a vaii (inainte 3.6), Pro-Q ~6.7 dB (±1 dB). Cocoasele Pro-Q sunt si mai late (~35 %) si de aceeasi inaltime; a noastra la 110 Hz e ~2 dB mai jos decat cea de la 55 Hz.
 - Ajustat: kLowValleyKeep 0.3 -> 0.05 (aproape fara umplere a vailor reale sub 120 Hz). Asteptat: ~5.7-6 dB. De testat din nou cu acelasi clip.
 - Ramase: latimea cocoaselor (rezolutie joasa), egalizarea inaltimii armonicii de 110 Hz, coada HF / peak fals 18 kHz, normalizare zgomot.
+
+## 13.12 21:45 - Clip nou (kLowValleyKeep 0.05): valea 23 dB la Pro-Q vs ~4 dB la noi; experiment media in dB
+- Cadru t=16 s (kick+bas sintetice, Pro-Q vs noi): valea intre ~56 Hz si ~105 Hz = ~23 dB la Pro-Q, ~4 dB la noi (masurat manual, ±2 dB). La t=14 s Pro-Q avea ~6,7 dB => valea Pro-Q variaza in timp cu atacul kick-ului; a noastra ramane ~4-5 dB mereu. Concluzie: nu e netezire in frecventa, e mediere/decadere in timp. (Extragerea automata din clip a esuat; neconfirmat numeric.)
+- Implementat (SpectrumAnalyzer.h): `kLowDbAvg = 1.0` - curba principala (Pre/Post) mediata in domeniul dB (media geometrica, EMA 50 ms) sub 150 Hz, treptat spre media de putere la 300 Hz (`dbPre/dbPost`). Un eveniment scurt (kick prin 80 Hz) nu mai umple valea. 0 = dezactivat.
+- Efecte posibile: nivelul zgomotului roz sub 150 Hz poate scadea cativa dB (media dB < media de putere) -> daca da, se recalibreaza anchorele `ay` pentru <300 Hz.
+- Suspect secundar (neimplementat): decaderea lenta in dB (kDecayDbPerSec ~34 dB/s) in `upd()` tine valea ridicata intre lovituri; poate fi nevoie de decadere mai rapida in joase.
