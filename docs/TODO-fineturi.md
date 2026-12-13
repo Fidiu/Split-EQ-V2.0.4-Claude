@@ -937,3 +937,7 @@ Decizii:
 
 ## 13.12 23:35 - Marcajul de build pe aceeasi linie
 - Linia "Build: ..." cu `\n` nu aparea in About (cardul are inaltime pentru o singura linie; posibil taiata). Acum: "Version 2.0.4 - by Fidiu Audio.  |  Build <data> <ora> UTC" pe o linie (se infasoara singura). Test izolat al `lowSkirt()` (harness /tmp/t/sk.cpp): ton -30 dB la 56 Hz => flanc ~-51 dB la 77 Hz, deci logica e corecta; daca in FL tot nu apare efectul, cauza e in alta parte a lantului.
+
+## 13.12 23:50 - Clip #153 (lowSkirt activ, 8 dB + 0.6 dB/Hz): prea puternic, reglat
+- Bas 77 Hz: -58.2 -> -47.2 (Pro-Q -50.2): efectul exista. Dar kick: 77 Hz -54.9 -> -37.7 (Pro-Q -49.9), 105 Hz -58.2 -> -35.6 (Pro-Q -50.7), swing 24-29 -> ~7 (Pro-Q 27-30): fusta de -8 dB lipea vaile kick-ului. Kick+bas 77: -50.9 -> -40.6 (Pro-Q -44.8).
+- Reglat: `kLowSkirt0Db` 8 -> 4 si `kLowSkirtDbPerHz` 0.6 -> 0.8 (flanc la 21 Hz sub ton: -20.8 dB; la 10 Hz: -12; asteptat: bas 77 Hz ~ -50.8, kick fara lipire).
