@@ -896,6 +896,10 @@ public:
             envEnergyTonal *= 0.99;
             smoothTransDynDb *= 0.95;
             smoothTonalDynDb *= 0.95;
+            if (envEnergyTrans < 1.0e-20) envEnergyTrans = 0.0;      // no denormal tail while the band is off
+            if (envEnergyTonal < 1.0e-20) envEnergyTonal = 0.0;
+            if (std::abs(smoothTransDynDb) < 1.0e-9) smoothTransDynDb = 0.0;
+            if (std::abs(smoothTonalDynDb) < 1.0e-9) smoothTonalDynDb = 0.0;
             lastTransGainDeltaDb = smoothTransDynDb;
             lastTonalGainDeltaDb = smoothTonalDynDb;
             // Snap topology silently while completely faded out
@@ -1053,8 +1057,9 @@ public:
             const bool shapeMoved = std::abs(smoothLogFreq - lastCoeffLogFreq) > 1e-6
                 || std::abs(smoothQ - lastCoeffQ) > 1e-5
                 || (analogMatchedHF != lastCoeffAnalogHF);
-            const bool transMoved = std::abs(effTransGain - lastCoeffTransGain) > 1e-3;
-            const bool tonalMoved = std::abs(effTonalGain - lastCoeffTonalGain) > 1e-3;
+            const bool gainSlot = shapeMoved || ((subBlockCounter >> 3) & 3) == 0;   // gain-only (dynamics) changes: every 32 samples is plenty for the 2 ms GR smoother
+            const bool transMoved = gainSlot && std::abs(effTransGain - lastCoeffTransGain) > 1e-3;
+            const bool tonalMoved = gainSlot && std::abs(effTonalGain - lastCoeffTonalGain) > 1e-3;
             if (shapeMoved || transMoved || tonalMoved) {
                 updateFiltersNow(shapeMoved, shapeMoved || transMoved, shapeMoved || tonalMoved);
                 if (shapeMoved && (std::abs(smoothLogFreq - lastSoloLogFreq) > 1e-5 || std::abs(smoothQ - lastSoloQ) > 1e-4)) {

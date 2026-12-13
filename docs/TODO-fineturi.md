@@ -690,3 +690,9 @@ Decizii:
 - A: dinamica benzilor: fara sqrt in detector (10*log10(E)); actualizarea coeficientilor doar pentru fluxul ale carui gain s-a schimbat (Transient/Tonal separat, imagine/freq doar la schimbare de freq/Q), prag 1e-3 dB. Benchmark izolat: 24 benzi dinamice 107% -> 18% dintr-un nucleu (panta mica), 200% -> 33% (panta mare).
 - C: analizorul de spectru se opreste (setActive false) cand editorul e ascuns.
 - Ramas: B (reproiectare kernel Linear Phase pe mai multe blocuri / alt thread), contor de timp pe bloc in About/Diagnostics.
+
+## 12.12 23:59 - Optimizare audio, runda 2 (dupa clip FL Performance monitor)
+- Clip FL (2 benzi, 1 dinamica): Split EQ 1.7-3.4 % vs Pro-Q 4 0.1-0.3 %. Cost constant (Peak ~ Time), fara spike-uri.
+- Actualizarea coeficientilor la modificari doar de gain (dinamica): la 32 esantioane (inainte 8). Flush denormal pe benzile dezactivate.
+- Benchmark izolat, 2 benzi (1 dinamica): ~1.4 % nucleu; 24 benzi dezactivate ~0.5 %; banda dinamica ~0.6 %. Costul ramas e distribuit (detector log10, biquad double, bucla pe 24 benzi).
+- Idei ramase: biquad float/SIMD, detector decimat 1:2-1:4, sarit complet benzile dezactivate dupa fade, Linear Phase B.
