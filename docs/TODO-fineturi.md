@@ -884,3 +884,10 @@ Decizii:
 - Hover pe un nod (< 16 px) retrage Grab-ul temporar (nu si cel permanent); revine dupa pauza obisnuita (+700 ms cooldown).
 - Frecventa de la cursor pe randul axei exista deja (chip "1.68 kHz"); textul cu dB din bara de jos neschimbat.
 - Help EN+RO actualizat. Netestat in FL (nu s-a compilat pluginul, doar sintaxa).
+
+## 13.12 21:05 - Analiza clipului cu semnale de test (Pro-Q 4 vs Split EQ) + prima corectie
+- Clip: Fidiu-semnale-test-analizor.wav (167 s) rulat prin ambele; curbe extrase din cadre (marja ~±2 dB).
+- Potrivit: nivel sinus 1 kHz (-18,8 vs -18,2 dB) si 10 kHz (-7,5 vs -6,9); latime peak sinus 40/60/100 Hz comparabila (noi putin mai inguste); 100+120 Hz rezolvat la ambele (noi ceva mai bine); 50+60 Hz nerezolvat la ambele.
+- Diferente: (1) kick+bas suprapuse: valea dintre 55 Hz si armonica 110 Hz ~3,6 dB la noi vs ~6,6 dB la Pro-Q; (2) coada de HF la semnale sintetice foarte slabe: la noi cade pe la ~21 kHz (gate la nivel mic), la Pro-Q continua pana la margine - probabil nu conteaza pe muzica; (3) sinus 18 kHz: la noi mai lat + un peak fals mic (~-55 dB) in stanga; (4) zgomot alb: estimare grosiera +3..5 dB la HF si -2 dB la 1 kHz fata de Pro-Q, NECONFIRMAT.
+- Modificat (SpectrumAnalyzer.h, noiseComp): `kLowValleyKeep = 0.3` - sub 120 Hz (pana la 0 efect la 300 Hz) vaile reale (sgs) sunt trase in sus cu doar 30 % din forta de inainte, ca valea dintre doua peak-uri joase sa ramana adanca. Granul de pixel ramane netezit. Netestat in FL; daca e prea/putin, se regleaza constanta (1 = ca inainte).
+- De facut: (b) coada HF / peak fals 18 kHz, (c) normalizare zgomot - dupa masuratori mai atente.

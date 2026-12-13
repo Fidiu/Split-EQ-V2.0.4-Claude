@@ -114,6 +114,7 @@ private:
     static constexpr float kNoiseCompDb = 8.0f, kNoiseCompHiDb = 0.0f; static constexpr int kNoiseCompHalf = 8;
     // Noise-only smoothing (Pro-Q 4 stays 'creamy' on pink noise even at Resolution = Maximum while its tones stay 3 px sharp): noise-like columns are blended (dB domain, so the calibrated
     // level does not move) toward the mean of +-kNoiseSmoothHalf neighbours. Asymmetric (Pro-Q 4 look: a calm baseline with 'bubbles' pushing up): columns under the local dB-average (valleys) are pulled up by kNoiseSmoothValley, columns over it (noise peaks) only by kNoiseSmoothPeak. 0 = off, 1 = full. Tones (prominent columns) are untouched.
+    static constexpr float kLowValleyKeep = 0.3f;   // share of the valley pull-up that is kept for real dips below 120 Hz (1 = as before, lower = deeper valleys between low peaks)
     static constexpr float kNoiseSmoothValley = 0.95f, kNoiseSmoothValleyBig = 0.7f, kNoiseSmoothGrain = 0.92f, kNoiseSmoothPeak = 0.35f;   // grain (< 2 dB off the local average): removed almost fully; bubbles (>= 5 dB): peaks keep 65 %, valleys 30 % static constexpr int kNoiseSmoothHalf = 9, kNoiseSmoothMax = 40;
     // Window leakage gate: anything more than kLeakDb below the strongest column within +-kLeakHalf columns is window side-lobe skirt, not signal (Pro-Q 4 shows none): cut to the floor.
     static constexpr float kLeakDb = 76.0f, kLeakSkirtDbPerCol = 12.0f; static constexpr int kLeakHalf = 48;   // the skirt continues the flank of the peak down to the floor at kLeakSkirtDbPerCol (the needle keeps both flank lines, like Pro-Q 4), instead of stopping
@@ -175,7 +176,10 @@ private:
             // but sits tens of dB over its dB-average). Noise peaks stay under ~8-12 dB; >= 16 dB = tone, untouched (lower threshold = more detail kept on music).
             const float dev = v - avgDb, t2 = juce::jlimit(0.0f, 1.0f, (dev - 8.0f) / 8.0f), tone2 = t2 * t2 * (3.0f - 2.0f * t2);
             const float sg = juce::jlimit(0.0f, 1.0f, (std::fabs(dev) - 2.0f) / 3.0f), sgs = sg * sg * (3.0f - 2.0f * sg);   // 0 = pixel grain, 1 = a real bubble / dip
-            const float str = dev < 0.0f ? kNoiseSmoothValley + (kNoiseSmoothValleyBig - kNoiseSmoothValley) * sgs : kNoiseSmoothGrain + (kNoiseSmoothPeak - kNoiseSmoothGrain) * sgs;
+            float str = dev < 0.0f ? kNoiseSmoothValley + (kNoiseSmoothValleyBig - kNoiseSmoothValley) * sgs : kNoiseSmoothGrain + (kNoiseSmoothPeak - kNoiseSmoothGrain) * sgs;
+            // Low end: a real dip between two low peaks (kick fundamental vs bass, 55 Hz vs its 110 Hz harmonic) must stay deep. Clip vs Pro-Q 4 (kick + bass test): the valley was ~3.6 dB deep here, ~6.6 dB there.
+            // Only real dips (sgs) are kept deeper, pixel grain is still smoothed; full effect up to 120 Hz, none from 300 Hz.
+            if (dev < 0.0f) str *= 1.0f - (1.0f - kLowValleyKeep) * sgs * juce::jlimit(0.0f, 1.0f, 1.0f - std::log2(std::max(10.0f, fineF[i]) / 120.0f) / 1.3219281f);
             const float hfRelax = 1.0f - kHfSmoothRelax * juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, fineF[i]) / 4000.0f) / 1.3219281f);
             const size_t plo = i > (size_t) kLeakHalf ? i - (size_t) kLeakHalf : 0, phi = std::min(kFine, i + (size_t) kLeakHalf + 1);
             const float dev48 = v - (float) ((cd[phi] - cd[plo]) / std::max<double>(1.0, (double) (phi - plo)));
