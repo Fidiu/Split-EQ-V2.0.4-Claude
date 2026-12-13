@@ -156,6 +156,9 @@ public:
                                   || std::abs(tgtR - curRange) > 0.0f || compactMix != (compactWant ? 1.0f : 0.0f);
             const bool dynLive = anyDyn && snapData.hasAudio && !prefs().reducedAnim;   // live gain-reduction animation (node arcs, ribbons)
             const bool onGpu = glActive.load();
+            // CPU painting: the plot is rendered into a cached image. Sibling components that overlap it (the band panel's live gain-reduction ring, the meters) repaint 15-60x/s and used to re-run
+            // the whole plot paint for their small dirty rectangles; now those only blit the cached image, and the real paint runs at the rate chosen below. GPU mode is untouched.
+            { const bool wantBuf = !onGpu; if (wantBuf != bufferedNow) { bufferedNow = wantBuf; setBufferedToImage(wantBuf); repaint(); } }
             const bool focused = windowFocused.load(std::memory_order_relaxed);
             int every;
             // CPU painting runs on the host's UI thread (in FL it is FL's own): 60 fps only while something is dragged, 30 fps with focus, ~10-12 fps without focus
@@ -169,6 +172,7 @@ public:
         }
     }
     int repaintDiv = 0;
+    bool bufferedNow = false;   // CPU mode: the plot paints into a cached image (see tick)
     std::atomic<bool> windowFocused{ true };   // set by the editor (watchFocus): false while another window (the DAW, another plug-in) has the keyboard focus
 
     // =================================== layout ===================================

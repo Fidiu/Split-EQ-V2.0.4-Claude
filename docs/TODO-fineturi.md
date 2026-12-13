@@ -792,3 +792,9 @@ Decizii:
 - Observatie: Root paint 58/s si Graph 25-27/s fara focus (asteptat ~11/s): metrele (58 Hz) murdaresc fereastra. `Meters::every`: repaint la fiecare tick pe GPU, la al 2-lea cu focus pe CPU, la al 4-lea fara focus; baleiajul ramane pe timp (nu pe tick).
 - About > UI: "UI timer gap (last second): avg / max ms" (pp::noteTick in timerCallback). Daca max e mic cat imaginea FL scade la ~5 fps, cauza e in afara pluginului.
 - Vizibil in clip: fps-ul ferestrei scade 22 -> 5 pe parcurs, in pas cu metrele FL, desi contoarele noastre sunt constante (tick 58/s). De comparat cu un clip de control cu editorul inchis.
+
+## 13.12 14:25 - Plot in imagine cache pe CPU (setBufferedToImage)
+- Clip 12:09 (CPU, About, focus NO, banda selectata): Graph 11,2-11,8 ms x 23-25/s (plafonul dadea ~11/s), Root 2,5 ms x 24/s, UI 36-39 %. UI timer gap avg 18,5-19,3 ms, max 29-39 ms (un singur 184 ms): firul UI nu e blocat; FL/plugin ~12-18 fps vizibil -> cauza probabil in afara pluginului (de verificat cu clip de control, editor inchis).
+- Cauza paint-urilor in plus: panoul de banda (inel GR live ~22/s) plutește peste graf si face sa ruleze tot paint-ul plotului pentru dreptunghiuri mici.
+- `PlotComponent::tick`: pe CPU (`!glActive`) `setBufferedToImage(true)` (imagine ~14 MB); pe GPU neschimbat (`false`). Repaint-urile vecinilor doar copiaza imaginea; paint-ul real ruleaza la ritmul `every`.
+- Estimat: Graph ~258 -> ~130 ms/s, UI ~37 -> ~22 %. Risc: artefacte la hover/drag. Revenire: sterge blocul `wantBuf` din tick.
