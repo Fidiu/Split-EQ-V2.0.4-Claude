@@ -494,7 +494,7 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
         bubble->setAlpha(0.0f); bubble->setVisible(false); plot->bubbleShown = false; plot->bubbleZone = {};
         if (tgt < 0) { bubble->tick(); return; }
     }
-    if (tgt >= 0) { bubble->band = tgt; bubbleSeen = now; }
+    if (tgt >= 0) { bubble->band = tgt; bubbleSeen = now; bubble->stream = plot->bubbleStream(tgt); }   // the Gain row follows the node under the cursor (Transient / Tonal / combined)
     else if (bubble->isMouseOver(true) || plot->inBubbleZone() || bubble->busy() || juce::Component::getCurrentlyModalComponent() != nullptr) bubbleSeen = now;
     // never next to the band panel for the same band (Pro-Q style: the panel replaces the bubble for the selected band)
     const bool panelCovers = false;   // the bubble shows on hover whether or not the inspector is open (the placement below keeps it off the inspector)
@@ -505,35 +505,43 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
     bubble->dragFollow = plotDrag;   // click-through while following a dragged node
     // stays (power shown red) after the band is disabled so it can be re-enabled
     if (bubble->band >= 0 && bubble->isVisible()) {
-        const auto pb = plot->getBounds(); const auto hp = plot->handlePosition(bubble->band);
-        const int W = NodeBubble::kW, H = NodeBubble::kH;
+        const auto pb = plot->getBounds(); const auto hp = plot->handlePosition(bubble->band, bubble->stream);
+        const int W = NodeBubble::kW, H = bubble->heightNow();
         // dynamic placement: above / below / right / left of the node, whichever hides the least (other nodes, band panel, plot edges)
         const float hx = (float) pb.getX() + hp.x, hy = (float) pb.getY() + hp.y, gap = 13.0f, gapBelow = 21.0f, gapSide = 24.0f;   // the pointer tip sits ~13 px from the node centre
-        const auto others = plot->otherHandlePoints(bubble->band);
+        const auto others = plot->otherHandlePoints(bubble->band, bubble->stream);
         const juce::Rectangle<float> area = pb.toFloat().reduced(4.0f);
         const juce::Rectangle<float> pnl = panel->isVisible() ? panel->getBounds().toFloat().reduced((float) BandPanel::kPad, 0.0f).withTrimmedTop((float) BandPanel::kShapeTop).expanded(4.0f) : juce::Rectangle<float>();
-        juce::Rectangle<float> cand[4] = {
+        // 0 above, 1 below, 2 right, 3 left; 4 / 5 above shifted left / right, 6 / 7 below shifted left / right (clear of a close Transient / Tonal neighbour)
+        const float sh = (float) W * 0.5f - 16.0f;   // shifted candidates keep the pointer tip on the node (arrow clamps inside the capsule)
+        juce::Rectangle<float> cand[8] = {
             { hx - W * 0.5f, hy - H - gap, (float) W, (float) H }, { hx - W * 0.5f, hy + gapBelow, (float) W, (float) H },
-            { hx + gapSide, hy - H * 0.5f, (float) W, (float) H },    { hx - W - gapSide, hy - H * 0.5f, (float) W, (float) H } };
+            { hx + gapSide, hy - H * 0.5f, (float) W, (float) H },    { hx - W - gapSide, hy - H * 0.5f, (float) W, (float) H },
+            { hx - W * 0.5f - sh, hy - H - gap, (float) W, (float) H }, { hx - W * 0.5f + sh, hy - H - gap, (float) W, (float) H },
+            { hx - W * 0.5f - sh, hy + gapBelow, (float) W, (float) H }, { hx - W * 0.5f + sh, hy + gapBelow, (float) W, (float) H } };
         float bestScore = 1e9f; int bestSide = 0; juce::Rectangle<float> best = cand[0];
-        for (int k = 0; k < 4; ++k) {
+        for (int k = 0; k < 8; ++k) {
+            const bool vertK = k < 2 || k >= 4, belowK = k == 1 || k >= 6;
             auto r = cand[k]; const auto cl = r.constrainedWithin(area); float sc = 0.0f;
             sc += (std::abs(cl.getX() - r.getX()) + std::abs(cl.getY() - r.getY())) * 4.0f;   // pushed by edges = worse
-            if (std::abs(cl.getY() - r.getY()) > 0.5f && k < 2) sc += 400.0f;                   // would slide over the node
+            if (std::abs(cl.getY() - r.getY()) > 0.5f && vertK) sc += 400.0f;                   // would slide over the node
             r = cl;
-            for (auto& o : others) if (r.expanded(14.0f).contains(o)) sc += 1000.0f;
+            for (auto& o : others) { const float ox = std::max({ r.getX() - o.x, 0.0f, o.x - r.getRight() }), oy = std::max({ r.getY() - o.y, 0.0f, o.y - r.getBottom() }), od = std::hypot(ox, oy);
+                if (od < 14.0f) sc += 1000.0f + (14.0f - od) * 120.0f; }                            // never over another node (graded: the least bad side wins when every side is crowded)
+            if (k >= 4) sc += 30.0f;                                                             // prefer the centred positions
             if (! pnl.isEmpty() && r.intersects(pnl)) { const auto ov = r.getIntersection(pnl); sc += 2000.0f + ov.getWidth() * ov.getHeight() * 0.05f; }   // never touch the band panel
             { const float ddx = std::max({ r.getX() - hx, 0.0f, hx - r.getRight() }), ddy = std::max({ r.getY() - hy, 0.0f, hy - r.getBottom() }); const float dist = std::hypot(ddx, ddy);
               if (dist < 11.0f) sc += 5000.0f + (11.0f - dist) * 60.0f; }                          // always >= 11 px of clear space between the node circle and the capsule
-            if (k >= 2) sc += 40.0f;                                                             // prefer vertical placement
+            if (k == 2 || k == 3) sc += 40.0f;                                                   // prefer vertical placement
             if (k != bubbleSide) sc += 60.0f;                                                    // hysteresis: avoid flicker while dragging
             if (sc < bestScore) { bestScore = sc; bestSide = k; best = r; }
         }
         bubbleSide = bestSide;
-        bubble->arrowSide = bestSide == 0 ? 0 : 2;   // Pro-Q 4: pointer only when the bubble sits above the node
+        const bool bestAbove = bestSide == 0 || bestSide == 4 || bestSide == 5, bestBelow = bestSide == 1 || bestSide >= 6;
+        bubble->arrowSide = bestAbove ? 0 : 2;   // Pro-Q 4: pointer only when the bubble sits above the node
         // last resort (every side is pinned by an edge): push the capsule vertically until it clears the node by 20 px, even if that leaves the plot area a little
-        if (bestSide < 2) { const float ddx = std::max({ best.getX() - hx, 0.0f, hx - best.getRight() }), ddy = std::max({ best.getY() - hy, 0.0f, hy - best.getBottom() });
-            if (std::hypot(ddx, ddy) < 11.0f) best.setY(bestSide == 0 ? hy - 12.0f - (float) H : hy + 12.0f); }
+        if (bestAbove || bestBelow) { const float ddx = std::max({ best.getX() - hx, 0.0f, hx - best.getRight() }), ddy = std::max({ best.getY() - hy, 0.0f, hy - best.getBottom() });
+            if (std::hypot(ddx, ddy) < 11.0f) best.setY(bestAbove ? hy - 12.0f - (float) H : hy + 12.0f); }
         const int x = (int) std::round(best.getX()), y = (int) std::round(best.getY());
         bubble->arrowX = hx - (float) x;
         // while the cursor is on the bubble it stays perfectly still (no re-evaluation of the side, no flicker)
@@ -582,10 +590,10 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
     // top bar
     // Pro-Q style floating header: no bar, controls sit directly on the page; the brand hangs from the top as a plate.
     juce::ColourGradient tg(p.page.withAlpha(0.0f), 0, (float) kTop - 10, p.page.withAlpha(0.0f), 0, (float) kTop, false); juce::ignoreUnused(tg);
-    if (plot) plot->drawHeaderGrid(g, (float) kTop);   // graph divisions continue under the toolbar
     {   // Pro-Q 4 style header and footer strips: slightly lifted, with a fine edge line towards the plot
         const float lift = p.light ? 0.0f : 0.05f;
-        juce::ColourGradient hg(p.panel2.brighter(lift).withAlpha(0.55f), 0, 0, p.page.withAlpha(0.0f), 0, (float) kTop, false); g.setGradientFill(hg); g.fillRect(0, 0, rootW, kTop);
+        if (plot) plot->paintHeaderBackground(g, (float) kTop, (float) rootW, juce::Rectangle<float>((float) (rootW - kRail), (float) kTop, (float) kRail, (float) (rootH - kTop - kBottom)));   // the plot's background continues up under the toolbar and to the right under the meter column (no seam)
+        if (plot) plot->drawHeaderGrid(g, (float) kTop);   // graph divisions continue under the toolbar (drawn over the extended background)
         juce::ColourGradient fg(p.page.withAlpha(0.0f), 0, (float) (rootH - kBottom), p.panel2.brighter(lift).withAlpha(0.55f), 0, (float) rootH, false); g.setGradientFill(fg); g.fillRect(0, rootH - kBottom, rootW, kBottom);
         g.setColour(p.line.withAlpha(0.55f)); g.fillRect(0, rootH - kBottom, rootW, 1);
         // thin dividers between the footer groups
@@ -595,8 +603,10 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
     }
     {   // logo plate (170 px, floating 8 px from the edge): oblique, slightly concave right side, rounded corners, a faint gold -> blue sheen (the logo's colours)
         const float x0 = 8.0f, y0 = 4.0f, x1 = 178.0f, y1 = 48.0f, r = 10.0f, sl = 26.0f, cv = 7.0f;
-        juce::Path plate; plate.startNewSubPath(x0 + r, y0); plate.lineTo(x1 - 5.0f, y0); plate.quadraticTo(x1, y0, x1 - 0.6f, y0 + 5.0f);
-        const int n = 20; for (int k = 1; k <= (int) (n * 0.8f); ++k) { const float t = (float) k / (float) n; plate.lineTo(x1 - sl * t - cv * std::sin(juce::MathConstants<float>::pi * t), y0 + (y1 - y0) * t); }
+        juce::Path plate; plate.startNewSubPath(x0 + r, y0); plate.lineTo(x1 - 7.0f, y0);
+        const int n = 20;   // top-right corner: rounded straight into the oblique edge (the old corner ended BELOW the first edge point, which left a small tuft)
+        { const float t0 = 0.15f; plate.quadraticTo(x1, y0, x1 - sl * t0 - cv * std::sin(juce::MathConstants<float>::pi * t0), y0 + (y1 - y0) * t0); }
+        for (int k = 4; k <= (int) (n * 0.8f); ++k) { const float t = (float) k / (float) n; plate.lineTo(x1 - sl * t - cv * std::sin(juce::MathConstants<float>::pi * t), y0 + (y1 - y0) * t); }
         { const float t = 0.8f; const float px = x1 - sl * t - cv * std::sin(juce::MathConstants<float>::pi * t), py = y0 + (y1 - y0) * t; const float cx = x1 - sl - 0.0f; plate.quadraticTo(cx, y1, cx - 11.0f, y1); juce::ignoreUnused(px, py); }
         plate.lineTo(x0 + r, y1); plate.quadraticTo(x0, y1, x0, y1 - r); plate.lineTo(x0, y0 + r); plate.quadraticTo(x0, y0, x0 + r, y0); plate.closeSubPath();
         juce::DropShadow(juce::Colours::black.withAlpha(0.45f), 12, { 0, 3 }).drawForPath(g, plate);

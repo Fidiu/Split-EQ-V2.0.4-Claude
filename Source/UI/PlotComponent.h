@@ -60,8 +60,8 @@ public:
         return (prefs().piano ? noteName(f) + "  " : fmtHz(f) + "   ") + (db >= 0 ? "+" : "") + juce::String(db, 1) + " dB";
     }
     // every visible node except the bubble's own node: other bands AND the paired Transient / Tonal node of the same band
-    std::vector<juce::Point<float>> otherHandlePoints(int band) const {
-        std::vector<juce::Point<float>> v; const auto own = handlePosition(juce::jlimit(0, kNumBands - 1, band));
+    std::vector<juce::Point<float>> otherHandlePoints(int band, int stream = -1) const {
+        std::vector<juce::Point<float>> v; const auto own = handlePosition(juce::jlimit(0, kNumBands - 1, band), stream);
         for (auto& h : handles()) { if (h.i != band) v.push_back({ h.x, h.y }); else if (std::hypot(h.x - own.x, h.y - own.y) > 3.0f) v.push_back({ h.x, h.y }); }
         return v;
     }
@@ -80,7 +80,18 @@ public:
     float specZeroY() const { return P().getY() + kSpecTopPx; }
     static float specAxisOffset(float H, double db) { return specOffset(H, db); }   // for the level meters (same pixel axis)
     int multiCount() const noexcept { int n = 0; for (int i = 0; i < kNumBands; ++i) n += (int) isMulti(i); return n; }
-    juce::Point<float> handlePosition(int band) const { return { xOf(bv[(size_t) band].freq), yOf(bv[(size_t) band].type <= 2 ? bv[(size_t) band].tG : 0.0) }; }
+    // position of the node of one stream (0 Transient, 1 Tonal, -1 combined / no gain)
+    juce::Point<float> handlePosition(int band, int stream = -1) const {
+        const auto& b = bv[(size_t) band]; const double g = b.type <= 2 ? (stream == 1 ? b.nG : b.tG) * nodeK(b.type) : 0.0;
+        return { xOf(b.freq), yOf(g) };
+    }
+    // stream (0 Transient, 1 Tonal, -1 combined) the quick-edit bubble of this band refers to: the node being dragged, else the node nearest to the cursor
+    int bubbleStream(int band) const {
+        if (drag.kind == Drag::Band && drag.i == band) return (drag.s == 0 || drag.s == 1) ? drag.s : -1;
+        int best = -1; float bd = 1e9f;
+        for (auto& h : handles()) if (h.i == band) { const float d = std::hypot(h.x - hover.x, h.y - hover.y); if (d < bd) { bd = d; best = (h.s == 0 || h.s == 1) ? h.s : -1; } }
+        return best;
+    }
     float xCentre(int band) const { return xOf(bv[(size_t) band].freq); }
     float currentRange() const noexcept { return curRange; }
     bool grabOn() const noexcept { return grab.on; }   // Spectrum Grab is active: the small floating node bubble stays hidden
@@ -657,6 +668,7 @@ private:
         scene.valid = true;
         scene.plot = juce::Rectangle<float>((float) getX(), (float) getY(), (float) getWidth(), (float) getHeight());
         scene.page = pl.page;
+        if (auto* par = getParentComponent()) scene.bg = juce::Rectangle<float>(0.0f, 0.0f, (float) par->getWidth(), (float) getBottom()); else scene.bg = {};
         if (lastTheme == 0) { scene.radial = true; scene.bg0 = juce::Colour(0xff2b2535); scene.bg1 = juce::Colour(0xff1c1a25); scene.bg2 = juce::Colour(0xff15131b); }
         else { scene.radial = false; scene.bg0 = pl.plot; scene.bg1 = pl.plot; scene.bg2 = pl.plot; }
         const int aud = ps.g.audition.getInt(); const bool dimN = aud == 1, dimT = aud == 2;
@@ -990,6 +1002,18 @@ private:
     }
 public:
     // The same vertical divisions drawn in the header band above the plot (the editor calls this with the origin at the top of the window), so the graph reads as running under the toolbar
+    // Background of the strip ABOVE the plot (the toolbar band, root coordinates 0..h): the plot's own background carried on upwards, so there is no seam where the graph starts
+    // The same background is also carried under the meter column (rail: root-coordinate rectangle, may be empty)
+    void paintHeaderBackground(juce::Graphics& g, float h, float width, juce::Rectangle<float> rail = {}) const {
+        const auto& pl = pal(); const auto p = getLocalBounds().toFloat(); if (h <= 0.0f || width <= 0.0f) return;
+        if (lastTheme == 0) {
+            const float cy = h + p.getHeight() * 1.05f;   // same gradient as paintBackgroundCpu, with the plot origin h px lower
+            juce::ColourGradient cg(juce::Colour(0xff2b2535), p.getCentreX(), cy, juce::Colour(0xff15131b), p.getCentreX() + p.getWidth() * 1.3f, cy, true);
+            cg.addColour(0.52, juce::Colour(0xff1c1a25));
+            juce::FillType ft(cg); ft.transform = juce::AffineTransform::scale(1.0f, p.getHeight() / (p.getWidth() * 1.3f), p.getCentreX(), cy);
+            g.setFillType(ft); g.fillRect(0.0f, 0.0f, width, h); if (!rail.isEmpty()) g.fillRect(rail);
+        } else { g.setColour(pl.plot); g.fillRect(0.0f, 0.0f, width, h); if (!rail.isEmpty()) g.fillRect(rail); }
+    }
     void drawHeaderGrid(juce::Graphics& g, float h) const {
         const auto& pl = pal();
         for (int dec = (int) std::floor(std::log10(VF0)); dec <= (int) std::ceil(std::log10(VF1)); ++dec)
@@ -1000,6 +1024,8 @@ public:
         if (15.0 >= VF0 && 15.0 <= VF1) { const float x = std::round(xOf(15.0)) + 0.5f; g.setColour(pl.grid); g.drawLine(x, 0.0f, x, h, 1.0f); }
     }
     // Combined node (default): one yellow node, Transient and Tonal move together. Dragging its small diamond / dot, or "Split" in the menu, separates the two.
+    // Shelf nodes sit ON their own curve (Pro-Q 4): at the corner frequency a shelf is at half its gain (in dB), so the node is drawn at gain / 2
+    static double nodeK(int type) noexcept { return (type == 1 || type == 2) ? 0.5 : 1.0; }
     bool combinedBV(const BV& b) const noexcept { return hasGain(b.type) && prefs().showT && prefs().showN && !b.split && std::abs(b.tG - b.nG) < 0.05; }
     bool isCombined(int bi) const noexcept { return bi >= 0 && bi < kNumBands && bv[(size_t) bi].placed && combinedBV(bv[(size_t) bi]); }
     bool anyPlaced() const noexcept { for (int i = 0; i < kNumBands; ++i) if (bv[(size_t) i].placed) return true; return false; }
@@ -1037,7 +1063,7 @@ private:
             const bool comb = h.s == 3; const int st = comb ? (b.dTon ? 0 : 1) : h.s;
             if (!(st == 0 ? b.dTon : b.dNon)) continue;
             const double gStat = hasGain(b.type) ? (st == 0 ? b.tG : b.nG) : 0.0, rng = st == 0 ? b.rngT : b.rngN;
-            const float yCap = yOf(std::clamp(gStat + rng, -30.0, 30.0)); if (!finXY(h.x, yCap)) continue;
+            const float yCap = yOf(nodeK(b.type) * std::clamp(gStat + rng, -30.0, 30.0)); if (!finXY(h.x, yCap)) continue;
             const float dm = std::hypot(pt.x - h.x, (pt.y - yCap) * 0.8f), dn = std::hypot(pt.x - h.x, pt.y - h.y);
             if (std::abs(pt.x - h.x) <= 8.0f && std::abs(pt.y - yCap) <= 9.0f && dm < dn - 1.0f) return { h.i, st, h.x, yCap, h.y, gStat, rng };
         }
@@ -1052,7 +1078,7 @@ private:
         else { PH* q = rm.s == 0 ? &b.dynT.range : &b.dynN.range; q->begin(); openG.push_back({ *q, 0.0f }); }
     }
     void dragRange(juce::Point<float> pt) {
-        const double g0 = (double) drag.g0, marker = std::clamp((double) dbOf(pt.y - drag.dy), -30.0, 30.0);   // the marker never leaves +-30 dB
+        const double g0 = (double) drag.g0, marker = std::clamp((double) dbOf(pt.y - drag.dy) / nodeK(ps.b[(size_t) drag.i].type.getInt()), -30.0, 30.0);   // the marker never leaves +-30 dB
         const float r = (float) std::clamp(std::round((marker - g0) * 10.0) / 10.0, -30.0, 30.0);
         auto& b = ps.b[(size_t) drag.i];
         if (drag.mode == 'L') { b.dynT.range.set(r); b.dynN.range.set(r); } else if (drag.s == 0) b.dynT.range.set(r); else b.dynN.range.set(r);
@@ -1062,7 +1088,7 @@ private:
     CombMarker combMarkerAt(juce::Point<float> pt) const {
         for (int i = 0; i < kNumBands; ++i) {
             const auto& b = bv[(size_t) i]; if (!b.placed || !combinedBV(b) || b.freq < VF0 * 0.98 || b.freq > VF1 * 1.02) continue;
-            const float x = xOf(b.freq), y = yOf(b.tG);
+            const float x = xOf(b.freq), y = yOf(b.tG * nodeK(b.type));
             if (std::hypot(pt.x - x, pt.y - (y - kMarkOff)) <= 9.5f) return { i, 0, x, y - kMarkOff, y };
             if (std::hypot(pt.x - x, pt.y - (y + kMarkOff)) <= 9.5f) return { i, 1, x, y + kMarkOff, y };
         }
@@ -1092,7 +1118,7 @@ private:
             // selected band: Pro-Q-style range marker (small up / down triangles) at the dynamic limit (gain +- range)
             if (selected) {
                 const double dir = rngS < 0.0 ? -1.0 : 1.0;   // compression pulls the gain down, expansion pushes it up
-                const float yCap = yOf(std::clamp(gStat + dir * rng, -30.0, 30.0));
+                const float yCap = yOf(nodeK(b.type) * std::clamp(gStat + dir * rng, -30.0, 30.0));
                 if (finXY(h.x, yCap)) { g.setColour(juce::Colour(0xffF0F0F5).withAlpha(0.9f)); juce::Path up, dn; up.addTriangle(h.x - 3.5f, yCap - 0.8f, h.x + 3.5f, yCap - 0.8f, h.x, yCap - 6.0f); dn.addTriangle(h.x - 3.5f, yCap + 0.8f, h.x + 3.5f, yCap + 0.8f, h.x, yCap + 6.0f); g.fillPath(up); g.fillPath(dn); }
             }
         };
@@ -1382,7 +1408,7 @@ private:
         std::vector<Handle> out; const auto& pr = prefs();
         for (int i = 0; i < kNumBands; ++i) {
             const auto& b = bv[(size_t) i]; if (!b.placed || b.freq < VF0 * 0.98 || b.freq > VF1 * 1.02) continue; const float x = xOf(b.freq);
-            if (hasGain(b.type)) { if (combinedBV(b)) out.push_back({ i, 3, x, yOf(b.tG) }); else { if (pr.showT) out.push_back({ i, 0, x, yOf(b.tG) }); if (pr.showN) out.push_back({ i, 1, x, yOf(b.nG) }); } }
+            if (hasGain(b.type)) { if (combinedBV(b)) out.push_back({ i, 3, x, yOf(b.tG * nodeK(b.type)) }); else { if (pr.showT) out.push_back({ i, 0, x, yOf(b.tG * nodeK(b.type)) }); if (pr.showN) out.push_back({ i, 1, x, yOf(b.nG * nodeK(b.type)) }); } }
             else out.push_back({ i, 2, x, yOf(isCut(b.type) ? cutNodeDb(b.q) : 0.0) });
         }
         return out;
@@ -1475,7 +1501,7 @@ private:
         const double f = std::clamp(fOf(pt.x - drag.dx), 10.0, 30000.0); const float fr = (float) f;   // no rounding while dragging: smooth on the log axis (the parameter itself snaps to 0.1 Hz)
         b.freq.set(fr);
         if (hasGain(type)) {
-            const float db = std::clamp(std::round(dbOf(pt.y - drag.dy) * 10.0f) / 10.0f, -30.0f, 30.0f), d = db - drag.g0;
+            const float db = std::clamp(std::round(dbOf(pt.y - drag.dy) / (float) nodeK(type) * 10.0f) / 10.0f, -30.0f, 30.0f), d = db - drag.g0;
             if (drag.mode == 'L') { b.tGain.set(db); b.nGain.set(db); }
             else if (drag.mode == 'T') b.tGain.set(db); else if (drag.mode == 'N') b.nGain.set(db);
             else { b.tGain.set(std::clamp(drag.t0 + d, -32.0f, 32.0f)); b.nGain.set(std::clamp(drag.n0 + d, -32.0f, 32.0f)); }
@@ -1622,6 +1648,19 @@ public:
         juce::PopupMenu m; if (!isMulti(bi)) selectOnly(bi);
         auto& b = ps.b[(size_t) bi]; const int type = b.type.getInt();
             // Pro-Q style node menu, adapted to Split EQ
+            {   // bands whose nodes sit under this one: pick any of them here (selects it and brings it on top, nothing moves)
+                Handle hh; for (auto& x : handles()) if (x.i == bi && (stream < 0 || x.s == stream || x.s >= 2)) { hh = x; break; }
+                if (!hh.valid()) for (auto& x : handles()) if (x.i == bi) { hh = x; break; }
+                std::vector<int> grp; if (hh.valid()) { grp = overlapped(hh); grp.push_back(bi); }
+                if (grp.size() > 1) {
+                    std::sort(grp.begin(), grp.end(), [this](int p, int q) { return bv[(size_t) p].freq < bv[(size_t) q].freq; });
+                    m.addSectionHeader(tr("Bands here", "Benzi aici"));
+                    for (int o : grp) { const auto& ob = bv[(size_t) o];
+                        const juce::String txt = juce::String(tr("Band ", "Banda ")) + juce::String(o + 1) + "   " + typeName(ob.type) + "   " + fmtHz(ob.freq) + (hasGain(ob.type) ? "   " + sgn1(ob.tG) + " dB" : "");
+                        m.addItem(txt, true, o == bi, [this, o] { touchStamp[(size_t) o] = ++touchCounter; selectOnly(o); if (host.selectionChanged) host.selectionChanged(); repaint(); }); }
+                    m.addSeparator();
+                }
+            }
             const bool gain = hasGain(type), cut = type == 3 || type == 4; const bool isOn = b.on.getBool();
             bool freeSlot = false; for (int i = 0; i < kNumBands; ++i) if (!bv[(size_t) i].placed) { freeSlot = true; break; }
             m.addItem(isOn ? tr("Disable", "Dezactiveaz\304\203") : tr("Enable", "Activeaz\304\203"), [this] { for (int i = 0; i < kNumBands; ++i) if (isMulti(i)) toggleBandOn(ps.b[(size_t) i]); if (host.commit) host.commit(); });

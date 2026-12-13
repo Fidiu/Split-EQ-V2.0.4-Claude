@@ -798,3 +798,24 @@ Decizii:
 - Cauza paint-urilor in plus: panoul de banda (inel GR live ~22/s) plutește peste graf si face sa ruleze tot paint-ul plotului pentru dreptunghiuri mici.
 - `PlotComponent::tick`: pe CPU (`!glActive`) `setBufferedToImage(true)` (imagine ~14 MB); pe GPU neschimbat (`false`). Repaint-urile vecinilor doar copiaza imaginea; paint-ul real ruleaza la ritmul `every`.
 - Estimat: Graph ~258 -> ~130 ms/s, UI ~37 -> ~22 %. Risc: artefacte la hover/drag. Revenire: sterge blocul `wantBuf` din tick.
+
+## 13.12 15:30 - Nod shelf pe curba, bubble cu Gain + anti-suprapunere, lista "Benzi aici", Linear Phase pe blocuri (doar sintaxa + benchmark izolat, netestat in FL)
+- Nod shelf (Low / High Shelf) desenat PE curba proprie: y = gain / 2 (la frecventa de colt un shelf e la jumatate din gain, in dB). `nodeK(type)` in PlotComponent.h: handles(), handlePosition, drag (gain = dbOf(...) / k), markerii Dynamic Range (pozitie + drag), combMarker. Bell / cut neschimbate.
+- Bubble nod: rand nou Gain (Bell + shelf) intre frecventa si Q; tragi sus/jos (0.1 dB/px, Ctrl fin) sau dublu click; editeaza nodul de sub cursor (Transient / Tonal / ambele la nod combinat; `bubble->stream`, `plot->bubbleStream`). Inaltimea bubble-ului depinde de tip (cuts: ca inainte).
+- Plasare bubble: 8 pozitii (deasupra, dedesubt, dreapta, stanga + deasupra/dedesubt deplasat lateral), penalizare graduala dupa distanta pana la fiecare alt nod (inclusiv nodul pereche T/N) in loc de 1000 fix; ancora = nodul real al fluxului (nu mereu tG).
+- Click dreapta pe nod cu benzi suprapuse (<= 8 px): sectiune "Benzi aici" sus in meniu (banda, tip, frecventa, gain; bifa pe cea curenta); click = selecteaza si aduce deasupra, nu muta nimic.
+- Linear Phase: redesign-ul kernelului pe 7 pasi (cate unul pe bloc de 256): verificare + curbe | matrici T | pereche 0 | pereche 1 + swap | matrici N | pereche 0 | pereche 1 + swap. Verificare la fiecare 2 blocuri cand e idle. Benchmark izolat (modificari la fiecare bloc): varf 1.29 / 2.70 / 3.32 ms -> 0.34 / 0.64 / 0.76 ms (6 / 12 / 24 benzi), media neschimbata 0.08 ms. Test static (Bell 1 kHz +6 / -6 dB): +6.00 / -6.00 dB la 1 kHz, +-0.27 dB la 200 Hz / 5 kHz = ca inainte. Raspunsul la dinamica poate intarzia cu pana la ~1.5 blocuri in plus (~30 ms) fata de inainte.
+- Help EN + RO actualizat (bubble, nod shelf, lista Benzi aici).
+- De verificat in FL: nodul shelf pe curba la drag / Q mare / split T-N, bubble langa noduri T/N apropiate, Gain din bubble pe nod combinat, lista Benzi aici cu 2-3 noduri suprapuse, Linear Phase cu buffer mic.
+
+## 13.12 15:45 - Placa logo: coltul dreapta-sus (mot)
+- Cauza: coltul rotunjit se termina la y0+5, sub primul punct al muchiei oblice (y0+2.2) => traseul urca inapoi si lasa un mic mot. Acum coltul (r ~7 px) intra direct in muchia oblica (primul punct al muchiei la t = 0.15). Verificat pe o replica a traseului (y monoton, colt curat); netestat in FL.
+
+## 13.12 15:50 - Fundalul graficului continuat sub toolbar (fara linia mai inchisa)
+- Banda de sus (0..kTop) nu mai are gradientul "ridicat" panel2 -> page; primeste fundalul graficului (acelasi gradient radial in tema inchisa, culoarea plot in tema deschisa) prelungit in sus: `PlotComponent::paintHeaderBackground`, apelata din paintRoot inainte de grila prelungita. Latimea = pana la coloana de metere (aceasta ramane pe culoarea paginii, ca si sub banda). Graficul / scala dB / cache-urile neatinse; la GPU fundalul scenei foloseste aceleasi culori.
+- Netestat in FL (de verificat: fara dunga la marginea de sus a graficului, in ambele teme si la comutarea CPU / GPU).
+
+## 13.12 16:00 - Fundal continuu si sub coloana de metere (CPU + GPU)
+- paintRoot: acelasi gradient (originea la graf) se picteaza si pe coloana de metere (kRail, de la kTop pana la bara de jos) si pe toata latimea benzii de sus. Tema deschisa: culoarea plot.
+- GPU: `GLScene::bg` (0,0 -> latimea radacinii, marginea de jos a grafului); SpectrumGL deseneaza fundalul pe acest dreptunghi (gradientul isi pastreaza centrul / raza de la graf), apoi scissor-ul revine la graf pentru spectre.
+- Netestat in FL: de verificat lipsa oricarei margini intre grafic si metere / banda de sus, in ambele teme si la comutarea CPU <-> GPU.

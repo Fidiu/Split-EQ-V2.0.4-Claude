@@ -21,6 +21,7 @@ struct GLScene {
     juce::SpinLock lock;
     bool valid = false;
     juce::Rectangle<float> plot;           // root coordinates
+    juce::Rectangle<float> bg;             // area the background is painted on (plot + the strip above it + the meter column); empty = the plot only
     juce::Colour page, bg0, bg1, bg2;      // background gradient stops (centre -> edge); radial if radial==true
     bool radial = true;
     float rootScale = 1.0f;                // root -> editor-local scale
@@ -74,10 +75,10 @@ public:
         // strict frame guard: only atomics + the already-copied scene are read here; no Component / Font / MouseInputSource is touched on the GL thread
         if (shuttingDown.load(std::memory_order_acquire) || !visible.load(std::memory_order_acquire) || failed.load() || !flat || !grad || vbo == 0) return;
 
-        std::vector<GLLayer> layers; juce::Rectangle<float> plot; juce::Colour page, c0, c1, c2; bool radial = true, valid = false; float rs = 1.0f; int eh = 1, ew = 1;
+        std::vector<GLLayer> layers; juce::Rectangle<float> plot, bgR; juce::Colour page, c0, c1, c2; bool radial = true, valid = false; float rs = 1.0f; int eh = 1, ew = 1;
         {
             const juce::SpinLock::ScopedLockType sl(scene.lock);
-            valid = scene.valid; plot = scene.plot; page = scene.page; c0 = scene.bg0; c1 = scene.bg1; c2 = scene.bg2; radial = scene.radial;
+            valid = scene.valid; plot = scene.plot; bgR = scene.bg.isEmpty() ? scene.plot : scene.bg; page = scene.page; c0 = scene.bg0; c1 = scene.bg1; c2 = scene.bg2; radial = scene.radial;
             rs = scene.rootScale; ew = scene.editorW; eh = scene.editorH; layers = scene.layers;
         }
         const float sc = juce::jmax(0.5f, (float) ctx.getRenderingScale());
@@ -94,11 +95,12 @@ public:
         const float k = rs * sc;                                   // root -> framebuffer px
         const float px = plot.getX() * k, py = plot.getY() * k, pw = plot.getWidth() * k, ph = plot.getHeight() * k;
         glEnable(GL_SCISSOR_TEST);
-        glScissor((GLint) std::max(0.0f, std::floor(px)), (GLint) std::max(0.0f, std::floor(H - (py + ph))), (GLsizei) std::max(0.0f, std::ceil(pw)), (GLsizei) std::max(0.0f, std::ceil(ph)));
+        const float bx = bgR.getX() * k, by = bgR.getY() * k, bw = bgR.getWidth() * k, bh = bgR.getHeight() * k;
+        glScissor((GLint) std::max(0.0f, std::floor(bx)), (GLint) std::max(0.0f, std::floor(H - (by + bh))), (GLsizei) std::max(0.0f, std::ceil(bw)), (GLsizei) std::max(0.0f, std::ceil(bh)));
 
-        // --- background (radial gradient like the preview's Pro Studio plot) ---
+        // --- background (radial gradient like the preview's Pro Studio plot), carried on above the plot and under the meter column ---
         {
-            const float q[12] = { px, py, px + pw, py, px, py + ph, px + pw, py, px + pw, py + ph, px, py + ph };
+            const float q[12] = { bx, by, bx + bw, by, bx, by + bh, bx + bw, by, bx + bw, by + bh, bx, by + bh };
             grad->use();
             setU2(*grad, "r", W, H);
             if (radial) { setU2(*grad, "ctr", px + pw * 0.5f, py + ph * 1.05f); setU2(*grad, "rad", pw * 1.3f, ph * 1.0f); }
@@ -106,6 +108,7 @@ public:
             setU4(*grad, "c0", c0); setU4(*grad, "c1", radial ? c1 : c0); setU4(*grad, "c2", radial ? c2 : c0);
             draw(*grad, q, 6, GL_TRIANGLES);
         }
+        glScissor((GLint) std::max(0.0f, std::floor(px)), (GLint) std::max(0.0f, std::floor(H - (py + ph))), (GLsizei) std::max(0.0f, std::ceil(pw)), (GLsizei) std::max(0.0f, std::ceil(ph)));   // the curves stay clipped to the plot
 
         // --- spectra ---
         flat->use();

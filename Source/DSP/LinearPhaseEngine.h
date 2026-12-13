@@ -83,7 +83,7 @@ public:
     }
 
     void reset() noexcept {
-        pos = 0; blockCounter = 0; ringPos = 0; active = {0, 0}; fadeBlocks = {0, 0}; sigValid = false;
+        pos = 0; blockCounter = 0; ringPos = 0; stage = 0; active = {0, 0}; fadeBlocks = {0, 0}; sigValid = false;
         for (int s = 0; s < 2; ++s) {
             for (int c = 0; c < 2; ++c) { std::fill(inCur[s][c].begin(), inCur[s][c].end(), 0.0); std::fill(inPrev[s][c].begin(), inPrev[s][c].end(), 0.0); std::fill(out[s][c].begin(), out[s][c].end(), 0.0); }
             for (int i = 0; i < 2; ++i) std::fill(fdl[s][i].begin(), fdl[s][i].end(), Cx());
@@ -109,7 +109,7 @@ private:
     std::vector<Cx> work, design; std::array<std::vector<Cx>, 2> acc; std::vector<double> tmpOutL, tmpOutR; std::array<std::vector<double>, 2> oldOut;
     std::array<std::array<std::vector<double>, 2>, 2> dbCurve;                 // [stream][unused/b] scratch (dB per band is kept below)
     std::array<std::vector<double>, 4> mat;                                    // per-bin 2x2 matrix scratch
-    int pos = 0, blockCounter = 0, ringPos = 0; bool sigValid = false;
+    int pos = 0, blockCounter = 0, ringPos = 0, stage = 0; bool sigValid = false, stageAny = false;
     std::array<double, kNumBands * 10> sig{};
     std::array<std::array<std::array<double, G>, 2>, kNumBands> bandDb{};              // [band][stream][grid]
 
@@ -173,11 +173,11 @@ private:
         return any;
     }
 
-    void designKernels(int s, int slot) noexcept {
-        // two IFFTs: (m00 + i m01) and (m10 + i m11)  ->  real taps h00,h01 / h10,h11
-        std::array<std::vector<double>, 4> taps;      // small, stack-free alternative below
-        (void) taps;
-        for (int pair = 0; pair < 2; ++pair) {
+    void designKernels(int s, int slot) noexcept { designPair(s, slot, 0); designPair(s, slot, 1); }
+
+    // one of the two IFFT designs: (m00 + i m01) or (m10 + i m11)  ->  real taps h00,h01 / h10,h11
+    void designPair(int s, int slot, int pair) noexcept {
+        {
             const auto& ma = mat[(size_t) (pair * 2)]; const auto& mb = mat[(size_t) (pair * 2 + 1)];
             for (int k = 0; k < FdBins; ++k) design[(size_t) k] = Cx(ma[(size_t) k], mb[(size_t) k]);
             for (int k = 1; k < Fd / 2; ++k) design[(size_t) (Fd - k)] = design[(size_t) k];
@@ -203,19 +203,25 @@ private:
         }
     }
 
+    // The kernel redesign is spread over several blocks (one step per block) so no single audio callback carries the whole cost:
+    //   0 check + curves | 1 matrices (Transient) | 2 design pair 0 | 3 design pair 1 + swap | 4 matrices (Tonal) | 5 pair 0 | 6 pair 1 + swap
     void maybeUpdateKernels() noexcept {
         if (!bands) return;
-        std::array<double, kNumBands * 10> now{}; gatherSig(now);
-        bool changed = !sigValid;
-        if (sigValid) for (size_t i = 0; i < now.size(); ++i) if (std::abs(now[i] - sig[i]) > ((i % 10 == 1) ? 1e-5 : (i % 10 == 2 ? 1e-4 : 2e-4))) { changed = true; break; }
-        if (!changed) return;
-        sig = now; sigValid = true; evalCurves();
-        for (int s = 0; s < 2; ++s) {
-            const int other = 1 - active[(size_t) s];
-            if (buildMatrices(s)) designKernels(s, other); else installIdentity(s, other);
-            fadeBlocks[(size_t) s] = 1; active[(size_t) s] = other;
+        if (stage == 0) {
+            if ((blockCounter & 1) != 0) return;
+            std::array<double, kNumBands * 10> now{}; gatherSig(now);
+            bool changed = !sigValid;
+            if (sigValid) for (size_t i = 0; i < now.size(); ++i) if (std::abs(now[i] - sig[i]) > ((i % 10 == 1) ? 1e-5 : (i % 10 == 2 ? 1e-4 : 2e-4))) { changed = true; break; }
+            if (!changed) return;
+            sig = now; sigValid = true; evalCurves(); stage = 1; return;
         }
+        const int s = stage <= 3 ? 0 : 1, step = stage <= 3 ? stage : stage - 3, other = 1 - active[(size_t) s];
+        if (step == 1) { stageAny = buildMatrices(s); if (!stageAny) { installIdentity(s, other); swapKernel(s, other); stage = s == 0 ? 4 : 0; return; } }
+        else if (step == 2) designPair(s, other, 0);
+        else { designPair(s, other, 1); swapKernel(s, other); }
+        stage = stage >= 6 ? 0 : stage + 1;
     }
+    void swapKernel(int s, int other) noexcept { fadeBlocks[(size_t) s] = 1; active[(size_t) s] = other; }
 
     void convolve(int s, int slot, std::vector<double>& oL, std::vector<double>& oR) noexcept {
         for (auto& a : acc) std::fill(a.begin(), a.end(), Cx());
@@ -236,7 +242,7 @@ private:
     }
 
     void runBlock() noexcept {
-        if ((blockCounter++ & 3) == 0) maybeUpdateKernels();
+        ++blockCounter; maybeUpdateKernels();
         ringPos = (ringPos + 1) % P;
         for (int s = 0; s < 2; ++s) {
             for (int j = 0; j < B; ++j) { work[(size_t) j] = Cx(inPrev[s][0][(size_t) j], inPrev[s][1][(size_t) j]); work[(size_t) (B + j)] = Cx(inCur[s][0][(size_t) j], inCur[s][1][(size_t) j]); }

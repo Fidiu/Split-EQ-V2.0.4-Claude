@@ -10,7 +10,10 @@ namespace fidiu::ui {
 
 class NodeBubble : public juce::Component, private juce::TextEditor::Listener {
 public:
-    static constexpr int kW = 124, kBody = 54, kArrow = 7, kH = kBody + kArrow;   // component = body + the room for the pointer
+    static constexpr int kW = 124, kBody = 54, kBodyG = 71, kArrow = 7, kH = kBody + kArrow, kHG = kBodyG + kArrow;   // component = body + the room for the pointer; bands with a gain get one more row
+    static int heightFor(int type) noexcept { return type <= 2 ? kHG : kH; }
+    int stream = -1;   // which node the Gain row edits: 0 Transient, 1 Tonal, -1 combined (both)
+    int heightNow() const { return band >= 0 ? heightFor(plot.bands()[(size_t) band].type) : kH; }
     std::function<void()> onCommit;
     int arrowSide = 2; float arrowX = 0.0f;   // 0: pointer at the bottom (bubble above its node), 1: at the top (bubble below), 2: none (bubble beside the node)
 
@@ -24,7 +27,7 @@ public:
         if (dragFollow) return false;
         if (band >= 0 && !isEditing()) {
             const auto p = juce::Point<float>((float) (getX() + x), (float) (getY() + y)) - plot.getPosition().toFloat();
-            for (auto& o : plot.otherHandlePoints(band)) if (o.getDistanceFrom(p) < 16.0f) return false;
+            for (auto& o : plot.otherHandlePoints(band, stream)) if (o.getDistanceFrom(p) < 16.0f) return false;
         }
         return juce::Component::hitTest(x, y);
     }
@@ -65,7 +68,9 @@ public:
         const bool both = h.soloT.getBool() && h.soloN.getBool();
         { auto hr = hp().toFloat(); if (both) { g.setColour(p.green.withAlpha(0.9f)); g.fillRoundedRectangle(hr, 5.0f); } else hl(hp(), 3); headphones(g, juce::Rectangle<float>(0, 0, 12.0f, 11.0f).withCentre(hr.getCentre()), both ? p.bg : p.text2); }
         hl(cl(), 4); { auto c = cl().toFloat().getCentre(); g.setColour(p.text2); g.drawLine(c.x - 3.5f, c.y - 3.5f, c.x + 3.5f, c.y + 3.5f, 1.4f); g.drawLine(c.x - 3.5f, c.y + 3.5f, c.x + 3.5f, c.y - 3.5f, 1.4f); }
-        // row 2: Q
+        // row 2 (bands with a gain): Gain of the node this bubble belongs to (Transient / Tonal / combined)
+        if (hasG()) { hl(gr(), 8); const double gv = stream == 1 ? b.nG : b.tG; g.setColour(stream == 0 ? transColour(p) : (stream == 1 ? tonalColour(p) : p.text)); g.setFont(mono(11.5f)); g.drawText("Gain: " + juce::String(gv >= 0 ? "+" : "") + juce::String(gv, 1) + " dB", gr(), juce::Justification::centred); }
+        // row 2 / 3: Q
         hl(qr(), 1); g.setColour(p.text); g.setFont(mono(11.5f)); g.drawText("Q: " + juce::String(b.q, 3), qr(), juce::Justification::centred);
         // row 3: shape icon, slope (cuts) or name, stepper (cuts), chevron
         hl(ty(), 5); const bool cut = b.type == 3 || b.type == 4;
@@ -86,6 +91,7 @@ public:
             case 3: { const bool cur = h.soloT.getBool() && h.soloN.getBool(); if (!(e.mods.isCtrlDown() || e.mods.isCommandDown())) for (auto& x : ps.b) { x.soloT.commitBool(false); x.soloN.commitBool(false); } h.soloT.commitBool(!cur); h.soloN.commitBool(!cur); done(); break; }
             case 4: { const int bi = band;   // deferred: the band (and the panel / bubble state that depends on it) is removed after this mouse event has returned
                 juce::MessageManager::callAsync([sp = juce::Component::SafePointer<NodeBubble>(this), bi] { if (sp == nullptr || ! sp->plot.isPlaced(bi)) return; sp->plot.selectOnly(bi); sp->plot.removeSelected(); }); break; }
+            case 8: dragId = 2; dragging = true; if (stream != 1) h.tGain.begin(); if (stream != 0) h.nGain.begin(); break;
             case 0: dragId = 0; dragging = true; h.freq.begin(); break;
             case 1: dragId = 1; dragging = true; h.q.begin(); break;
             case 5: case 7: typeMenu(); break;
@@ -95,16 +101,18 @@ public:
     }
     void mouseDrag(const juce::MouseEvent& e) override {
         if (!dragging || band < 0) return; const int dy = e.getScreenY() - lastY; if (dy == 0) return; lastY = e.getScreenY();
-        const float fine = e.mods.isCtrlDown() ? 0.2f : 1.0f; auto& h = ps.b[(size_t) band]; auto ph = dragId == 0 ? h.freq : h.q;
+        const float fine = e.mods.isCtrlDown() ? 0.2f : 1.0f; auto& h = ps.b[(size_t) band];
+        if (dragId == 2) { const float d = -(float) dy * 0.1f * fine; if (stream != 1) h.tGain.set(juce::jlimit(-30.0f, 30.0f, h.tGain.get() + d)); if (stream != 0) h.nGain.set(juce::jlimit(-30.0f, 30.0f, h.nGain.get() + d)); if (onCommit) onCommit(); return; }
+        auto ph = dragId == 0 ? h.freq : h.q;
         ph.set(ph.get() * std::pow(2.0f, -(float) dy * fine / 90.0f));
         if (onCommit) onCommit();
     }
     void mouseUp(const juce::MouseEvent&) override { if (dragging && band >= 0) { endDrag(); dragging = false; done(); } }
     void mouseDoubleClick(const juce::MouseEvent& e) override {
-        const int k = hit(e.getPosition()); if ((k != 0 && k != 1) || band < 0) return;
-        editId = k; auto rc = k == 0 ? fq() : qr(); editor = std::make_unique<juce::TextEditor>();
+        const int k = hit(e.getPosition()); if ((k != 0 && k != 1 && k != 8) || band < 0) return;
+        editId = k; auto rc = k == 0 ? fq() : (k == 8 ? gr() : qr()); editor = std::make_unique<juce::TextEditor>();
         editor->setBounds(rc); editor->setFont(mono(12.0f)); editor->setJustification(juce::Justification::centred); editor->setSelectAllWhenFocused(true);
-        editor->setText(k == 0 ? juce::String(plot.bands()[(size_t) band].freq, 1) : juce::String(plot.bands()[(size_t) band].q, 3), false);
+        editor->setText(k == 0 ? juce::String(plot.bands()[(size_t) band].freq, 1) : (k == 8 ? juce::String(stream == 1 ? plot.bands()[(size_t) band].nG : plot.bands()[(size_t) band].tG, 1) : juce::String(plot.bands()[(size_t) band].q, 3)), false);
         editor->addListener(this); addAndMakeVisible(*editor); editor->grabKeyboardFocus(); editor->selectAll();
     }
 
@@ -112,22 +120,25 @@ private:
     ParamSet& ps; PlotComponent& plot; int hot = -1, lastY = 0, dragId = 0, editId = 0; bool dragging = false;
     std::unique_ptr<juce::TextEditor> editor;
 
-    juce::Rectangle<int> bodyR() const { return { 0, arrowSide == 1 ? kArrow : 0, kW, kBody }; }
+    bool hasG() const { return band >= 0 && plot.bands()[(size_t) band].type <= 2; }
+    juce::Rectangle<int> bodyR() const { return { 0, arrowSide == 1 ? kArrow : 0, kW, hasG() ? kBodyG : kBody }; }
+    juce::Rectangle<int> gr() const { return { 6, bt() + 19, kW - 12, 17 }; }
     int bt() const { return bodyR().getY(); }
     juce::Rectangle<int> pw() const { return { 3, bt() + 2, 18, 17 }; }
     juce::Rectangle<int> fq() const { return { 21, bt() + 2, 64, 17 }; }
     juce::Rectangle<int> hp() const { return { 85, bt() + 2, 18, 17 }; }
     juce::Rectangle<int> cl() const { return { 103, bt() + 2, 18, 17 }; }
-    juce::Rectangle<int> qr() const { return { 6, bt() + 19, kW - 12, 17 }; }
-    juce::Rectangle<int> ty() const { return { 3, bt() + 36, 87, 17 }; }
-    juce::Rectangle<int> st() const { return { 90, bt() + 36, 12, 17 }; }
-    juce::Rectangle<int> ch() const { return { 102, bt() + 36, 19, 17 }; }
+    int rowY(int r) const { return bt() + 19 + 17 * (r + (hasG() ? 1 : 0)); }   // r = 0 Q, 1 type row (one lower when the Gain row exists)
+    juce::Rectangle<int> qr() const { return { 6, rowY(0), kW - 12, 17 }; }
+    juce::Rectangle<int> ty() const { return { 3, rowY(1), 87, 17 }; }
+    juce::Rectangle<int> st() const { return { 90, rowY(1), 12, 17 }; }
+    juce::Rectangle<int> ch() const { return { 102, rowY(1), 19, 17 }; }
     int hit(juce::Point<int> p) const {
-        if (pw().contains(p)) return 2; if (hp().contains(p)) return 3; if (cl().contains(p)) return 4; if (fq().contains(p)) return 0; if (qr().contains(p)) return 1;
+        if (hasG() && gr().contains(p)) return 8; if (pw().contains(p)) return 2; if (hp().contains(p)) return 3; if (cl().contains(p)) return 4; if (fq().contains(p)) return 0; if (qr().contains(p)) return 1;
         const auto& b = plot.bands()[(size_t) std::max(0, band)]; if (ty().contains(p)) return 5; if ((b.type == 3 || b.type == 4) && st().contains(p)) return 6; if (ch().contains(p)) return 7;
         return -1;
     }
-    void endDrag() { auto& h = ps.b[(size_t) band]; (dragId == 0 ? h.freq : h.q).end(); }
+    void endDrag() { auto& h = ps.b[(size_t) band]; if (dragId == 2) { if (stream != 1) h.tGain.end(); if (stream != 0) h.nGain.end(); } else (dragId == 0 ? h.freq : h.q).end(); }
     static void headphones(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) {
         g.setColour(c); juce::Path a; a.addCentredArc(r.getCentreX(), r.getCentreY() + 0.5f, r.getWidth() * 0.5f - 0.5f, r.getHeight() * 0.5f - 0.8f, 0.0f, -1.5708f, 1.5708f, true);
         g.strokePath(a, juce::PathStrokeType(1.3f));
@@ -163,6 +174,7 @@ private:
         if (!editor) return; const auto txt = editor->getText(); auto ed = std::move(editor);
         if (apply && band >= 0) {
             if (editId == 0) { double v = 0; if (parseFreq(txt, v)) ps.b[(size_t) band].freq.commit((float) v); }
+            else if (editId == 8) { auto& hb = ps.b[(size_t) band]; const float v = juce::jlimit(-30.0f, 30.0f, (float) txt.trim().replace(",", ".").getDoubleValue()); if (stream != 1) hb.tGain.commit(v); if (stream != 0) hb.nGain.commit(v); }
             else { const double v = txt.trim().replace(",", ".").getDoubleValue(); if (v > 0.0) ps.b[(size_t) band].q.commit((float) v); }
         }
         removeChildComponent(ed.get()); done();
