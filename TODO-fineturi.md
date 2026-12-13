@@ -922,3 +922,9 @@ Decizii:
 - Verificat in cod: hop analiza = 21 ms (suprapunere ~8x pe fereastra de 8192), throttle 90 ms neapelat => pasul nu explica ondulatia basului (6 dB la noi vs 2-3 la Pro-Q) si nici valea mai adanca. GPU vs CPU: valori identice (render nu influenteaza); #149 confirmat de utilizator, efect mic al kLowGapFall 0.7 / kLowDbAvg 0.25.
 - Implementat (SpectrumAnalyzer.h, noiseComp): `kLowSmoothOff = 1.0` - netezirea in frecventa (media locala spre avgDb) oprita la <=150 Hz, scade liniar (log) la 0 la 300 Hz; calibrarea de nivel (`raise`, kNoiseCompDb) si cea pentru tonuri pure raman. 0 = ca inainte.
 - De retestat: segment 131-165 s, peak hold OFF; tinta: swing bas 56 Hz ~2-3 dB, valea mai aproape de Pro-Q. Daca nu schimba nimic => ondularea e in spectrul brut / upd(). Daca strica zgomotul roz sub 150 Hz => revenim la 0 sau valoare intermediara.
+
+## 13.12 23:05 - Clip #150 (fara netezire <150 Hz): fara efect => revenire + "fusta" vârfurilor
+- #150 ~ #148/#149: bas 56 Hz swing 5.6 vs 6.3 (Pro-Q 2.4); vale bas 77 Hz -57.3 vs Pro-Q -50.5. Netezirea in frecventa nu e cauza.
+- Revenit la 0: `kLowSmoothOff`, `kLowGapFall`, `kLowDbAvg` (nu ajutau; media in dB cobora si medianele kick-ului cu cativa dB). `kLowValleyKeep` ramane 0.3.
+- Implementat: `lowSkirt()` (SpectrumAnalyzer.h) pe curba principala Pre/Post, dupa noiseComp/bridgeValleys: flancurile unui ton sunt tinute la (ton - 8 dB - 0.6 dB/Hz*d) in +-40 Hz; plin sub 300 Hz, zero de la 600 Hz; `kLowSkirtOn = 0` il opreste. Tinta: bas singur, 77 Hz ~ -50 (acum -57), 105 Hz ~ -38 (acum -42).
+- Ne-rezolvat: ondulatia basului 56 Hz (5-6 dB vs 2), nivel mediu kick (-4..-5 dB fata de Pro-Q la 56/77/105 Hz) - timp/atac-cadere, nu leakage; de masurat separat.

@@ -116,10 +116,10 @@ private:
     // level does not move) toward the mean of +-kNoiseSmoothHalf neighbours. Asymmetric (Pro-Q 4 look: a calm baseline with 'bubbles' pushing up): columns under the local dB-average (valleys) are pulled up by kNoiseSmoothValley, columns over it (noise peaks) only by kNoiseSmoothPeak. 0 = off, 1 = full. Tones (prominent columns) are untouched.
     // Low end temporal mean (clip vs Pro-Q 4, kick + bass): a power-domain mean lets a short event (the sweep of a kick through 80 Hz) fill the valley between two low peaks for the whole average,
     // Pro-Q 4 keeps such valleys deep (up to ~23 dB). Below 150 Hz the main curve is therefore averaged in the dB domain (geometric mean), fading to the power mean at 300 Hz; 0 = off (as before), 1 = full.
-    static constexpr float kLowDbAvg = 0.25f;
-    static constexpr float kLowGapFall = 0.7f;   // 1/s: extra fall of the displayed low end in proportion to the distance to the target (0 = constant dB/s only, as before)
+    static constexpr float kLowDbAvg = 0.0f;
+    static constexpr float kLowGapFall = 0.0f;   // 1/s: extra fall of the displayed low end in proportion to the distance to the target (0 = constant dB/s only, as before)
     static constexpr float kLowValleyKeep = 0.3f;   // share of the valley pull-up that is kept for real dips below 120 Hz (1 = as before, lower = deeper valleys between low peaks)
-    static constexpr float kLowSmoothOff = 1.0f;   // TEST: share of the frequency smoothing (noiseComp) switched off at <= 150 Hz, fading to none at 300 Hz (level calibration and tone calibration stay). 0 = as before
+    static constexpr float kLowSmoothOff = 0.0f;   // TEST: share of the frequency smoothing (noiseComp) switched off at <= 150 Hz, fading to none at 300 Hz (level calibration and tone calibration stay). 0 = as before
     static constexpr float kNoiseSmoothValley = 0.95f, kNoiseSmoothValleyBig = 0.7f, kNoiseSmoothGrain = 0.92f, kNoiseSmoothPeak = 0.35f;   // grain (< 2 dB off the local average): removed almost fully; bubbles (>= 5 dB): peaks keep 65 %, valleys 30 % static constexpr int kNoiseSmoothHalf = 9, kNoiseSmoothMax = 40;
     // Window leakage gate: anything more than kLeakDb below the strongest column within +-kLeakHalf columns is window side-lobe skirt, not signal (Pro-Q 4 shows none): cut to the floor.
     static constexpr float kLeakDb = 76.0f, kLeakSkirtDbPerCol = 12.0f; static constexpr int kLeakHalf = 48;   // the skirt continues the flank of the peak down to the floor at kLeakSkirtDbPerCol (the needle keeps both flank lines, like Pro-Q 4), instead of stopping
@@ -156,6 +156,19 @@ private:
         const double a = 1.0 - std::exp(-dtMs / 2000.0), d = lb - lbMean; lbMean += d * a; lbVar += (d * d - lbVar) * a;
         const float m = (float) std::sqrt(std::max(0.0, lbVar)), t = juce::jlimit(0.0f, 1.0f, (m - kMusicModStartDb) / kMusicModRangeDb), tgt = t * t * (3.0f - 2.0f * t);
         musF += (tgt - musF) * (float) (1.0 - std::exp(-dtMs / 600.0));
+    }
+    static constexpr float kLowSkirtOn = 1.0f, kLowSkirt0Db = 8.0f, kLowSkirtDbPerHz = 0.6f, kLowSkirtSpanHz = 40.0f;   // low-end skirt: a tone's flanks are held at (tone - 8 dB - 0.6 dB/Hz) within 40 Hz (Pro-Q 4 bass-only clip: 77 Hz sat ~20 dB under the 56 Hz tone, here ~27); full below 300 Hz, none from 600 Hz; 0 = off
+    void lowSkirt(FineArr& a) const noexcept {
+        if (kLowSkirtOn <= 0.0f) return;
+        const FineArr src = a;
+        for (size_t i = 0; i < kFine; ++i) {
+            const float f = fineF[i]; if (f > 600.0f) break;
+            const float w = juce::jlimit(0.0f, 1.0f, 1.0f - std::log2(std::max(f, 10.0f) / 300.0f)) * kLowSkirtOn;
+            const float v0 = fin(src[i], -160.0f); float best = v0;
+            for (size_t j = i; j-- > 0;) { const float d = f - fineF[j]; if (d > kLowSkirtSpanHz) break; best = std::max(best, fin(src[j], -160.0f) - (kLowSkirt0Db + kLowSkirtDbPerHz * d)); }
+            for (size_t j = i + 1; j < kFine; ++j) { const float d = fineF[j] - f; if (d > kLowSkirtSpanHz) break; best = std::max(best, fin(src[j], -160.0f) - (kLowSkirt0Db + kLowSkirtDbPerHz * d)); }
+            if (best > v0 && v0 > -100.0f) a[i] = v0 + (best - v0) * w;
+        }
     }
     void noiseComp(FineArr& a) const noexcept {
         std::array<double, kFine + 1> cs{}; for (size_t i = 0; i < kFine; ++i) cs[i + 1] = cs[i] + std::pow(10.0, (double) juce::jlimit(-160.0f, 30.0f, fin(a[i], -160.0f)) * 0.1);
@@ -501,7 +514,7 @@ private:
                         proc.copyAnalyzerRings(histPre.data(), histPost.data(), kFftWin);
                         FineArr fp{}, fq{};
                         FineArr dP{}, dQ{}; fineSpectrumHi(histPre, fp, self.sampleRate, &dP); fineSpectrumHi(histPost, fq, self.sampleRate, &dQ);
-                        updateMusicMod(fp, dtMs); std::array<float, kFine> toneP{}, toneQ{}; tonePeakBlend(fp, dP, toneP); tonePeakBlend(fq, dQ, toneQ); noiseComp(fp); noiseComp(fq); bridgeValleys(fp, &toneP); bridgeValleys(fq, &toneQ);
+                        updateMusicMod(fp, dtMs); std::array<float, kFine> toneP{}, toneQ{}; tonePeakBlend(fp, dP, toneP); tonePeakBlend(fq, dQ, toneQ); noiseComp(fp); noiseComp(fq); bridgeValleys(fp, &toneP); bridgeValleys(fq, &toneQ); lowSkirt(fp); lowSkirt(fq);
                         // temporal smoothing in the POWER domain, tau ~50 ms (attack of the main curve; no jitter from the FFT window phase). The release is not touched here:
                         // the dB-domain fall (34 dB/s) in upd() is far slower than this filter, so it alone sets the decay.
                         {
