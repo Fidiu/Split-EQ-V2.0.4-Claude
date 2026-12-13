@@ -119,6 +119,7 @@ private:
     static constexpr float kLowDbAvg = 0.25f;
     static constexpr float kLowGapFall = 0.7f;   // 1/s: extra fall of the displayed low end in proportion to the distance to the target (0 = constant dB/s only, as before)
     static constexpr float kLowValleyKeep = 0.3f;   // share of the valley pull-up that is kept for real dips below 120 Hz (1 = as before, lower = deeper valleys between low peaks)
+    static constexpr float kLowSmoothOff = 1.0f;   // TEST: share of the frequency smoothing (noiseComp) switched off at <= 150 Hz, fading to none at 300 Hz (level calibration and tone calibration stay). 0 = as before
     static constexpr float kNoiseSmoothValley = 0.95f, kNoiseSmoothValleyBig = 0.7f, kNoiseSmoothGrain = 0.92f, kNoiseSmoothPeak = 0.35f;   // grain (< 2 dB off the local average): removed almost fully; bubbles (>= 5 dB): peaks keep 65 %, valleys 30 % static constexpr int kNoiseSmoothHalf = 9, kNoiseSmoothMax = 40;
     // Window leakage gate: anything more than kLeakDb below the strongest column within +-kLeakHalf columns is window side-lobe skirt, not signal (Pro-Q 4 shows none): cut to the floor.
     static constexpr float kLeakDb = 76.0f, kLeakSkirtDbPerCol = 12.0f; static constexpr int kLeakHalf = 48;   // the skirt continues the flank of the peak down to the floor at kLeakSkirtDbPerCol (the needle keeps both flank lines, like Pro-Q 4), instead of stopping
@@ -188,7 +189,7 @@ private:
             const size_t plo = i > (size_t) kLeakHalf ? i - (size_t) kLeakHalf : 0, phi = std::min(kFine, i + (size_t) kLeakHalf + 1);
             const float dev48 = v - (float) ((cd[phi] - cd[plo]) / std::max<double>(1.0, (double) (phi - plo)));
             const float tp = juce::jlimit(0.0f, 1.0f, (dev48 - kPureStartDb) / kPureRampDb), pure = tp * tp * (3.0f - 2.0f * tp); pk[i] = pure;
-            const float vs = v + (avgDb - v) * str * hfRelax * (0.55f + 0.25f * fl + 0.2f * fh) * (1.0f - tone2);   // 55 % strength at <= 150 Hz, 80 % at 300 Hz, full from 800 Hz                                       // only noise-like columns move
+            const float vs = v + (avgDb - v) * str * hfRelax * (0.55f + 0.25f * fl + 0.2f * fh) * (1.0f - tone2) * (1.0f - kLowSmoothOff * (1.0f - fl));   // 55 % strength at <= 150 Hz, 80 % at 300 Hz, full from 800 Hz                                       // only noise-like columns move
             // Slope shaping measured against Pro-Q 4 on pink noise (Tilt 4.5, Maximum, Slow); raise (dB, negative = more compensation) of noise-like columns at anchors 10 Hz..20 kHz, linear in log-frequency.
             static constexpr float ax[10] = { 3.3219f, 6.6439f, 7.6439f, 8.2288f, 9.2288f, 9.9658f, 10.9658f, 12.2877f, 13.2877f, 14.2877f }, ay[10] = { 2.0f, 2.2f, 2.7f, 2.2f, 0.9f, 0.1f, -0.5f, -1.8f, -2.0f, -0.6f };   // log2(10, 100, 200, 300, 600, 1k, 2k, 5k, 10k, 20k). Re-measured with the true px/dB of every frame (clip with a resized Pro-Q 4 window): pink was 3 dB low below 300 Hz, ~1 dB at 1-2 kHz and 5-14 kHz, ~2 dB at 17-19 kHz
             const float lf = juce::jlimit(ax[0], ax[9], std::log2(std::max(10.0f, fineF[i])));

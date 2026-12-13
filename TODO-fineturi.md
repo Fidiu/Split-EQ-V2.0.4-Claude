@@ -917,3 +917,8 @@ Decizii:
 - Cu peak hold OFF curba live are swing kick la 77/105 Hz = 24/30 dB (Pro-Q 27/30); cu ON doar 5/3 dB => masuratorile anterioare erau linia de peak hold.
 - Ramas la curba live: mediana vaii cu 5-8 dB mai jos decat Pro-Q; ton stabil 56 Hz oscileaza 6 dB (Pro-Q 2); podea <20 Hz ~-91 dB (Pro-Q -76); treapta ~300 Hz.
 - Implementat: `anPeak` implicit false (UiPrefs.h; setarea salvata anterior ramane); `kLowGapFall` 2.0 -> 0.7; `kLowDbAvg` 0.5 -> 0.25; `kLowValleyKeep` ramane 0.3. De retestat: segment 131-165 s, peak hold OFF.
+
+## 13.12 22:50 - Test: fara netezire in frecventa sub 150 Hz (build #150)
+- Verificat in cod: hop analiza = 21 ms (suprapunere ~8x pe fereastra de 8192), throttle 90 ms neapelat => pasul nu explica ondulatia basului (6 dB la noi vs 2-3 la Pro-Q) si nici valea mai adanca. GPU vs CPU: valori identice (render nu influenteaza); #149 confirmat de utilizator, efect mic al kLowGapFall 0.7 / kLowDbAvg 0.25.
+- Implementat (SpectrumAnalyzer.h, noiseComp): `kLowSmoothOff = 1.0` - netezirea in frecventa (media locala spre avgDb) oprita la <=150 Hz, scade liniar (log) la 0 la 300 Hz; calibrarea de nivel (`raise`, kNoiseCompDb) si cea pentru tonuri pure raman. 0 = ca inainte.
+- De retestat: segment 131-165 s, peak hold OFF; tinta: swing bas 56 Hz ~2-3 dB, valea mai aproape de Pro-Q. Daca nu schimba nimic => ondularea e in spectrul brut / upd(). Daca strica zgomotul roz sub 150 Hz => revenim la 0 sau valoare intermediara.
