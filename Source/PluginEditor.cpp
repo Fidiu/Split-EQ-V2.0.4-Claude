@@ -42,21 +42,16 @@ void FidiuSplitEQAudioProcessorEditor::Meters::paint(juce::Graphics& g) {
 FidiuSplitEQAudioProcessorEditor::FidiuSplitEQAudioProcessorEditor(FidiuSplitEQAudioProcessor& p)
     : juce::AudioProcessorEditor(&p), proc(p), ps(p.apvts), analyzer(p)
 {
-    fidiuTrace("editor ctor begin");
     setOpaque(false);
     setLookAndFeel(&laf);   // menus are children of the editor (not of root): they take their look from here
     getProperties().set("fidiuMenuHost", true);   // menus are parented to the editor (the GL-attached component), see fidiu::ui::menuParentFor()
     setCurrentTheme(fidiu::ui::sanitizeThemeIndex(proc.uiTheme.load()));
     (void) prefs();
-    fidiuTrace("editor ctor: prefs ok");
     analyzer.start();
-    fidiuTrace("editor ctor: analyzer started");
     gl = std::make_unique<SpectrumGL>(scene, glContext);
 
     root = std::make_unique<Root>(*this); addAndMakeVisible(*root); root->addMouseListener(this, true);
-    fidiuTrace("editor ctor: root ok, build() begin");
     build();
-    fidiuTrace("editor ctor: build() done");
     tipWin = std::make_unique<juce::TooltipWindow>(this, 650); tipWin->setLookAndFeel(&laf);
     pushHistory();
 
@@ -71,7 +66,6 @@ FidiuSplitEQAudioProcessorEditor::FidiuSplitEQAudioProcessorEditor(FidiuSplitEQA
 
     updateGl();
     startTimerHz(60);
-    fidiuTrace("editor ctor done");
 }
 
 FidiuSplitEQAudioProcessorEditor::~FidiuSplitEQAudioProcessorEditor() {
@@ -205,7 +199,11 @@ juce::String FidiuSplitEQAudioProcessorEditor::analyzerLabel() const {
     if (pr.anPre) s << "Pre"; if (pr.anPost) s << (s.isEmpty() ? "" : "+") << "Post"; if (pr.anSC) s << (s.isEmpty() ? "" : "+") << "SC";
     return s.isEmpty() ? tr("Off", "Oprit") : s;
 }
-juce::String FidiuSplitEQAudioProcessorEditor::outLabel() const { const int a = ps.g.audition.getInt(); return a == 1 ? juce::String::fromUTF8(FIDIU_GLYPH_T " Transient") : a == 2 ? juce::String::fromUTF8(FIDIU_GLYPH_N " Tonal") : tr("Split Mix", "Split Mix"); }
+juce::String FidiuSplitEQAudioProcessorEditor::outLabel() const {   // "Listen" button: what you hear now (+ Delta when it is on)
+    const int a = ps.g.audition.getInt();
+    const juce::String mix = a == 1 ? juce::String::fromUTF8(FIDIU_GLYPH_T " Transient") : a == 2 ? juce::String::fromUTF8(FIDIU_GLYPH_N " Tonal") : juce::String("Split Mix");
+    return tr("Listen", "Ascultare") + juce::String::fromUTF8(" \302\267 ") + mix + (ps.g.delta.getBool() ? juce::String::fromUTF8(" \302\267 Delta") : juce::String());
+}
 
 // ------------------------------------------------------------------------------------------------ build
 void FidiuSplitEQAudioProcessorEditor::closeFloating() {
@@ -241,9 +239,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     const juce::ScopedValueSetter<bool> buildGuard(building, true);   // timers / commits / deferred callbacks are inert while components are replaced
     closePop(false); panelFx.detach(); panelPtr = nullptr; instOverlay.reset(); bubble.reset(); panel.reset(); plot.reset(); meters.reset(); root->removeAllChildren();
     setCurrentTheme(fidiu::ui::sanitizeThemeIndex(proc.uiTheme.load()));
-    fidiuTrace("build: laf");
     laf.refreshColours(); root->setLookAndFeel(&laf);
-    fidiuTrace("build: laf set");
 
     PlotHost host;
     host.selectionChanged = [this] { if (panelPtr) { panelPtr->rebind(); panelPtr->refresh(); } layoutPanel(); repaint(); };
@@ -254,18 +250,14 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     host.hint = [this](const juce::String& s) { hintText = s; repaint(); };
     host.dynCh = [this] { return panelPtr ? panelPtr->dynCh : 1; };
     host.setDynCh = [this](int c) { if (panelPtr) panelPtr->setStream(c); };
-    fidiuTrace("build: plot ctor begin");
     plot = std::make_unique<PlotComponent>(proc, ps, analyzer, scene, host);
-    fidiuTrace("build: plot ctor done");
     plot->setThemeIndex(fidiu::ui::sanitizeThemeIndex(proc.uiTheme.load()));
     root->addAndMakeVisible(*plot);
     hintText = plot->hintText(0);
 
     BandPanel::Hooks hk; hk.commit = [this] { commit(); };
     hk.toggleStereoPop = [this](juce::Component& a) { showPop(6, a); };
-    fidiuTrace("build: panel ctor begin");
     panel = std::make_unique<BandPanel>(proc, ps, *plot, hk); panelPtr = panel.get();
-    fidiuTrace("build: panel ctor done");
     panel->onLayoutChange = [this] { layoutPanel(); };
     host.panelScreenArea = [this] { return (panel && panel->isVisible() && !panelFx.isClosing()) ? panel->getScreenBounds().reduced(BandPanel::kPad, 0).withTrimmedTop(BandPanel::kShapeTop) : juce::Rectangle<int>(); };
     root->addAndMakeVisible(*panel);
@@ -273,9 +265,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     panelFx.onTick = [this] { if (panel) panel->setArrowX(juce::jlimit(24, panel->wantedWidth() - 24, (int) panelCx - panel->getX())); };
     popFx.onTick = [this] { if (root) root->repaint(); }; popOutFx.onTick = popFx.onTick;
     popOutFx.onHidden = [this] { popOutFx.detach(); popOut.reset(); popOutKind = -1; if (root) root->repaint(); };
-    fidiuTrace("build: bubble ctor begin");
     bubble = std::make_unique<NodeBubble>(ps, *plot); bubble->onCommit = [this] { commit(); }; root->addAndMakeVisible(*bubble); bubbleSeen = 0;
-    fidiuTrace("build: bubble done");
     meters = std::make_unique<Meters>(proc); root->addAndMakeVisible(*meters);
 
     // chips over the plot
@@ -391,7 +381,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     bbAn.setTooltip(tr("Spectrum analyzer: speed, range, tilt, peak hold, Smart Analyze.", "Analizor de spectru: vitez\304\203, interval, tilt, peak hold, Smart Analyze."));
     bbGd.setTooltip(tr("Global dynamics on the Transient and Tonal streams, before or after the bands.", "Dinamic\304\203 global\304\203 pe fluxurile Transient \310\231i Tonal, \303\256nainte sau dup\304\203 benzi."));
     bbTrack.setTooltip(tr("Bypasses every instance at once for 0 ms latency while recording.", "Ocole\310\231te toate instan\310\233ele simultan pentru laten\310\233\304\203 0 ms la \303\256nregistrare."));
-    bbOut.setTooltip(tr("Output gain and master trims for the Transient and Tonal streams.", "Gain de ie\310\231ire \310\231i reglaje master pentru fluxurile Transient \310\231i Tonal."));
+    bbOut.setTooltip(tr("Listen: what you hear (Transient, Tonal or Split Mix, optionally Delta), the output gain and master trims of the two streams, and the Level Match of Tracking Bypass.", "Ascultare: ce auzi (Transient, Tonal sau Split Mix, op\310\233ional Delta), gain-ul de ie\310\231ire \310\231i reglajele master ale celor dou\304\203 fluxuri, plus Level Match-ul de la Tracking Bypass."));
     bbSize.setTooltip(tr("Interface size (also drag the bottom-right corner).", "Dimensiunea interfe\310\233ei (po\310\233i trage \310\231i de col\310\233ul din dreapta-jos)."));
 
     layoutRoot(); panelPtr->rebind(); panelPtr->refresh();
@@ -399,7 +389,6 @@ void FidiuSplitEQAudioProcessorEditor::build() {
 
 // ------------------------------------------------------------------------------------------------ layout
 void FidiuSplitEQAudioProcessorEditor::resized() {
-    { static bool first = true; if (first) { first = false; fidiuTrace("editor first resized"); } }
     if (getWidth() <= 0 || getHeight() <= 0) return;   // never lay out / resize GL for an invalid size
     // isResizing: while the window is being dragged the GL context is NOT resized pixel by pixel (that re-creates the swap chain / cached images on every step and crashed FL on mouse release).
     // The context is detached on the first resized() call (the plot paints on the CPU meanwhile) and re-attached by serviceGl() 500 ms after the LAST resized().
@@ -459,7 +448,7 @@ void FidiuSplitEQAudioProcessorEditor::layoutTopBottom() {
     put(bUndo, 30); put(bRedo, 30); x += 4; put(bA, 30); put(bB, 30); put(bCopy, bCopy.idealWidth() + 8);
     // Mini mode (or a narrow window): the "All bands" button gives way; the gear (theme / language) and Help always stay on the right
     const bool hideSec = miniUi || narrowUi;
-    bbBands.setVisible(!hideSec); bTheme.setVisible(false); bDelta.setVisible(true);
+    bbBands.setVisible(!hideSec); bTheme.setVisible(false); bDelta.setVisible(false);   // Delta now lives in the Listen window
     // right group, no plates: settings gear, then Help at the very end
     const int helpW = bHelp.idealWidth() + 10;
     bHelp.setBounds(rootW - 14 - helpW, 12, helpW, 28); bGear.setBounds(bHelp.getX() - 6 - 28, 12, 28, 28); bTheme.setBounds(bGear.getBounds());
@@ -471,7 +460,7 @@ void FidiuSplitEQAudioProcessorEditor::layoutTopBottom() {
         chipRoomX0 = px + pw + 18; chipRoomX1 = rightStart - 6;
     }
     int bx = 12; const int by = rootH - kBottom + 6; auto put2 = [&](juce::Component& c, int w) { c.setBounds(bx, by, w, 30); bx += w + 4; };
-    put2(bbSrc, bbSrc.idealWidth() + 8); put2(bbHF, bbHF.idealWidth() + 8); put2(bDelta, bDelta.idealWidth() + 10); if (!hideSec) put2(bbBands, bbBands.idealWidth() + 8);
+    put2(bbSrc, bbSrc.idealWidth() + 8); put2(bbHF, bbHF.idealWidth() + 8); if (!hideSec) put2(bbBands, bbBands.idealWidth() + 8);
     int rx = rootW - 12; auto put3 = [&](juce::Component& c, int w) { rx -= w; c.setBounds(rx, by, w, 30); rx -= 4; };
     put3(bbSize, 34); put3(bbOut, bbOut.idealWidth() + 14); put3(bbTrack, bbTrack.idealWidth() + 8); put3(bbGd, bbGd.idealWidth() + 8); put3(bbAn, juce::jmax(bbAn.idealWidth() + 8, (int) (uiSemi(12.0f).getStringWidthFloat("Pre+Post+SC") + uiSemi(11.0f).getStringWidthFloat(tr("Analyzer", "Analizor")) + 20.0f + 6.0f) + 14));   // always wide enough for the longest label (Pre+Post+SC)
     const int iw = bbInst.idealWidth() + 14; bbInst.setBounds((rootW - iw) / 2, by, iw, 30);
@@ -581,7 +570,6 @@ void FidiuSplitEQAudioProcessorEditor::layoutPanel() {
 // ------------------------------------------------------------------------------------------------ painting
 bool FidiuSplitEQAudioProcessorEditor::glScene() const { return glAttached && glWanted && glFrameReady && !gl->failed.load(); }
 void FidiuSplitEQAudioProcessorEditor::paint(juce::Graphics& g) {
-    static bool first = true; if (first) { first = false; fidiuTrace("editor first paint"); }
     if (!glScene()) g.fillAll(pal().page);
 }
 
@@ -662,7 +650,7 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
     if ((++uiTick & 3) == 0) {
         panelPtr->refresh(); chT.setOn(prefs().showT); chN.setOn(prefs().showN); chMask.setOn(ps.g.maskingOn.getBool());
         bSketch.setOn(plot->sketchOn()); bPiano.setOn(prefs().piano); bA.setOn(proc.getActiveABSlot() == 0); bB.setOn(proc.getActiveABSlot() == 1);
-        bDelta.setOn(ps.g.delta.getBool()); bbHF.setOn(ps.g.hf.getBool()); bbTrack.setOn(fidiu::GlobalTrackingBypassBus::state().load()); bbTrack.setWarn(bbTrack.isOn());
+        bDelta.setOn(ps.g.delta.getBool()); bbOut.setWarn(ps.g.delta.getBool()); { const bool tOn = fidiu::GlobalTrackingBypassBus::state().load(); if (tOn != trackTipOn || trackTipLang != prefs().ro) { trackTipOn = tOn; trackTipLang = prefs().ro; bbTrack.setTooltip(tOn ? tr("Tracking Bypass: ON. Every instance is bypassed at once (level matched when Level Match is on). Click to switch off.", "Tracking Bypass: ACTIV. Toate instan\310\233ele sunt ocolite simultan (cu volum egalizat dac\304\203 Level Match e pornit). Click ca s\304\203 opre\310\231ti.") : tr("Tracking Bypass: off. Click to bypass every instance at once for 0 ms latency (level matched when Level Match is on).", "Tracking Bypass: oprit. Click ca s\304\203 ocole\310\231ti toate instan\310\233ele simultan, laten\310\233\304\203 0 ms (cu volum egalizat dac\304\203 Level Match e pornit).")); } } bbHF.setOn(ps.g.hf.getBool()); bbTrack.setOn(fidiu::GlobalTrackingBypassBus::state().load()); bbTrack.setWarn(bbTrack.isOn());
         bRO.setOn(prefs().ro); bEN.setOn(!prefs().ro); bbSrc.repaint(); bbAn.repaint(); bbGd.repaint(); bbOut.repaint(); bbInst.repaint(); pName.repaint(); bRange.repaint();
         layoutPanel(); if (instOverlay) instOverlay->refresh(); { const auto pr = plot->plotRect(); meters->mapY = pr.getY(); meters->mapH = pr.getHeight(); }
         if (auto* s = dynamic_cast<SourcePop*>(pop.get())) s->refresh(); else if (auto* a = dynamic_cast<AnalyzerPop*>(pop.get())) a->refresh(); else if (auto* gd = dynamic_cast<GlobalDynPop*>(pop.get())) gd->refresh();

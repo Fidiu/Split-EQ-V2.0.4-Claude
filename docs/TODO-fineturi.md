@@ -836,3 +836,21 @@ Decizii:
 - Click pe numele presetului: bubble-ul nodului se ascunde imediat (`bubbleHide`) si ramane ascuns cat timp meniul sau browserul de preseturi e deschis (+ 300 ms dupa inchiderea meniului, ca sa nu licareasca intre meniu si browser); nu reapare din bubbleSeen / modal.
 - Textul-hint de langa range ("Drag: frequency + gain ...") nu se mai deseneaza cand setarea Render = GPU (prefs().gpu), nici cand fereastra e nefocusata (pictare CPU temporara), ca sa nu apara / dispara la schimbarea focusului. Pe CPU ramane ca inainte.
 - Netestat in FL.
+
+## 13.12 18:35 - Fix: artefacte (mojibake) la etichetele knoburilor TRANSIENT / TONAL din fereastra Output
+- Cauza: `mkK` din OutputPop lua `const char*`, iar `k.label = l` il interpreta ca Latin-1, deci glifele UTF-8 (◇ ○) deveneau "â" + caractere invalide (si pointerul venea dintr-un String temporar). Acum `mkK` primeste `juce::String` (fromUTF8), fara toRawUTF8().
+- Celelalte locuri cu glife (tabelul din Overview, chip-urile) erau deja decodate corect cu fromUTF8.
+- Netestat in FL.
+
+## 13.12 18:50 - Confirmat de utilizator in FL: OK
+- Nod shelf pe curba, bubble cu Gain + anti-suprapunere, lista "Benzi aici", Linear Phase pe blocuri, colt placa logo, fundal continuu (sus / dreapta / jos), Sketch / Pian, bubble ascuns la preseturi, hint ascuns pe GPU.
+- In asteptare ("Implementeaza"): Listen + Tracking Bypass separat, Compress / Expand (lime #B8E04A / #7FAE1E Daylight, ultramarin #3D5AFE), Delta rosu #FF3B4E, scos Dynamic Sidechain din fereastra Stereo, scos trace-urile de pornire din log, Help EN/RO.
+
+## 13.12 19:30 - Listen + Tracking Bypass, Compress | Expand, Delta rosu, curatenii (netestat in FL; sintaxa trece)
+- Butonul "Split Mix" din bara de jos devine "Listen" (text: Listen · mix [· Delta]; devine "warn" cand Delta e pornit). Fereastra (OutputPop, 330 x 272): LISTEN = selector Transient / Tonal / Split Mix (ordinea knoburilor; audition 1 / 2 / 0) + iconita Delta (FButton Icon, rosu #FF3B4E, `deltaColour()`) in dreapta titlului; OUTPUT = knoburile T / N / Output; TRACKING BYPASS = Level Match cu dB live; pilulele cu informatii jos. Butonul Delta separat din bara de jos nu mai e afisat (bDelta ascuns, scos din layout).
+- Tracking Bypass ramane buton propriu; tooltip dinamic (activ / oprit, volum egalizat) actualizat din timer la schimbarea starii / limbii.
+- Global Dynamics: butonul "Expand" inlocuit cu comutator segmentat Compress | Expand pe fiecare flux (lime `compColour` #B8E04A / #7FAE1E pe teme deschise, ultramarin `expColour` #3D5AFE, text #8296FF pe teme inchise); inelul RANGE ia culoarea modului activ; fereastra 372 px lata. Culori noi in Theme.h.
+- Fereastra Stereo: scoasa sectiunea Dynamic sidechain (Scope / Source / avertisment); ramane doar plasarea stereo (Scope / Source raman in inspector, BandPanel).
+- Log: scoase trace-urile de pornire (editor / processor / build / setState / createEditor begin-done / fonts loaded-probe); raman doar cele de esec (createEditor EXCEPTION, font respins / neutilizabil) + logger-ul de crash.
+- Help EN + RO: intrari noi "Listen" si "Compress | Expand".
+- De verificat in FL: fereastra Listen (ordine, Delta, Level Match, inaltime), textul butonului Listen in bara (latime), comutatorul Compress | Expand pe teme (mai ales Neon Magenta, Daylight), fereastra Stereo mai scurta, lipsa fisierului FidiuSplitEQ-trace.log la o incarcare normala.

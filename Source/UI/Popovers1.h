@@ -29,17 +29,14 @@ public:
         for (auto* s : { &pan, &width }) { addChildComponent(*s); s->onBegin = [this] {}; }
         pan.setRange(-100, 100, 0, 1); width.setRange(0, 200, 100, 1);
         pan.onInput = [this](double v) { writePan((float) v); }; width.onInput = [this](double v) { writeWidth((float) v); };
-        scope.setItems({ "Broadband", "In-Band" }); scope.setSmall(true); scope.onChange = [this](int i) { band().scScope.commit((float) i); cx.commit(); }; addAndMakeVisible(scope);
-        source.setItems({ "All", "Split", "External" }); source.setSmall(true); source.onChange = [this](int i) { band().scSource.commit((float) i); cx.commit(); }; addAndMakeVisible(source);
     }
     static constexpr int kW = 276;
-    int wantedHeight() const { return 12 + 22 + 8 + 24 + 8 + 3 * 30 + (panWidthShown() ? 56 : 0) + 8 + 18 + 4 + 26 + 4 + 26 + 10 + (warnShown() ? 20 : 0) + 10; }
+    int wantedHeight() const { return 12 + 22 + 8 + 24 + 8 + 3 * 30 + (panWidthShown() ? 56 : 0) + 12; }   // stereo placement only: the detector scope / source (Dynamic sidechain) live in the inspector
     void refresh() {
         auto& h = band(); const bool lk = h.link.getBool(); link.setOn(lk); if (lk) stereoCh = 0; seg.setSelected(stereoCh); seg.setAlpha(lk ? 0.4f : 1.0f);
         const int m = curMode(); for (int i = 0; i < 6; ++i) modes[(size_t) i].setOn(i == m);
         const bool pw = m == 5; if (pan.isVisible() != pw) { pan.setVisible(pw); width.setVisible(pw); resized(); if (onSizeChange) onSizeChange(); }
-        pan.setValue(curPan()); width.setValue(curWidth()); scope.setSelected(h.scScope.getInt()); source.setSelected(h.scSource.getInt());
-        const bool ws = warnShown(); if (ws != lastWarn) { lastWarn = ws; resized(); if (onSizeChange) onSizeChange(); }
+        pan.setValue(curPan()); width.setValue(curWidth());
         repaint();
     }
     std::function<void()> onSizeChange;
@@ -47,8 +44,6 @@ public:
         PopCard::paint(g); drawSection(g, tr("Stereo placement", "Plasare stereo"), { 14, 14, 150, 18 });
         int y = 12 + 22 + 8 + 24 + 8 + 3 * 30; if (panWidthShown()) { drawLabel(g, tr("Pan", "Pan"), { 14, y + 2, 44, 22 }); drawLabel(g, tr("Width", "L\304\203time"), { 14, y + 30, 44, 22 });
             g.setColour(pal().text); g.setFont(mono(10.5f)); g.drawText(juce::String((int) curPan()), juce::Rectangle<int>(getWidth() - 56, y + 2, 44, 22), juce::Justification::centredRight); g.drawText(juce::String((int) curWidth()) + "%", juce::Rectangle<int>(getWidth() - 56, y + 30, 44, 22), juce::Justification::centredRight); y += 56; }
-        y += 8; drawSection(g, tr("Dynamic sidechain", "Sidechain dinamic"), { 14, y, 200, 18 }); y += 22; drawLabel(g, tr("Scope", "Domeniu"), { 14, y, 60, 26 }); y += 30; drawLabel(g, tr("Source", "Surs\304\203"), { 14, y, 60, 26 });
-        if (warnShown()) { g.setColour(pal().coral); g.setFont(ui(10.5f)); g.drawText(tr("No external sidechain detected in the host", "Nu exist\304\203 intrare sidechain extern\304\203 \303\256n DAW"), juce::Rectangle<int>(14, getHeight() - 30, getWidth() - 28, 18), juce::Justification::centredLeft); }
     }
     void resized() override {
         link.setBounds(getWidth() - 14 - 56, 12, 56, 22);
@@ -56,13 +51,11 @@ public:
         const int y0 = 12 + 22 + 8 + 24 + 8, w = (getWidth() - 28 - 6) / 2;
         for (int i = 0; i < 6; ++i) modes[(size_t) i].setBounds(14 + (i % 2) * (w + 6), y0 + (i / 2) * 30, w, 26);
         int y = y0 + 90; if (panWidthShown()) { pan.setBounds(60, y, getWidth() - 60 - 62, 24); width.setBounds(60, y + 28, getWidth() - 60 - 62, 24); y += 56; }
-        y += 8 + 22; scope.setBounds(80, y, getWidth() - 94, 26); y += 30; source.setBounds(80, y, getWidth() - 94, 26);
     }
 private:
-    Ctx cx; int& stereoCh; FButton link{ "", FButton::Mini }; FSeg seg, scope, source; std::array<FButton, 6> modes; FSlider pan, width; bool lastWarn = false;
+    Ctx cx; int& stereoCh; FButton link{ "", FButton::Mini }; FSeg seg; std::array<FButton, 6> modes; FSlider pan, width;
     BandHandles& band() { return cx.ps.b[(size_t) cx.sel()]; }
     bool panWidthShown() const { return curMode() == 5; }
-    bool warnShown() const { return const_cast<StereoPop*>(this)->band().scSource.getInt() == 2 && !cx.proc.externalSidechainBusEnabled.load(); }
     int curMode() const { auto& h = const_cast<StereoPop*>(this)->band(); return (h.link.getBool() || stereoCh == 0) ? h.stereo.getInt() : h.nStereo.getInt(); }
     float curPan() const { auto& h = const_cast<StereoPop*>(this)->band(); return (h.link.getBool() || stereoCh == 0) ? h.pan.get() : h.nPan.get(); }
     float curWidth() const { auto& h = const_cast<StereoPop*>(this)->band(); return (h.link.getBool() || stereoCh == 0) ? h.width.get() : h.nWidth.get(); }
@@ -219,16 +212,18 @@ public:
         auto& g = cx.ps.g;
         auto mkK = [&](const char* l, PH p, juce::Colour col, std::function<juce::String(float)> f) { FKnob::Cfg k; k.label = l; k.param = p; k.colour = col; k.fmt = std::move(f); k.onCommit = cx.commit; auto kn = std::make_unique<FKnob>(k); addAndMakeVisible(*kn); return kn; };
         auto db = [](float v) { return juce::String(v, 1) + " dB"; }; auto rt = [](float v) { return juce::String(v, 1) + ":1"; };
-        kT[0] = mkK("THRESH", g.gTransThresh, transColour(pal()), db); kT[1] = mkK("RATIO", g.gTransRatio, transColour(pal()), rt); kT[2] = mkK("RANGE", g.gTransRange, pal().coral, db);
-        kN[0] = mkK("THRESH", g.gTonalThresh, tonalColour(pal()), db); kN[1] = mkK("RATIO", g.gTonalRatio, tonalColour(pal()), rt); kN[2] = mkK("RANGE", g.gTonalRange, pal().coral, db);
-        onT.accent(transColour(pal())); onN.accent(tonalColour(pal())); expT.accent(pal().coral); expN.accent(pal().coral);
-        onT.setButtonText("On"); onN.setButtonText("On"); expT.setButtonText("Expand"); expN.setButtonText("Expand");
-        for (auto* b : { &onT, &onN, &expT, &expN }) addAndMakeVisible(*b);
+        kT[0] = mkK("THRESH", g.gTransThresh, transColour(pal()), db); kT[1] = mkK("RATIO", g.gTransRatio, transColour(pal()), rt); kT[2] = mkK("RANGE", g.gTransRange, compColour(pal()), db);
+        kN[0] = mkK("THRESH", g.gTonalThresh, tonalColour(pal()), db); kN[1] = mkK("RATIO", g.gTonalRatio, tonalColour(pal()), rt); kN[2] = mkK("RANGE", g.gTonalRange, compColour(pal()), db);
+        onT.accent(transColour(pal())); onN.accent(tonalColour(pal()));
+        onT.setButtonText("On"); onN.setButtonText("On");
+        for (auto* b : { &onT, &onN }) addAndMakeVisible(*b);
+        // Compress | Expand: two clearly different colours (lime / ultramarine) instead of one On-Off "Expand" button
+        for (auto* sg : { &modeT, &modeN }) { sg->setItems({ tr("Compress", "Compress"), tr("Expand", "Expand") }); sg->setAccents({ compColour(pal()), expTextColour(pal()) }); sg->setSmall(true); addAndMakeVisible(*sg); }
+        modeT.onChange = [this](int i) { cx.ps.g.gTransExp.commitBool(i == 1); cx.commit(); }; modeN.onChange = [this](int i) { cx.ps.g.gTonalExp.commitBool(i == 1); cx.commit(); };
         onT.onClick = [this] { cx.ps.g.gTransOn.toggle(); cx.commit(); }; onN.onClick = [this] { cx.ps.g.gTonalOn.toggle(); cx.commit(); };
-        expT.onClick = [this] { cx.ps.g.gTransExp.toggle(); cx.commit(); }; expN.onClick = [this] { cx.ps.g.gTonalExp.toggle(); cx.commit(); };
     }
-    static constexpr int kW = 340, kH = 290;
-    void refresh() { auto& g = cx.ps.g; route.setSelected(g.gdPost.getBool() ? 1 : 0); onT.setOn(g.gTransOn.getBool()); onN.setOn(g.gTonalOn.getBool()); expT.setOn(g.gTransExp.getBool()); expN.setOn(g.gTonalExp.getBool());
+    static constexpr int kW = 372, kH = 290;
+    void refresh() { auto& g = cx.ps.g; route.setSelected(g.gdPost.getBool() ? 1 : 0); onT.setOn(g.gTransOn.getBool()); onN.setOn(g.gTonalOn.getBool()); { const bool eT = g.gTransExp.getBool(), eN = g.gTonalExp.getBool(); modeT.setSelected(eT ? 1 : 0); modeN.setSelected(eN ? 1 : 0); kT[2]->cfg.colour = eT ? expTextColour(pal()) : compColour(pal()); kN[2]->cfg.colour = eN ? expTextColour(pal()) : compColour(pal()); }
         for (auto& k : kT) k->refresh(); for (auto& k : kN) k->refresh(); repaint(); }
     void paint(juce::Graphics& g) override {
         PopCard::paint(g); drawSection(g, tr("Global Dynamics", "Dinamic\304\203 global\304\203"), { 14, 12, 200, 16 });
@@ -239,36 +234,41 @@ public:
     }
     void resized() override {
         route.setBounds(14, 36, 160, 26);
-        onT.setBounds(getWidth() - 14 - 128, 72, 58, 24); expT.setBounds(getWidth() - 14 - 66, 72, 66, 24); onN.setBounds(getWidth() - 14 - 128, 180, 58, 24); expN.setBounds(getWidth() - 14 - 66, 180, 66, 24);
+        onT.setBounds(getWidth() - 14 - 156 - 4 - 50, 72, 50, 24); modeT.setBounds(getWidth() - 14 - 156, 72, 156, 24); onN.setBounds(getWidth() - 14 - 156 - 4 - 50, 180, 50, 24); modeN.setBounds(getWidth() - 14 - 156, 180, 156, 24);
         const int kw = (getWidth() - 28) / 3; for (int i = 0; i < 3; ++i) { kT[(size_t) i]->setBounds(14 + i * kw, 106, kw, 74); kN[(size_t) i]->setBounds(14 + i * kw, 212, kw, 74); }
     }
 private:
-    Ctx cx; FSeg route; std::array<std::unique_ptr<FKnob>, 3> kT, kN; FButton onT{ "", FButton::Mini }, onN{ "", FButton::Mini }, expT{ "", FButton::Mini }, expN{ "", FButton::Mini };
+    Ctx cx; FSeg route, modeT, modeN; std::array<std::unique_ptr<FKnob>, 3> kT, kN; FButton onT{ "", FButton::Mini }, onN{ "", FButton::Mini };
 };
 
 // ------------------------------------------------------------------------------------------------
 class OutputPop : public PopCard {
 public:
     explicit OutputPop(Ctx c) : cx(c) {
-        aud.setItems({ "Split Mix", juce::String::fromUTF8(FIDIU_GLYPH_T " Transient"), juce::String::fromUTF8(FIDIU_GLYPH_N " Tonal") }); aud.setAccents({ pal().silver, transColour(pal()), tonalColour(pal()) }); addAndMakeVisible(aud); aud.onChange = [this](int i) { cx.ps.g.audition.commit((float) i); };
-        auto mkK = [&](const char* l, PH p, juce::Colour col) { FKnob::Cfg k; k.label = l; k.param = p; k.colour = col; k.bipolar = true; k.fmt = [](float v) { return fmtDb(v); }; k.onCommit = cx.commit; auto kn = std::make_unique<FKnob>(k); addAndMakeVisible(*kn); return kn; };
-        kT = mkK(juce::String::fromUTF8(FIDIU_GLYPH_T " TRANSIENT").toRawUTF8(), cx.ps.g.transOut, transColour(pal())); kN = mkK(juce::String::fromUTF8(FIDIU_GLYPH_N " TONAL").toRawUTF8(), cx.ps.g.tonalOut, pal().sky); kO = mkK("OUTPUT", cx.ps.g.outGain, pal().silver);
+        // order = the order of the knobs below (Transient, Tonal, Output): display index 0 / 1 / 2 = audition 1 (Transient) / 2 (Tonal) / 0 (Split Mix)
+        aud.setItems({ juce::String::fromUTF8(FIDIU_GLYPH_T " Transient"), juce::String::fromUTF8(FIDIU_GLYPH_N " Tonal"), "Split Mix" }); aud.setAccents({ transColour(pal()), tonalColour(pal()), pal().silver }); addAndMakeVisible(aud);
+        aud.onChange = [this](int i) { cx.ps.g.audition.commit((float) (i == 2 ? 0 : i + 1)); };
+        delta.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::delta(g, r, c); }); delta.accent(deltaColour()); addAndMakeVisible(delta);
+        delta.onClick = [this] { cx.ps.g.delta.toggle(); };
+        delta.setTooltip(tr("Delta: plays only the difference between the processed and the input signal, so you hear exactly what the plug-in changes.", "Delta: red\304\203 doar diferen\310\233a dintre semnalul procesat \310\231i cel de intrare, ca s\304\203 auzi exact ce schimb\304\203 plug-in-ul."));
+        auto mkK = [&](const juce::String& l, PH p, juce::Colour col) { FKnob::Cfg k; k.label = l; k.param = p; k.colour = col; k.bipolar = true; k.fmt = [](float v) { return fmtDb(v); }; k.onCommit = cx.commit; auto kn = std::make_unique<FKnob>(k); addAndMakeVisible(*kn); return kn; };
+        kT = mkK(juce::String::fromUTF8(FIDIU_GLYPH_T " TRANSIENT"), cx.ps.g.transOut, transColour(pal())); kN = mkK(juce::String::fromUTF8(FIDIU_GLYPH_N " TONAL"), cx.ps.g.tonalOut, pal().sky); kO = mkK("OUTPUT", cx.ps.g.outGain, pal().silver);
         lm.accent(pal().green); lm.setButtonText(tr("Level Match", "Egalizare volum")); addAndMakeVisible(lm); lm.onClick = [this] { cx.ps.g.levelMatch.toggle(); };
         lm.trailing([this] { return fmtDb(cx.proc.levelMatchDb.load()); });
     }
-    static constexpr int kW = 330, kH = 250;
-    void refresh() { aud.setSelected(cx.ps.g.audition.getInt()); lm.setOn(cx.ps.g.levelMatch.getBool()); kT->refresh(); kN->refresh(); kO->refresh(); repaint(); }
+    static constexpr int kW = 330, kH = 272;
+    void refresh() { { const int a = cx.ps.g.audition.getInt(); aud.setSelected(a == 0 ? 2 : a - 1); } delta.setOn(cx.ps.g.delta.getBool()); lm.setOn(cx.ps.g.levelMatch.getBool()); kT->refresh(); kN->refresh(); kO->refresh(); repaint(); }
     void paint(juce::Graphics& g) override {
-        PopCard::paint(g); drawSection(g, tr("Output", "Ie\310\231ire"), { 14, 12, 200, 16 });
-        auto pill = [&](const juce::String& t, int x) { const float w = mono(10.0f).getStringWidthFloat(t) + 14; g.setColour(juce::Colours::black.withAlpha(0.28f)); g.fillRoundedRectangle((float) x, 216.0f, w, 20, 10.0f); g.setColour(pal().text2); g.setFont(mono(10.0f)); g.drawText(t, juce::Rectangle<float>((float) x, 216.0f, w, 20), juce::Justification::centred); return x + (int) w + 6; };
+        PopCard::paint(g); drawSection(g, tr("Listen", "Ascultare"), { 14, 12, 200, 16 }); drawSection(g, tr("Output", "Ie\310\231ire"), { 14, 74, 200, 16 }); drawSection(g, tr("Tracking Bypass", "Tracking Bypass"), { 14, 174, 200, 16 });
+        auto pill = [&](const juce::String& t, int x) { const float w = mono(10.0f).getStringWidthFloat(t) + 14; g.setColour(juce::Colours::black.withAlpha(0.28f)); g.fillRoundedRectangle((float) x, 240.0f, w, 20, 10.0f); g.setColour(pal().text2); g.setFont(mono(10.0f)); g.drawText(t, juce::Rectangle<float>((float) x, 240.0f, w, 20), juce::Justification::centred); return x + (int) w + 6; };
         int x = 14; x = pill("64-bit", x); x = pill("0.0 ms", x); pill(juce::String(cx.proc.getSampleRateSafe() / 1000.0, 1) + " kHz", x);
     }
     void resized() override {
-        aud.setBounds(14, 36, getWidth() - 28, 26); const int kw = (getWidth() - 28) / 3; kT->setBounds(14, 72, kw, 74); kN->setBounds(14 + kw, 72, kw, 74); kO->setBounds(14 + 2 * kw, 72, kw, 74);
-        lm.setBounds(14, 160, getWidth() - 28, 34);
+        delta.setBounds(getWidth() - 14 - 30, 8, 30, 24); aud.setBounds(14, 34, getWidth() - 28, 28); const int kw = (getWidth() - 28) / 3; kT->setBounds(14, 92, kw, 74); kN->setBounds(14 + kw, 92, kw, 74); kO->setBounds(14 + 2 * kw, 92, kw, 74);
+        lm.setBounds(14, 194, getWidth() - 28, 34);
     }
 private:
-    Ctx cx; FSeg aud; std::unique_ptr<FKnob> kT, kN, kO; FButton lm{ "", FButton::Flat };
+    Ctx cx; FSeg aud; std::unique_ptr<FKnob> kT, kN, kO; FButton lm{ "", FButton::Flat }, delta{ "", FButton::Icon };
 };
 
 } // namespace fidiu::ui

@@ -45,6 +45,11 @@ inline void drawTonalShape(juce::Graphics& g, float cx, float cy, float rc, juce
 // Stream colours: Transient = magenta / pink, Tonal = sky blue (per theme: see makePalette). Combined node = yellow (amber), dynamics = green.
 inline juce::Colour transColour(const Palette& p) { return p.trans; }
 inline juce::Colour tonalColour(const Palette& p) { return p.tonal; }
+// Delta (listen to the difference) = red; Global Dynamics: Compress = lime, Expand = ultramarine (a darker lime on the light themes)
+inline juce::Colour deltaColour() { return juce::Colour(0xffff3b4e); }
+inline juce::Colour compColour(const Palette& p) { return p.light ? juce::Colour(0xff7fae1e) : juce::Colour(0xffb8e04a); }
+inline juce::Colour expColour(const Palette& p) { (void) p; return juce::Colour(0xff3d5afe); }
+inline juce::Colour expTextColour(const Palette& p) { return p.light ? juce::Colour(0xff3d5afe) : juce::Colour(0xff8296ff); }   // ultramarine text needs a lighter tint on dark themes
 
 inline Palette makePalette(int idx) {
     using C = juce::Colour;
@@ -136,7 +141,7 @@ struct Fonts {
         semi    = juce::Typeface::createSystemTypefaceFor(BinaryData::DMSansMedium_ttf, BinaryData::DMSansMedium_ttfSize);
         bold    = juce::Typeface::createSystemTypefaceFor(BinaryData::DMSansSemiBold_ttf, BinaryData::DMSansSemiBold_ttfSize);
         mono    = semi;
-        fidiuTrace(regular == nullptr || semi == nullptr || bold == nullptr ? "fonts: DM Sans REJECTED by the OS (using system font)" : "fonts: DM Sans loaded");
+        if (regular == nullptr || semi == nullptr || bold == nullptr) fidiuTrace("fonts: DM Sans REJECTED by the OS (using system font)");
         // a typeface that the OS rejects must never leave a null pointer behind (every text draw would dereference it): fall back to the system default
         // A typeface object can exist and still be unusable (the OS accepted the data but cannot build a face from it): the first text measure / glyph outline then dereferences null inside JUCE.
         // Exercise every embedded face once under an SEH guard (width, ascent, glyph outlines); anything that faults or is empty is replaced by the system default font.
@@ -160,7 +165,6 @@ struct Fonts {
         };
         safe(regular); safe(semi); safe(bold);
         mono = semi;
-        fidiuTrace("fonts: probe finished");
     }
 };
 // Intentionally heap-allocated and never destroyed: a function-local static would be torn down at DLL unload, i.e. after the host / JUCE
