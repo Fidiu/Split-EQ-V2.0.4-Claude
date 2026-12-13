@@ -167,7 +167,7 @@ private:
             const float v0 = fin(src[i], -160.0f); float best = v0;
             for (size_t j = i; j-- > 0;) { const float d = f - fineF[j]; if (d > kLowSkirtSpanHz) break; best = std::max(best, fin(src[j], -160.0f) - (kLowSkirt0Db + kLowSkirtDbPerHz * d)); }
             for (size_t j = i + 1; j < kFine; ++j) { const float d = fineF[j] - f; if (d > kLowSkirtSpanHz) break; best = std::max(best, fin(src[j], -160.0f) - (kLowSkirt0Db + kLowSkirtDbPerHz * d)); }
-            if (best > v0 && v0 > -100.0f) a[i] = v0 + (best - v0) * w;
+            if (best > v0 && best > -100.0f) a[i] = v0 + (best - v0) * w;   // columns cut by noiseComp (side-lobe skirt, driven to ~-130 dB) must be liftable too
         }
     }
     void noiseComp(FineArr& a) const noexcept {

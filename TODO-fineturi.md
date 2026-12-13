@@ -928,3 +928,9 @@ Decizii:
 - Revenit la 0: `kLowSmoothOff`, `kLowGapFall`, `kLowDbAvg` (nu ajutau; media in dB cobora si medianele kick-ului cu cativa dB). `kLowValleyKeep` ramane 0.3.
 - Implementat: `lowSkirt()` (SpectrumAnalyzer.h) pe curba principala Pre/Post, dupa noiseComp/bridgeValleys: flancurile unui ton sunt tinute la (ton - 8 dB - 0.6 dB/Hz*d) in +-40 Hz; plin sub 300 Hz, zero de la 600 Hz; `kLowSkirtOn = 0` il opreste. Tinta: bas singur, 77 Hz ~ -50 (acum -57), 105 Hz ~ -38 (acum -42).
 - Ne-rezolvat: ondulatia basului 56 Hz (5-6 dB vs 2), nivel mediu kick (-4..-5 dB fata de Pro-Q la 56/77/105 Hz) - timp/atac-cadere, nu leakage; de masurat separat.
+
+## 13.12 23:15 - lowSkirt nu avea efect (clip #151): corectat
+- Clip #151 (confirmat pe GitHub): bas 77 Hz tot -58.5 (asteptat ~-51). Cauza: coloanele "cut" din noiseComp (skirt de lob lateral, coborate spre -130 dB) erau excluse de conditia `v0 > -100` din `lowSkirt()`. Conditia inlocuita cu `best > -100` (flancul se ridica doar daca tonul-sursa e real). Build urmator: #152.
+
+## 13.12 23:20 - Marcaj de build in Help
+- Help -> sectiunea "Fidiu Split EQ": a doua linie "Build: <data> <ora> (UTC, compile time)" din `__DATE__`/`__TIME__` (ora compilarii pe GitHub, UTC; +2 h fata de Romania). Dovada sigura ca rulezi ultimul build.
