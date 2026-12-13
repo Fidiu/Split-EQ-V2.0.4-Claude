@@ -158,10 +158,11 @@ public:
             const bool onGpu = glActive.load();
             const bool focused = windowFocused.load(std::memory_order_relaxed);
             int every;
+            // CPU painting runs on the host's UI thread (in FL it is FL's own): 60 fps only while something is dragged, 30 fps with focus, ~10-12 fps without focus
             if (onGpu) every = (interact || dynLive) ? 1 : 4;                          // GPU spectrum: unchanged
-            else if (interact) every = focused ? 1 : 3;                                // CPU painting: a window without focus is never worth more than ~20 fps
-            else if (dynLive) every = focused ? 2 : 3;                                 // GR animation: 30 fps with focus, 20 fps without
-            else every = snapData.hasAudio ? (focused ? 2 : 3) : 4;
+            else if (drag.active() || sketch.on) every = 1;
+            else if (interact || dynLive) every = focused ? 2 : 5;
+            else every = snapData.hasAudio ? (focused ? 2 : 5) : 6;
             if (++repaintDiv >= every) { repaintDiv = 0; repaint(); }
         }
     }
@@ -188,7 +189,7 @@ public:
         const bool dimN = aud == 1, dimT = aud == 2;
         const auto& pr = prefs();
         {
-        fidiu::ui::pp::Scope _s(fidiu::ui::pp::SecSpec);
+        fidiu::ui::pp::Scope _s(fidiu::ui::pp::SecPre);
         if (!gl && pr.anPre && specAlive && cleanMain()) fillSpectrum(g, dPre, juce::Colours::white, 0.0f, 0.30f, 1.1f, 0.0f);
         else if (!gl && pr.anPre && specAlive) {
             if (pr.showN) fillSpectrum(g, dN, tonalColour(pl), dimN ? 0.02f : 0.045f, dimN ? 0.08f : 0.22f, 1.1f, 0.0f);
@@ -762,7 +763,7 @@ private:
             area.path.startNewSubPath(p.getX(), p.getBottom()); area.started = true; addCurve(area.path, all, false);
             area.path.lineTo(all.back().x, p.getBottom()); area.closeSubPath();
         }
-        if (area.started) { const float yt = yS(0.0); if (gradOk(0.0f, yt, 0.0f, p.getBottom())) { juce::Graphics::ScopedSaveState ss(g); g.setGradientFill(juce::ColourGradient(c.withAlpha(fillA), 0.0f, yt, c.withAlpha(fillA * bottomMul), 0.0f, p.getBottom(), false)); g.fillPath(area); } else { g.setColour(c.withAlpha(fillA)); g.fillPath(area); } }
+        if (area.started && fillA > 0.003f) { const float yt = yS(0.0); if (gradOk(0.0f, yt, 0.0f, p.getBottom())) { juce::Graphics::ScopedSaveState ss(g); g.setGradientFill(juce::ColourGradient(c.withAlpha(fillA), 0.0f, yt, c.withAlpha(fillA * bottomMul), 0.0f, p.getBottom(), false)); g.fillPath(area); } else { g.setColour(c.withAlpha(fillA)); g.fillPath(area); } }
         if (line.started) { g.setColour(c.withAlpha(strokeA)); g.strokePath(line, juce::PathStrokeType(lw * 1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }   // 1.1 -> ~1.35 px
     }
     void drawMasking(juce::Graphics& g) {
@@ -955,7 +956,9 @@ private:
         const int iw = juce::roundToInt((float) k.w * sc), ih = juce::roundToInt((float) k.h * sc);
         if (iw <= 0 || ih <= 0 || iw > 8192 || ih > 8192) { if (!gl) paintBackgroundCpu(g); drawGridStatic(g); return; }
         if (!layerImg.isValid() || layerImg.getWidth() != iw || layerImg.getHeight() != ih || !(k == layerKey)) {
-            if (!layerImg.isValid() || layerImg.getWidth() != iw || layerImg.getHeight() != ih) layerImg = juce::Image(juce::Image::ARGB, iw, ih, true);
+            const bool opaqueBg = !gl && (lastTheme == 0 || pl.plot.isOpaque());   // a fully opaque background: RGB image = plain copy when it is drawn (no alpha blend of a 3400 x 1000 image)
+            const auto wantFmt = opaqueBg ? juce::Image::RGB : juce::Image::ARGB;
+            if (!layerImg.isValid() || layerImg.getWidth() != iw || layerImg.getHeight() != ih || layerImg.getFormat() != wantFmt) layerImg = juce::Image(wantFmt, iw, ih, true);
             else layerImg.clear(layerImg.getBounds());
             juce::Graphics gi(layerImg); gi.addTransform(juce::AffineTransform::scale(sc));
             if (!gl) paintBackgroundCpu(gi);

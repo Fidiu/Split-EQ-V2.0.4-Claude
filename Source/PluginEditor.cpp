@@ -103,13 +103,16 @@ void FidiuSplitEQAudioProcessorEditor::updateGl() {
         sentinelChecked = true;
         if (prefs().gpu && GlGuard::crashedLastTime()) { prefs().gpu = false; prefs().save(); GlGuard::disarm(); toast(tr("GPU rendering was switched off after a previous crash - Analyzer > Render to retry", "Randarea GPU a fost oprit\304\203 dup\304\203 un crash anterior - Analizor > Randare ca s\304\203 re\303\256ncerci")); }
     }
+    const bool wasWanted = glWanted;
     glWanted = prefs().gpu;
     if (glWanted) { glGaveUp = false; gl->failed.store(false); }
+    if (glWanted && !wasWanted && glContext.isAttached()) { glFrameReady = false; glFirstFrameAt = 0.0; }   // CPU -> GPU from the button: the CPU keeps painting until the GL scene has really been drawn (~50 ms)
     // GPU <-> CPU from the buttons keeps an attached context alive and only switches what is drawn (sceneOn + the painting flags): attaching / detaching the context re-creates the native
     // window layer, which made the whole editor flicker and swallowed the next click (menus closed by detachGl()). It is still detached when the window hides, loses focus or is resized.
     gl->sceneOn.store(glWanted, std::memory_order_release);
-    if (plot) plot->glActive.store(glWanted && glContext.isAttached() && !gl->failed.load());
+    if (plot) plot->glActive.store(glScene());
     repaint();
+    if (!glWanted && wasWanted) if (auto* pe = getPeer()) pe->performAnyPendingRepaintsNow();   // GPU -> CPU: the CPU frame is painted right now, no empty frame in between
 }
 
 namespace { std::atomic<int> sGlOwners { 0 }; }   // trivially destructible: safe at DLL unload

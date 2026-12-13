@@ -5,7 +5,7 @@
 // UI timing diagnostics (Help > About): measures how long selected message-thread jobs take while the About tab is open.
 // Message thread only, so plain statics are enough. Costs nothing (one bool test) while the tab is closed.
 namespace fidiu::ui::pp {
-enum Id { Root = 0, Plot, Panel, Meters, Tick, Timer, SecBg, SecGrid, SecSpec, SecCurves, SecNodes, kCount };
+enum Id { Root = 0, Plot, Panel, Meters, Tick, Timer, SecBg, SecGrid, SecSpec, SecCurves, SecNodes, SecPre, kCount };
 struct Stat { double ema = 0.0, peak = 0.0, winMs = 0.0, busyMs = 0.0; int winCnt = 0, fps = 0; double winStart = 0.0; };
 inline bool& on() { static bool v = false; return v; }
 inline Stat* stats() { static Stat s[kCount]; return s; }

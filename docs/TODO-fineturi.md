@@ -760,3 +760,12 @@ Decizii:
 - `cancelTransientUi`: fereastra Help (popKind 5) nu se mai inchide la pierderea focusului cat timp tab-ul About e activ (`proc.profOn`), ca sa se poata masura starea fara focus (CPU). Orice alta fereastra se inchide ca inainte; Help pe alt tab se inchide ca inainte.
 - Costul desenului popup-ului intra in cifre (~0,5-1 ms/cadru); totalul UI il exclude.
 - NEIMPLEMENTAT (de decis dupa masuratori): plafon CPU ~30 fps si cu focus (60 doar la drag), plafon ~10 fps fara focus.
+
+## 13.12 11:45 - Pachet UI CPU (dupa clipurile cu About, CPU + dynamic node selectat)
+- Corectie de interpretare: contorul "spectrum fills" numara 2 apeluri pe paint (pre + post); costul real ~10 ms/paint (2 umpleri ~5 ms), nu 5 ms; "in afara sectiunilor" ~0. Id nou `SecPre` ("graph: pre-spectrum fills"), `SecSpec` = doar umplerile post (peak + out).
+- `fillSpectrum`: umplerea ariei se sare cand fillA ~0 (peak hold are fillA 0 dar rasteriza toata aria: ~ -2,5..-5 ms/paint).
+- Cache fundal (`layerImg`): imagine RGB opaca in CPU cand fundalul e opac (copiere simpla la desen), ARGB in rest.
+- Repaint CPU: 60 fps doar la drag/sketch; cu focus 30 fps; fara focus ~10-12 fps (every 5-6). GPU neschimbat.
+- Butonul Render CPU->GPU: CPU continua ~50 ms pana la primul cadru GL real (reset `glFrameReady`); GPU->CPU: `performAnyPendingRepaintsNow()` imediat. `glActive` din `glScene()`.
+- Help (Performance) EN+RO actualizat cu noile rate.
+- De remasurat in About: Graph paint (inainte 23-25 ms x 25/s), spectrum fills, total UI (inainte 66-74 %), cadre negre la comutarea Render.
