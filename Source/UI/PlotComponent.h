@@ -127,6 +127,7 @@ public:
     std::atomic<bool> isShuttingDown{ false };   // set by the editor destructor: tick() stops at once
     void tick() {
         if (isShuttingDown.load(std::memory_order_acquire)) return;
+        fidiu::ui::pp::Scope _pp(fidiu::ui::pp::Tick);
         if (suppressHover) { hover.inside = false; hover.h = Handle{}; hover.curve = false; hover.overHandle = false; tip = {}; }
         readBands();
         analyzer.read(snapData);
@@ -168,6 +169,7 @@ public:
 
     // =================================== painting ===================================
     void paint(juce::Graphics& g) override {
+        fidiu::ui::pp::Scope _pp(fidiu::ui::pp::Plot);
         const auto& pl = pal();
         const auto p = P();
         const bool gl = glActive.load();

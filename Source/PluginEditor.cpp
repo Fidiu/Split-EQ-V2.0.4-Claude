@@ -18,6 +18,7 @@ void FidiuSplitEQAudioProcessorEditor::Meters::tick() {
     repaint();
 }
 void FidiuSplitEQAudioProcessorEditor::Meters::paint(juce::Graphics& g) {
+    fidiu::ui::pp::Scope _pp(fidiu::ui::pp::Meters);
     // same dB axis as the analyzer (0 dB at 2% .. -120 dB at 93.6% of the plot area, like Pro-Q)
     // Same mapping as PlotComponent::yS (0 dB at 2%, 0.916 of the height per 120 dB) but the bars run on to the very bottom of the plot area
     // (~ -128 dB, a hair below -120 and the -130 floor), i.e. just above the bottom bar with the resize button.
@@ -616,6 +617,7 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
 
 // ------------------------------------------------------------------------------------------------ timer
 void FidiuSplitEQAudioProcessorEditor::timerCallback() {
+    fidiu::ui::pp::Scope _ppT(fidiu::ui::pp::Timer);
     if (building || isShuttingDown.load(std::memory_order_acquire)) return;
     { const double nowMs = juce::Time::getMillisecondCounterHiRes(); serviceGl(nowMs); watchFocus(nowMs); }
     if (!plot || !panelPtr || !meters) return;

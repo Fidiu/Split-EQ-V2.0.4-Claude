@@ -238,6 +238,7 @@ public:
     }
     bool shadowOpen = false, lastShadowComb = false;
     void paint(juce::Graphics& g) override {
+        fidiu::ui::pp::Scope _pp(fidiu::ui::pp::Panel);
         const auto& p = pal();
         if (shapePath.isEmpty()) buildShape();
         if (shadowImg.isValid()) g.drawImageAt(shadowImg, 0, 0);

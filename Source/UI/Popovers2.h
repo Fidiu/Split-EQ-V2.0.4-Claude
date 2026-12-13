@@ -213,6 +213,18 @@ public:
                 body.add("", tr("CPU (diagnostics)", "CPU (diagnostic)"),
                     tr("Audio time per block (smoothed), measured while this tab is open.\nTotal ", "Timp audio pe bloc (mediat), m\304\203surat c\303\242t timp tabul e deschis.\nTotal ") + f(0) + "  (peak " + f(6) + ",  " + tr("budget ", "buget ") + juce::String(budget, 0) + " us,  " + juce::String(nb) + " smp)"
                     + "\nBlock setup (once per block): " + f(7) + "\nSplit + analyze (per sample): " + f(1) + "\nGlobal Dynamics: " + f(2) + "\nBands: " + f(3) + "\nLinear Phase: " + f(4) + "\nMix / output / analyzer feed: " + f(5));
+                {
+                    const auto* st = fidiu::ui::pp::stats();
+                    const char* nm[] = { "Root paint (bar, logo, background)", "Graph paint", "Band panel paint", "Meters paint", "Graph tick (data, curves)", "UI timer (all, incl. tick)" };
+                    juce::String t = tr("Message-thread jobs of this editor (while this tab is open). avg / peak ms, count per second, busy ms per second.", "Lucr\304\203ri pe thread-ul principal ale acestui editor (c\303\242t timp tabul e deschis). medie / peak ms, apeluri pe secund\304\203, ms ocupate pe secund\304\203.");
+                    double busy = 0.0;
+                    for (int k = 0; k < fidiu::ui::pp::kCount; ++k) {
+                        t << "\n" << nm[k] << ": " << juce::String(st[k].ema, 1) << " / " << juce::String(st[k].peak, 1) << " ms,  " << st[k].fps << "/s,  " << juce::String(st[k].busyMs, 0) << " ms/s";
+                        if (k != 4) busy += st[k].busyMs;   // the tick runs inside the timer
+                    }
+                    t << "\nTotal (paints + timer): " << juce::String(busy, 0) << " ms/s  (" << juce::String(busy / 10.0, 0) << " % of the UI thread)";
+                    body.add("", tr("UI (diagnostics)", "Interfa\310\233\304\203 (diagnostic)"), t);
+                }
             }
         }
         body.layoutFor(view.getMaximumVisibleWidth() > 0 ? view.getMaximumVisibleWidth() : kW - 28);
@@ -224,7 +236,7 @@ private:
     FidiuSplitEQAudioProcessor* procPtr = nullptr;
     void setProf(bool on) {
         if (procPtr == nullptr) return;
-        procPtr->profOn.store(on);
+        procPtr->profOn.store(on); fidiu::ui::pp::on() = on; if (on) fidiu::ui::pp::reset();
         if (on) startTimerHz(3); else stopTimer();
     }
     void timerCallback() override { if (tabs.getSelected() == 3) { const int y = view.getViewPositionY(); rebuild(); view.setViewPosition(0, y); } }

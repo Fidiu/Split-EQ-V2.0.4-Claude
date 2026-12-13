@@ -1,4 +1,5 @@
 #pragma once
+#include "UI/PaintProf.h"
 #include "PluginProcessor.h"
 #include "UI/Theme.h"
 #include "UI/UiPrefs.h"
@@ -39,7 +40,7 @@ private:
 
     struct Root : juce::Component {
         FidiuSplitEQAudioProcessorEditor& ed; explicit Root(FidiuSplitEQAudioProcessorEditor& e) : ed(e) { setOpaque(false); }
-        void paint(juce::Graphics& g) override { ed.paintRoot(g); }
+        void paint(juce::Graphics& g) override { fidiu::ui::pp::Scope _pp(fidiu::ui::pp::Root); ed.paintRoot(g); }
     };
     struct Meters : juce::Component {
         FidiuSplitEQAudioProcessor& p; float v[4] = {}, hold[4] = {}; double t[4] = {}; double lastTick = 0.0; float mapY = 34.0f, mapH = 800.0f;

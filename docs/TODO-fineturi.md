@@ -714,3 +714,8 @@ Decizii:
 - Contor FL (69 esantioane/bloc, buget 1437 us): Total 92.6 us; Block setup 21.9; Split 8.2; Global 6.0; Benzi 48.4; LP 2.4; Mix 5.5.
 - Block setup: configure() pe cele 24 benzi se sare cat timp parametrii benzii sunt neschimbati (cheie de 40 valori per banda, invalidata la prepareToPlay).
 - Benzi inactive complet (dezactivate, fade terminat, fara coada de decay/snap): scoase dintr-o lista activa construita o data pe bloc, nu mai sunt vizitate per esantion (DynamicSplitBand64::isIdle()). Test izolat: iesire identica bit-cu-bit, 24 benzi cu 2 active ~ -25..-45 % timp.
+
+## 13.12 09:00 - Contor UI in Help > About
+- Clip FL 3440x1440: cu editorul deschis FL are 7-11 cadre unice/s (vs 20 cu editorul inchis), inghetari 200-330 ms; pluginul se actualizeaza la 7-14 fps.
+- Nou: UI/PaintProf.h + sectiune "UI (diagnostic)" in About: timp medie/peak, apeluri/s si ms ocupate/s pentru Root paint, Graph paint, Band panel paint, Meters paint, Graph tick, UI timer. Activ doar cat tabul About e deschis.
+- Urmeaza (dupa masuratori): imagini cache pentru straturi statice (fundal, grila, antet), "Animatii reduse", spectru 30 fps in CPU mode.

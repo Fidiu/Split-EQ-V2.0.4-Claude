@@ -1,4 +1,5 @@
 #pragma once
+#include "PaintProf.h"
 // Fidiu Split EQ V2.0.4 - widget set: knob, buttons, segmented control, slider, popover card, look-and-feel.
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "Theme.h"
