@@ -907,3 +907,8 @@ Decizii:
 - Level Match nu influenteaza testul (se aplica doar in Tracking Bypass; EQ plat => 0 dB).
 - Masurat (manual, ±2 dB): valea Pro-Q ~8 dB (t=16/18 s; pana la 23 dB alt moment), noi 13-16 dB => depasit. Reglat: kLowDbAvg 1.0 -> 0.5, kLowValleyKeep 0.05 -> 0.3 (cele doua se adunau). Tinta ~8-10 dB.
 - Ramas: cocoase Pro-Q mai late/rotunjite (a noastra de 105 Hz e ac), treapta 150-400 Hz, nivel sub 30 Hz mai jos decat Pro-Q.
+
+## 13.12 22:05 - Serie in timp (clip 21:35, build cu dbAvg 0.5 / keep 0.3)
+- Serie de timp din clip (30 fps, coloana 77 Hz): valea kick+bas la Pro-Q oscileaza 5 <-> 22 dB odata cu kick-ul (nivelul la 77 Hz: -39 ... -58 dB, cade ~19 dB in <0.4 s), la noi 7 <-> 10 dB (nivel -42 ... -50). Cocoasele 56/105 Hz: Pro-Q aproape stabile (±2 dB), noi ±3-4 dB. Concluzie: diferenta e RASPUNSUL IN TIMP (caderea), nu nivelul mediu. Masuratorile statice dintr-un singur cadru erau inselatoare (Pro-Q varia 8 <-> 23 dB).
+- Implementat (SpectrumAnalyzer.h, upd()): `kLowGapFall = 2.0` 1/s - sub 200 Hz (zero de la 600 Hz) caderea afisata are in plus un termen proportional cu distanta pana la tinta (cade repede initial, incet aproape de tinta), pe langa dB/s constant. Asteptat: la 19 dB distanta ~ +38 dB/s.
+- De revizuit dupa test: kLowDbAvg (0.5) si kLowValleyKeep (0.3) pot fi readuse spre valori mai mari daca valea devine prea adanca/instabila.

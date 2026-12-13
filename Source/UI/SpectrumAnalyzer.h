@@ -117,6 +117,7 @@ private:
     // Low end temporal mean (clip vs Pro-Q 4, kick + bass): a power-domain mean lets a short event (the sweep of a kick through 80 Hz) fill the valley between two low peaks for the whole average,
     // Pro-Q 4 keeps such valleys deep (up to ~23 dB). Below 150 Hz the main curve is therefore averaged in the dB domain (geometric mean), fading to the power mean at 300 Hz; 0 = off (as before), 1 = full.
     static constexpr float kLowDbAvg = 0.5f;
+    static constexpr float kLowGapFall = 2.0f;   // 1/s: extra fall of the displayed low end in proportion to the distance to the target (0 = constant dB/s only, as before)
     static constexpr float kLowValleyKeep = 0.3f;   // share of the valley pull-up that is kept for real dips below 120 Hz (1 = as before, lower = deeper valleys between low peaks)
     static constexpr float kNoiseSmoothValley = 0.95f, kNoiseSmoothValleyBig = 0.7f, kNoiseSmoothGrain = 0.92f, kNoiseSmoothPeak = 0.35f;   // grain (< 2 dB off the local average): removed almost fully; bubbles (>= 5 dB): peaks keep 65 %, valleys 30 % static constexpr int kNoiseSmoothHalf = 9, kNoiseSmoothMax = 40;
     // Window leakage gate: anything more than kLeakDb below the strongest column within +-kLeakHalf columns is window side-lobe skirt, not signal (Pro-Q 4 shows none): cut to the floor.
@@ -483,7 +484,14 @@ private:
                     }
                     std::array<float, kFine> toneT{}, toneN{}; tonePeakBlend(ft, dT, toneT); tonePeakBlend(fn, dN, toneN); noiseComp(ft); noiseComp(fn); bridgeValleys(ft, &toneT); bridgeValleys(fn, &toneN);
                     auto upd = [&](FineArr& w, const FineArr& tg) {
-                        for (size_t i = 0; i < kFine; ++i) { const float t = fin(tg[i], -124.0f), cur = fin(w[i], -124.0f); w[i] = juce::jlimit(-130.0f, 20.0f, t > cur ? cur + (t - cur) * riseTab[i] : std::max(t, cur - decDb * decayFactor(cur))); }
+                        for (size_t i = 0; i < kFine; ++i) {
+                            const float t = fin(tg[i], -124.0f), cur = fin(w[i], -124.0f);
+                            // Low end: besides the constant fall (dB/s) the display also falls in proportion to the distance still to cover, so a column that the signal has left (the kick sweep through 80 Hz between two
+                            // hits) drops fast at first and slows near the target, like Pro-Q 4 (clip: its valley swings 5 <-> 22 dB with the kick, ours only 7 <-> 10). Full effect up to 200 Hz, none from 600 Hz.
+                            const float lwF = kLowGapFall * juce::jlimit(0.0f, 1.0f, 1.0f - std::log2(std::max(10.0f, fineF[i]) / 200.0f) / 1.5849625f);
+                            const float fallStep = decDb * decayFactor(cur) + (cur > t ? lwF * (cur - t) * dtSec : 0.0f);
+                            w[i] = juce::jlimit(-130.0f, 20.0f, t > cur ? cur + (t - cur) * riseTab[i] : std::max(t, cur - fallStep));
+                        }
                         smoothLow(w);
                     };
                     upd(workFT, ft); upd(workFN, fn);
