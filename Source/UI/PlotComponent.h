@@ -161,8 +161,9 @@ public:
             // CPU painting runs on the host's UI thread (in FL it is FL's own): 60 fps only while something is dragged, 30 fps with focus, ~10-12 fps without focus
             if (onGpu) every = (interact || dynLive) ? 1 : 4;                          // GPU spectrum: unchanged
             else if (drag.active() || sketch.on) every = 1;
-            else if (interact || dynLive) every = focused ? 2 : 5;
-            else every = snapData.hasAudio ? (focused ? 2 : 5) : 6;
+            else if (interact) every = focused ? 2 : 5;
+            else if (dynLive) every = focused ? 3 : 5;                                  // only the live gain-reduction moves: ~16-20 fps
+            else every = snapData.hasAudio ? (focused ? 3 : 5) : 6;
             if (++repaintDiv >= every) { repaintDiv = 0; repaint(); }
         }
     }
@@ -209,16 +210,19 @@ public:
         const bool bypass = fidiu::GlobalTrackingBypassBus::state().load(std::memory_order_relaxed);
         {
         fidiu::ui::pp::Scope _s(fidiu::ui::pp::SecCurves);
-        for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && bv[(size_t) i].on) fillBand(g, i);
+        { fidiu::ui::pp::Scope _sb(fidiu::ui::pp::SecBand); for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && bv[(size_t) i].on) fillBand(g, i); }
         const float bp = bypass ? 0.25f : 1.0f;
+        {
+        fidiu::ui::pp::Scope _sm(fidiu::ui::pp::SecMain);
         if (pr.showN && pr.showT) strokeSplit(g, pl, bp * dimAll, bypass);   // one main curve that splits into Transient / Tonal only where the shape lives
         else if (pr.showN) strokeCurve(g, curN, tonalColour(pl), 1.7f, bp * dimAll, bypass, !bypass, 0.06f);
         else if (pr.showT) strokeCurve(g, curT, transColour(pl), 1.7f, bp * dimAll, bypass, !bypass, 0.07f);
+        }
         // Dynamic Ribbon: the area between the static EQ curve and the live, dynamically modulated curve (no dashed line any more)
         bool liveT_ = false, liveN_ = false;
         bool liveC_ = false;
         for (auto& b : bv) if (b.on) { const bool cb = combinedBV(b) && pr.showT && pr.showN; if (cb) { if (b.dTon && std::abs(b.grT) > 0.05) liveC_ = true; continue; } if (b.dTon && std::abs(b.grT) > 0.05) liveT_ = true; if (b.dNon && std::abs(b.grN) > 0.05) liveN_ = true; }
-        if (!bypass && !pr.reducedAnim) { if (pr.showN && liveN_) drawRibbon(g, curN, liveN, tonalColour(pl), dimAll); if (pr.showT && liveT_) drawRibbon(g, curT, liveT, transColour(pl), dimAll); if (liveC_) drawLiveLine(g, liveC, pl.amber, dimAll); }
+        if (!bypass && !pr.reducedAnim) { fidiu::ui::pp::Scope _sr(fidiu::ui::pp::SecRib); if (pr.showN && liveN_) drawRibbon(g, curN, liveN, tonalColour(pl), dimAll); if (pr.showT && liveT_) drawRibbon(g, curT, liveT, transColour(pl), dimAll); if (liveC_) drawLiveLine(g, liveC, pl.amber, dimAll); }
         }
         g.setOpacity(1.0f);
         drawPreview(g);
@@ -763,7 +767,8 @@ private:
             area.path.startNewSubPath(p.getX(), p.getBottom()); area.started = true; addCurve(area.path, all, false);
             area.path.lineTo(all.back().x, p.getBottom()); area.closeSubPath();
         }
-        if (area.started && fillA > 0.003f) { const float yt = yS(0.0); if (gradOk(0.0f, yt, 0.0f, p.getBottom())) { juce::Graphics::ScopedSaveState ss(g); g.setGradientFill(juce::ColourGradient(c.withAlpha(fillA), 0.0f, yt, c.withAlpha(fillA * bottomMul), 0.0f, p.getBottom(), false)); g.fillPath(area); } else { g.setColour(c.withAlpha(fillA)); g.fillPath(area); } }
+        if (area.started && fillA > 0.003f && bottomMul >= 0.4f) { g.setColour(c.withAlpha(fillA * 0.5f * (1.0f + bottomMul))); g.fillPath(area); }   // the gradient only goes from fillA to ~half of it: a plain translucent fill looks the same and rasterises about twice as fast
+        else if (area.started && fillA > 0.003f) { const float yt = yS(0.0); if (gradOk(0.0f, yt, 0.0f, p.getBottom())) { juce::Graphics::ScopedSaveState ss(g); g.setGradientFill(juce::ColourGradient(c.withAlpha(fillA), 0.0f, yt, c.withAlpha(fillA * bottomMul), 0.0f, p.getBottom(), false)); g.fillPath(area); } else { g.setColour(c.withAlpha(fillA)); g.fillPath(area); } }
         if (line.started) { g.setColour(c.withAlpha(strokeA)); g.strokePath(line, juce::PathStrokeType(lw * 1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }   // 1.1 -> ~1.35 px
     }
     void drawMasking(juce::Graphics& g) {
@@ -780,10 +785,13 @@ private:
         juce::Path dashed; const float dl[2] = { 5.0f, 4.0f }; juce::PathStrokeType(1.4f).createDashedStroke(dashed, pp, dl, 2);
         g.setColour(pl.coral); g.fillPath(dashed);
     }
+    // wide plots: curves are smooth, every 2nd column is enough for strokes / ribbons (the last column is always included); this halves the cost of the CPU stroker
+    template <typename F> static void forCols(int cols, F&& fn) { const int st = cols > 700 ? 2 : 1; for (int k = 0; k < cols; k += st) fn(k); if (st > 1 && ((cols - 1) % st) != 0) fn(cols - 1); }
+    template <typename F> static void forColsRev(int cols, F&& fn) { const int st = cols > 700 ? 2 : 1; if (st > 1 && ((cols - 1) % st) != 0) fn(cols - 1); int k = cols - 1 - ((cols - 1) % st); for (; k >= 0; k -= st) fn(k); }
     // combined node: the dynamic movement is a single yellow line (the live curve), no coloured fill
     void drawLiveLine(juce::Graphics& g, const std::vector<float>& live, juce::Colour c, float alpha) {
         const auto p = P(); SPath line;
-        for (int i = 0; i < cols; ++i) pLine(line, p.getX() + (float) i * kStep, yOf(std::clamp((double) live[(size_t) i], -curRange * 8.0, curRange * 8.0)));
+        forCols(cols, [&](int i) { pLine(line, p.getX() + (float) i * kStep, yOf(std::clamp((double) live[(size_t) i], -curRange * 8.0, curRange * 8.0))); });
         if (!line.started) return;
         g.setColour(c.withAlpha(0.22f * alpha)); g.strokePath(line, juce::PathStrokeType(4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         g.setColour(c.withAlpha(0.95f * alpha)); g.strokePath(line, juce::PathStrokeType(1.7f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
@@ -791,12 +799,12 @@ private:
     void drawRibbon(juce::Graphics& g, const std::vector<float>& stat, const std::vector<float>& live, juce::Colour c, float alpha) {
         const auto p = P(); SPath rib, line; float bestD = 0.0f, yDyn = 0.0f, yStat = 0.0f;
         auto Y = [&](float db) { return yOf(std::clamp((double) db, -curRange * 8.0, curRange * 8.0)); };
-        for (int i = 0; i < cols; ++i) {
+        forCols(cols, [&](int i) {
             const float x = p.getX() + (float) i * kStep, yl = Y(live[(size_t) i]);
             pLine(rib, x, yl); pLine(line, x, yl);
             const float d = std::abs(live[(size_t) i] - stat[(size_t) i]); if (std::isfinite(d) && d > bestD) { bestD = d; yDyn = yl; yStat = Y(stat[(size_t) i]); }
-        }
-        for (int i = cols - 1; i >= 0; --i) pLine(rib, p.getX() + (float) i * kStep, Y(stat[(size_t) i]));
+        });
+        forColsRev(cols, [&](int i) { pLine(rib, p.getX() + (float) i * kStep, Y(stat[(size_t) i])); });
         if (!rib.started || !line.started || bestD < 0.05f || !finXY(yDyn, yStat)) return;
         rib.closeSubPath();
         if (std::abs(yDyn - yStat) < 1.0f) yStat = yDyn + 1.0f;
@@ -818,6 +826,8 @@ private:
         for (int i = 0; i < n; ++i) if (fork[(size_t) i]) { if (i > 0) mark[(size_t) i - 1] = 1; if (i + 1 < n) mark[(size_t) i + 1] = 1; }
         const float lwMain = 2.0f;   // the forks have exactly the thickness of the main curve (a clean, invisible join)
         auto xAt = [&](int i) { return p.getX() + (float) i * kStep; };
+        const int stp = n > 700 ? 2 : 1;   // every 2nd column on wide plots; the first and the last column of a run are always kept (the joins stay exact)
+        auto forIdx = [&](int a, int b, auto&& fn) { for (int k = a; k <= b; k += stp) fn(k); if (((b - a) % stp) != 0) fn(b); };
         auto strokeGlow = [&](const juce::Path& pa, juce::Colour c0, juce::Colour c1, float xa, float xb, float lw, float glowA) {
             const float span = xb - xa; const bool grad = span >= 1.0f;
             auto setFill = [&](float a, bool glow) {
@@ -842,25 +852,31 @@ private:
             if (!mark[(size_t) i]) { ++i; continue; }
             int i1 = i; while (i1 + 1 < n && mark[(size_t) i1 + 1]) ++i1;
             juce::Path tp, np; bool ok = false;
-            for (int k = i; k <= i1; ++k) {
-                const float x = xAt(k); if (!finXY(x, yT[(size_t) k]) || !finXY(x, yN[(size_t) k])) continue;
+            forIdx(i, i1, [&](int k) {
+                const float x = xAt(k); if (!finXY(x, yT[(size_t) k]) || !finXY(x, yN[(size_t) k])) return;
                 if (!ok) { tp.startNewSubPath(x, yT[(size_t) k]); np.startNewSubPath(x, yN[(size_t) k]); ok = true; } else { tp.lineTo(x, yT[(size_t) k]); np.lineTo(x, yN[(size_t) k]); }
-            }
+            });
             if (ok) { strokeGlow(np, pl.amber, tonalColour(pl), xAt(i), xAt(i1), lwMain, 0.15f); strokeGlow(tp, pl.amber, transColour(pl), xAt(i), xAt(i1), lwMain, 0.15f); }
             i = i1 + 1;
         }
         // merged parts: ONE main curve
-        SPath mp; bool inM = false;
-        for (int i = 0; i < n; ++i) {
-            const float x = xAt(i);
-            if (!fork[(size_t) i] && finXY(x, yT[(size_t) i])) { if (!inM) { mp.path.startNewSubPath(x, yT[(size_t) i]); inM = true; mp.started = true; } else mp.path.lineTo(x, yT[(size_t) i]); }
-            else inM = false;
+        SPath mp;
+        for (int i = 0; i < n;) {
+            if (fork[(size_t) i]) { ++i; continue; }
+            int i1 = i; while (i1 + 1 < n && !fork[(size_t) i1 + 1]) ++i1;
+            bool inM = false;
+            forIdx(i, i1, [&](int k) {
+                const float x = xAt(k);
+                if (finXY(x, yT[(size_t) k])) { if (!inM) { mp.path.startNewSubPath(x, yT[(size_t) k]); inM = true; mp.started = true; } else mp.path.lineTo(x, yT[(size_t) k]); }
+                else inM = false;
+            });
+            i = i1 + 1;
         }
         if (mp.started) strokeGlow(mp.path, pl.amber, pl.amber, 0.0f, 0.0f, lwMain, 0.09f);
     }
     void strokeCurve(juce::Graphics& g, const std::vector<float>& arr, juce::Colour c, float lw, float alpha, bool dashed, bool glow, float glowA = 0.16f) {
         const auto p = P(); SPath path;
-        for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * kStep, y = yOf(std::clamp((double) arr[(size_t) i], -curRange * 8.0, curRange * 8.0)); pLine(path, x, y); }
+        forCols(cols, [&](int i) { const float x = p.getX() + (float) i * kStep, y = yOf(std::clamp((double) arr[(size_t) i], -curRange * 8.0, curRange * 8.0)); pLine(path, x, y); });
         if (!path.started) return;
         if (glow) { g.setColour(c.withAlpha(glowA * alpha)); g.strokePath(path, juce::PathStrokeType(lw + 3.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
         g.setColour(c.withAlpha(alpha));

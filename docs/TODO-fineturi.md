@@ -769,3 +769,13 @@ Decizii:
 - Butonul Render CPU->GPU: CPU continua ~50 ms pana la primul cadru GL real (reset `glFrameReady`); GPU->CPU: `performAnyPendingRepaintsNow()` imediat. `glActive` din `glScene()`.
 - Help (Performance) EN+RO actualizat cu noile rate.
 - De remasurat in About: Graph paint (inainte 23-25 ms x 25/s), spectrum fills, total UI (inainte 66-74 %), cadre negre la comutarea Render.
+
+## 13.12 12:10 - Pachet UI CPU 2 (dupa clipul cu build-ul nou: Graph paint ~24 ms/cadru, 59-62 % UI)
+- Masurat (CPU, About, nod dinamic): fundal cache 0,5-0,8 ms (era 2,5-3,1), spectru 7,5-8,6 ms (o singura umplere), curbe+ribbon 14-15,7 ms, Graph paint 22,5-25,7 ms x 19-21/s = 453-509 ms/s, total UI 59-62 %.
+- Contoare noi in About: "curves: band fills (curtain)", "curves: main curve + forks", "curves: dynamic ribbons" (ids SecBand / SecMain / SecRib).
+- Curbe/forks/ribbon/linie live: pe grafice late (cols > 700) puncte din 2 in 2 coloane, prima si ultima coloana a fiecarei bucati ramane (imbinarile raman exacte) = stroker-ul CPU face jumatate din munca.
+- Spectru: umplere plata translucida (alpha medie) cand gradientul coboara doar de la fillA la ~jumatate (bottomMul >= 0.4); pre-spectrul (gradient la 0) neschimbat.
+- Repaint CPU: hover/edit 30 fps (60 la drag), doar spectru / GR live ~16-20 fps, fara focus ~10 fps.
+- Neimplementat (respins dupa analiza): spectru la jumatate de rezolutie + scalare (rescalarea bilineara in software JUCE costa cat umplerea).
+- Help (Performance) EN+RO actualizat.
+- De remasurat: Graph paint pe cadru, cele 3 contoare noi, total UI (tinta < 35 %).
