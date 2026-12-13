@@ -876,6 +876,7 @@ void FidiuSplitEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPer
     smartAnalyze.prepare(currentSampleRate);
     globalDynamics.prepare(currentSampleRate);
     for (auto& b : bands) b.prepare(currentSampleRate);
+    bandKeyValid.fill(false);
     lpEngine.prepare(currentSampleRate, &bands);
     lpDryDelay.prepare(6, kLinearPhaseLatency); lpSoloDelay.prepare(4, kLinearPhaseLatency);
     phaseActive = juce::jlimit(0, 2, static_cast<int>(loadParam(cachedGlobal.phaseMode, 0.0f)));
@@ -1140,7 +1141,19 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         const auto scScope = static_cast<fidiu::SidechainScope>(juce::jlimit(0, 1, static_cast<int>(loadParam(cb.scScope, 1.0f))));
         const auto scSource = static_cast<fidiu::SidechainSource>(juce::jlimit(0, 2, static_cast<int>(loadParam(cb.scSource, 1.0f))));
 
-        bands[i].configure(s, analogHF, transDyn, tonalDyn, scScope, scSource);
+        {
+            auto D = [](auto v) { return static_cast<double>(v); };
+            const std::array<double, 40> key = {
+                D(s.id), D(s.enabled), D(s.type), s.freqHz, s.q, s.transientGainDb, s.tonalGainDb, D(s.stereoMode), s.pan, s.width, D(s.dynEnabled),
+                s.thresholdDb, s.ratio, s.rangeDb, D(s.slopeIndex), D(s.separateTonalStereo), D(s.tonalStereoMode), s.tonalPan, s.tonalWidth,
+                D(transDyn.enabled), D(transDyn.mode), transDyn.rangeDb, transDyn.ceilingDb, transDyn.thresholdDb, D(transDyn.threshAuto), transDyn.ratio, transDyn.attackMs, transDyn.releaseMs,
+                D(tonalDyn.enabled), D(tonalDyn.mode), tonalDyn.rangeDb, tonalDyn.ceilingDb, tonalDyn.thresholdDb, D(tonalDyn.threshAuto), tonalDyn.ratio, tonalDyn.attackMs, tonalDyn.releaseMs,
+                D(analogHF), D(scScope), D(scSource) };
+            if (!bandKeyValid[i] || key != lastBandKey[i]) {
+                bands[i].configure(s, analogHF, transDyn, tonalDyn, scScope, scSource);
+                lastBandKey[i] = key; bandKeyValid[i] = true;
+            }
+        }
     }
 
     fidiu::GlobalDynChannel gTrans{
@@ -1195,6 +1208,8 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
     };
 
     lap(5);   // end of the per-block setup (parameter reads, band configure, solo flags, ...)
+    std::array<fidiu::DynamicSplitBand64*, fidiu::kNumBands> activeBands{}; size_t numActiveBands = 0;   // fully faded-out bands (nothing to decay) are not visited per sample
+    for (auto& b : bands) if (!b.isIdle()) activeBands[numActiveBands++] = &b;
     for (int n = 0; n < numSamples; ++n) {
         const double inL = std::isfinite(inPtrL[n]) ? inPtrL[n] : 0.0;
         const double inR = std::isfinite(inPtrR[n]) ? inPtrR[n] : 0.0;
@@ -1229,7 +1244,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
 
         const double eL = (hasSC && std::isfinite(scL[n])) ? scL[n] : 0.0;
         const double eR = (hasSC && std::isfinite(scR[n])) ? scR[n] : 0.0;
-        for (auto& b : bands) b.processStereo(tL, tR, nL, nR, eL, eR);
+        for (size_t ab = 0; ab < numActiveBands; ++ab) activeBands[ab]->processStereo(tL, tR, nL, nR, eL, eR);
         lap(2);
         double sTapTL = tL, sTapTR = tR, sTapNL = nL, sTapNR = nR;   // un-delayed post-band tap for Band Solo
         if (lpOn) lpEngine.process(tL, tR, nL, nR);

@@ -886,6 +886,14 @@ public:
         }
     }
 
+    // True when the band is fully faded out with nothing left to decay or snap: processStereo() would do nothing, so the host loop can skip it.
+    bool isIdle() const noexcept {
+        return initialized && !spec.enabled && smoothEnable == 0.0
+            && envEnergyTrans == 0.0 && envEnergyTonal == 0.0 && smoothTransDynDb == 0.0 && smoothTonalDynDb == 0.0
+            && activeType == spec.type && activeSlope == std::clamp(spec.slopeIndex, 0, 8)
+            && activeTransStereoMode == targetTransStereoMode && activeTonalStereoMode == targetTonalStereoMode;
+    }
+
     inline void processStereo(double& tL, double& tR, double& nL, double& nR, double extL, double extR) noexcept {
         // Smooth enable crossfade (prevents pop on Band Bypass / Delete / Solo)
         const double targetEn = spec.enabled ? 1.0 : 0.0;

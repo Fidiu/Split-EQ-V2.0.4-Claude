@@ -709,3 +709,8 @@ Decizii:
 ## 13.12 08:05 - Contor CPU: etapa "Block setup" separata
 - Primul clip din FL a aratat blocuri de 18 esantioane (buget 375 us): Total 91 us, Split+analyze 28, Bands 49, Global 6, LP 2, Mix 5.5. "Split+analyze" continea si pregatirea blocului (citiri param, configure pe 24 benzi) -> acum etapa separata "Block setup".
 - Urmeaza: daca setup domina, sarit configure/citiri cand parametrii nu s-au schimbat (cheie per banda).
+
+## 13.12 08:40 - Optimizari pe baza contorului CPU (clip 3)
+- Contor FL (69 esantioane/bloc, buget 1437 us): Total 92.6 us; Block setup 21.9; Split 8.2; Global 6.0; Benzi 48.4; LP 2.4; Mix 5.5.
+- Block setup: configure() pe cele 24 benzi se sare cat timp parametrii benzii sunt neschimbati (cheie de 40 valori per banda, invalidata la prepareToPlay).
+- Benzi inactive complet (dezactivate, fade terminat, fara coada de decay/snap): scoase dintr-o lista activa construita o data pe bloc, nu mai sunt vizitate per esantion (DynamicSplitBand64::isIdle()). Test izolat: iesire identica bit-cu-bit, 24 benzi cu 2 active ~ -25..-45 % timp.

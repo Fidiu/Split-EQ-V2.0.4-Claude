@@ -229,6 +229,7 @@ public:
 private:
     fidiu::StructuralSplitter64 splitter;
     std::array<fidiu::DynamicSplitBand64, fidiu::kNumBands> bands;
+    std::array<std::array<double, 40>, fidiu::kNumBands> lastBandKey{}; std::array<bool, fidiu::kNumBands> bandKeyValid{};   // configure() is skipped while a band's parameters are unchanged
     fidiu::GlobalDynamics64 globalDynamics;
     double currentSampleRate = 48000.0;
     int currentProgramIndex = 0; // Always starts on Default (In == Out)
