@@ -676,7 +676,7 @@ void FidiuSplitEQAudioProcessorEditor::cancelTransientUi() {
     if (building) return;
     const juce::ScopedValueSetter<bool> guard(building, true);     // nothing below may re-enter timers / commits
     juce::PopupMenu::dismissAllActiveMenus();
-    if (popKind != 1) closePop();   // the Analyzer window also survives a focus change (clicks in the DAW or in other windows)
+    if (popKind != 1 && !(popKind == 5 && proc.profOn.load())) closePop();   // the Analyzer window also survives a focus change (clicks in the DAW or in other windows); so does Help > About (diagnostics), to measure the unfocused state
     if (glContext.isAttached()) { glSuspended = true; detachGl(); }   // leave the GPU to the window that has the focus (e.g. Pro-Q 4)
     if (plot) plot->cancelInteraction();
     if (bubble) bubble->cancelInteraction();

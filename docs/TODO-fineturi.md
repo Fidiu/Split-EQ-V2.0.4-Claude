@@ -755,3 +755,8 @@ Decizii:
 - Detasare GL (focus pierdut): dupa `detach()` se face `repaint()` + `performAnyPendingRepaintsNow()` (cadru CPU sincron, nu in urmatoarea tura a buclei de mesaje). Nu in timpul inchiderii editorului.
 - Regula anti-crash neschimbata (GL se elibereaza la pierderea focusului).
 - De verificat in FL: nu mai apare cadrul negru la focus in / out; nicio dublare vizibila a spectrului in cele ~50 ms de dupa reatasare.
+
+## 13.12 11:10 - Help > About ramane deschis fara focus
+- `cancelTransientUi`: fereastra Help (popKind 5) nu se mai inchide la pierderea focusului cat timp tab-ul About e activ (`proc.profOn`), ca sa se poata masura starea fara focus (CPU). Orice alta fereastra se inchide ca inainte; Help pe alt tab se inchide ca inainte.
+- Costul desenului popup-ului intra in cifre (~0,5-1 ms/cadru); totalul UI il exclude.
+- NEIMPLEMENTAT (de decis dupa masuratori): plafon CPU ~30 fps si cu focus (60 doar la drag), plafon ~10 fps fara focus.
