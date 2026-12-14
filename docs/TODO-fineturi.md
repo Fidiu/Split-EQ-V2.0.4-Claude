@@ -960,3 +960,7 @@ Decizii:
 - Kick 77 Hz: zerouri -37.9/sw 8; 0.7/0.25 -44.0/sw 13; clipurile vechi (B..H, de fapt toate efectiv #148 = 2.0/0.5) -55/sw 24; Pro-Q -50.6/sw 27.6. Bas 77: -48.9 / -53.3 / -58.2 (Pro-Q -50.6). Deci kLowGapFall/kLowDbAvg conduc valea kick-ului; 0.7/0.25 e prea putin. Clipurile fara linie "Build" erau cel mai probabil #148 chiar daca utilizatorul crezuse ca are altul.
 - Restaurat `kLowDbAvg` 0.5, `kLowGapFall` 2.0 (valorile #148). `kLowSmoothOff` 0, `kLowSkirtOn` 0.
 - Ramas dupa asta (vezi clip B): mediana vaii kick -57 vs Pro-Q -50 cu swing egal => curba noastra sta mai mult jos; flanc bas 77 Hz -58 vs -50; ondulatie 56 Hz 6 dB vs 2.4.
+
+## 14.12 11:45 - Atac rapid la frecvente joase
+- Clip #157 (= #148 ca valori): forma unei lovituri (fold pe 0.5 s) - caderea are forma similara, dar varful kick-ului la 77/105 Hz este -44/-46 la noi vs -37/-36 la Pro-Q, iar valea -68/-74 vs -64/-64. Ipoteza: atac prea lent la frecvente joase (34-74 ms + EMA 50 ms).
+- Implementat: `kLowAttackSlow = 0.0` (SpectrumAnalyzer.h, `riseTab`): atacul devine 34 ms la toate frecventele (inainte pana la 74 ms sub 150 Hz); 1.0 = ca inainte. De urmarit: varful kick-ului la 77/105 Hz -> ~-37/-36, mediana -> ~-50; riscul: ondulatia basului 56 Hz (acum 5.7 dB vs 2.2) poate creste.

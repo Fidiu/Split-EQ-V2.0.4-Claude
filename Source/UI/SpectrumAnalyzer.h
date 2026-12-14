@@ -116,6 +116,7 @@ private:
     // level does not move) toward the mean of +-kNoiseSmoothHalf neighbours. Asymmetric (Pro-Q 4 look: a calm baseline with 'bubbles' pushing up): columns under the local dB-average (valleys) are pulled up by kNoiseSmoothValley, columns over it (noise peaks) only by kNoiseSmoothPeak. 0 = off, 1 = full. Tones (prominent columns) are untouched.
     // Low end temporal mean (clip vs Pro-Q 4, kick + bass): a power-domain mean lets a short event (the sweep of a kick through 80 Hz) fill the valley between two low peaks for the whole average,
     // Pro-Q 4 keeps such valleys deep (up to ~23 dB). Below 150 Hz the main curve is therefore averaged in the dB domain (geometric mean), fading to the power mean at 300 Hz; 0 = off (as before), 1 = full.
+    static constexpr float kLowAttackSlow = 0.0f;   // share of the extra low-frequency attack time (+0..40 ms, up to 74 ms below 150 Hz) that is kept; 1 = as before. Pro-Q 4 reaches the kick peak at 77/105 Hz 7-10 dB higher than ours (clip)
     static constexpr float kLowDbAvg = 0.5f;
     static constexpr float kLowGapFall = 2.0f;   // 1/s: extra fall of the displayed low end in proportion to the distance to the target (0 = constant dB/s only, as before)
     static constexpr float kLowValleyKeep = 0.3f;   // share of the valley pull-up that is kept for real dips below 120 Hz (1 = as before, lower = deeper valleys between low peaks)
@@ -454,7 +455,7 @@ private:
             static constexpr float kDecayDbPerSec[3] = { 11.0f, 18.5f, 34.0f };   // new Slow / Medium (= old Slow) / Fast (= old Medium); Pro-Q 4 Slow falls ~0.6x as fast as its Medium (median fall 5.9 vs 9.4-10 dB/s on the same kind of music)   // Medium = 34 dB/s: the spectrum is gone ~2 s after the signal stops (Pro-Q 4)
             const float dtSec = (float) (dtMs * 0.001), decDb = kDecayDbPerSec[speed] * dtSec;
             std::array<float, kFine> riseTab{};   // attack tau per column: 34 ms from 1 kHz up, easing to 74 ms at <= 150 Hz (Pro-Q 4 does not throw thin spikes up at the lows)
-            for (size_t i = 0; i < kFine; ++i) riseTab[i] = coef((speed == 0 ? 1.4 : 1.0) * (34.0 + 40.0 * (double) juce::jlimit(0.0f, 1.0f, std::log2(1000.0f / std::max(10.0f, fineF[i])) / 2.7369656f)));   // attack: one-pole, tau 30 ms (faster than the release: peaks form quickly, then fall slowly): peaks rise quickly but smoothly, no nervous per-frame jumps
+            for (size_t i = 0; i < kFine; ++i) riseTab[i] = coef((speed == 0 ? 1.4 : 1.0) * (34.0 + kLowAttackSlow * 40.0 * (double) juce::jlimit(0.0f, 1.0f, std::log2(1000.0f / std::max(10.0f, fineF[i])) / 2.7369656f)));   // attack: one-pole, tau 30 ms (faster than the release: peaks form quickly, then fall slowly): peaks rise quickly but smoothly, no nervous per-frame jumps
             constexpr float kPeakHoldSec = 1.8f, kPeakFallDbPerSec = 20.0f;
             const float pull = coef(kPullTau[speed]);   // long, smooth fade towards the floor when the signal stops
             if (!fr) {
