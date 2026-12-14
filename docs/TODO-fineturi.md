@@ -988,3 +988,32 @@ Decizii:
 ## 14.12 14:10 - Clip muzica (3 genuri) + ridicare nivel sub 60 Hz
 - Clip 89 s cu 3 genuri (pauze la 30.9 s si 59.3-60.4 s): diferenta noi - Pro-Q 4 pe benzi 25 Hz-4 kHz intre -3.5 si +2.7 dB; 25-63 Hz: -2.5...-3.4 dB la toate trei; 63-160 Hz: -0.3...-1.9. Nu s-a masurat fiabil >6 kHz (extragere nesigura); vizual similar. Detaliul fin: Pro-Q ~2x mai zimtat (roughness 7.4-9.4 vs 3.4-4.4 genurile 1-2, 8.9 vs 7.7 genul 3) - decis sa NU schimbam caracterul curbei.
 - Implementat: `kLowLiftDb = 3.0` (SpectrumAnalyzer.h): +3 dB pe curba principala Pre/Post pana la 60 Hz, scade (log2) la 0 la 90 Hz, doar unde nivelul > -110 dB. 0 = oprit. De urmarit: kick 56 Hz mediana -43.6 -> ~-40.6 (Pro-Q -38.7); kick 77 Hz sa ramana ~-49 (usoara crestere sub 90 Hz).
+
+## 14.12 15:35 - Clip muzica #164 (Build 13:11 UTC, kLowLiftDb = 3): sub 60 Hz potrivit
+- Diferenta noi - Pro-Q 4 sub 63 Hz: 25-40 Hz -2.6/-1.5/-3.2 -> +0.5/+1.4/-0.2; 40-63 Hz -2.5/-3.0/-3.4 -> +0.4/+0.1/-0.7 (genurile 1/2/3); 63-100: -0.4/+0.5/-0.4. Restul benzilor neschimbat (in +-2 dB, cu exceptia benzilor unde extragerea e zgomotoasa: 630-1000 g1, 1.6-2.5k g2).
+- Analizor: stare de referinta = build #164. Setari: kLowGapFall 2.0, kLowGapDeadDb 6, kLowDbAvg 0.5, atac LF 34 ms (kLowAttackSlow 0), EMA +150 ms <=60 Hz (fade la 72), kLowLiftDb 3 (fade la 90), kLowSkirtOn 0, kLowSmoothOff 0, peak hold implicit OFF.
+- Ne-lucrate: detaliu fin (Pro-Q ~2x mai zimtat, decis sa nu schimbam), >6 kHz masurat doar vizual, podea <20 Hz, treapta ~300 Hz, coada kick ~21 kHz, vârf parazit ~18 kHz.
+
+## 14.12 15:57 - Discutie: inspectorul nu apare pe size Medium (NOTAT, neimplementat)
+- Clip 20261214-1344-30: dupa selectarea presetului Medium cu nod selectat inspectorul nu apare; dupa resize manual din colt (~6 % mai inalt, ~30-40 px) apare imediat; la stergerea nodului dispare (normal).
+- Cauza: spatiul pentru scara de gain (0 dB spectru -> linia -R) pe Medium e ~345 px (estimat din cadre), sub pragul de aparitie 354 (hysteresis 354 / 340 in `updateCompact()`, PluginEditor.cpp ~445). Formula din cod da 378 px la 684, deci ~35 px din inaltimea plotului nu sunt explicati.
+- Propunere: cobor pragurile cu ~30 px (324 apare / 310 dispare) -> inspectorul de la ~650 px inaltime, Medium cu ~30 px marja. Alternativa: Medium la ~720 px inaltime. De testat cu pianul oprit si pornit.
+- Spectrum Grab (etichete stabile: histerezis, viata minima ~1.5 s, spectru mediat 300-500 ms, text mai grosier, fara etichete >20 kHz): propunere ramasa, asteapta "Implementeaza".
+
+## 14.12 15:59 - Verificat de utilizator in FL
+- Source analyze: iconita si eticheta "· profil" dupa un Smart Analyze aplicat = OK.
+- Ramase neverificate in FL: Spectrum Grab live, meniuri/tooltip-uri scalate, Medium 684 (inspector - vezi mai sus), Listen / Compress-Expand / Stereo.
+
+## 14.12 16:02 - Verificat de utilizator in FL
+- Listen (buton + fereastra, Delta, Level Match, Tracking Bypass), comutatorul Compress | Expand, fereastra Stereo scurtata = OK.
+- Ramase neverificate in FL: Spectrum Grab live, meniuri/tooltip-uri scalate, Medium 684 (inspector - fix in asteptare).
+
+## 14.12 16:06 - Verificat de utilizator in FL
+- Meniuri + tooltip-uri scalate (Interface scale > 100 %) = OK.
+- Ramase neverificate in FL: Spectrum Grab live (etichete instabile, redesign in asteptare), Medium 684 inspector (fix in asteptare).
+
+## 14.12 16:30 - Inspector pe Medium + Spectrum Grab calm (netestat in FL; sintaxa trece)
+- PluginEditor.cpp `updateCompact()`: pragurile inspectorului 354/340 -> 324/310 (apare / dispare). Inspectorul apare de la ~650 px inaltime; Medium 684 are ~30 px marja.
+- PlotComponent.h Spectrum Grab: (1) un varf nou intra intr-o lista de candidati si primeste eticheta abia dupa ~0.4 s (5 scanari); (2) eticheta traieste minim ~1.5 s fara varf (19 scanari lipsa), apoi 8 scanari (~0.64 s); (3) cand sunt 6 etichete, un candidat inlocuieste cea mai slaba doar daca e cu >= 4 dB mai sus; (4) eticheta urmareste varful lent (1 coloana / scanare), nivelul neted (0.35), textul se schimba doar la drift > 1.5 %; (5) text `grabHz`: Hz intregi < 1 kHz, kHz cu o zecimala (2 cifre), kHz intregi >= 10 kHz; (6) fara varfuri > 20 kHz (findPeaks).
+- Help Grab EN+RO actualizat.
+- De verificat: Medium cu / fara pian, inspector la selectie; etichete Grab: numar de schimbari pe secunda (tinta ~1-2/s ca Pro-Q), usor de ales cu mouse-ul, text "1.3 kHz", fara "23.6 kHz".

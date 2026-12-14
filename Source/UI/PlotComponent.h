@@ -115,7 +115,7 @@ public:
     }
     bool enterGrab(bool perm) {
         const auto pk = findPeaks(); if (pk.empty()) return false;
-        captureGrabLayer(); grab.on = true; grab.leaveAt = 0; grab.perm = perm; grab.peaks = pk; grab.x0 = hover.x; grab.y0 = hover.y; grab.hov = -1;
+        captureGrabLayer(); grabCand.clear(); grab.on = true; grab.leaveAt = 0; grab.perm = perm; grab.peaks = pk; grab.x0 = hover.x; grab.y0 = hover.y; grab.hov = -1;
         if (host.hint) host.hint(hintText(2)); repaint(); return true;
     }
     // Live Spectrum Grab (Pro-Q 4): the spectrum layer follows the analyzer and the peak labels are re-evaluated ~12 x / s. A persistent peak keeps its label (it follows the peak),
@@ -123,24 +123,43 @@ public:
     double grabLastTick = 0, grabLastScan = 0;
     void updateGrabLive(double now) {
         const float dt = grabLastTick > 0 ? (float) std::clamp(now - grabLastTick, 0.0, 100.0) : 16.0f; grabLastTick = now;
-        if (!grab.on) { grabLastScan = 0; return; }
+        if (!grab.on) { grabLastScan = 0; grabCand.clear(); return; }
         if (drag.active()) return;   // a band dragged out of a peak: the layer stays frozen and is deformed by the band (see grabBump)
         captureGrabLayer();
         for (auto& pk : grab.peaks) pk.a = pk.dying ? std::max(0.0f, pk.a - dt / 300.0f) : std::min(1.0f, pk.a + dt / 220.0f);
         grab.peaks.erase(std::remove_if(grab.peaks.begin(), grab.peaks.end(), [](const Peak& q) { return q.dying && q.a <= 0.0f; }), grab.peaks.end());
         if (now - grabLastScan < 80.0) return; grabLastScan = now;
         auto np = findPeaks(); std::vector<char> used(np.size(), 0); const int tol = 7;
+        // Pro-Q 4 calm: a label follows its peak slowly (1 column per scan), its text only changes on > 1.5 % drift, it survives >= ~1.5 s, and a new peak needs ~0.4 s before it gets a label
         for (auto& e : grab.peaks) {
             if (e.dying) continue; int bj = -1, bd = 1 << 30;
             for (size_t j = 0; j < np.size(); ++j) { const int d = std::abs(np[j].i - e.i); if (!used[j] && d <= tol && d < bd) { bd = d; bj = (int) j; } }
-            if (bj >= 0) { used[(size_t) bj] = 1; e.i = np[(size_t) bj].i; e.f = np[(size_t) bj].f; e.v = np[(size_t) bj].v; e.q = np[(size_t) bj].q; e.miss = 0; }
-            else { e.v = std::isfinite(dO[(size_t) std::clamp(e.i, 0, cols - 1)]) ? dO[(size_t) std::clamp(e.i, 0, cols - 1)] : e.v; if (++e.miss >= 3) e.dying = true; }
+            ++e.life;
+            if (bj >= 0) {
+                used[(size_t) bj] = 1; const int d = np[(size_t) bj].i - e.i; if (std::abs(d) >= 2) e.i += d > 0 ? 1 : -1;
+                e.v += 0.35f * (np[(size_t) bj].v - e.v); e.q = np[(size_t) bj].q; e.miss = 0;
+                const float nf = (float) colF[(size_t) std::clamp(e.i, 0, cols - 1)]; e.f = nf; if (e.tf <= 0.0f || std::abs(nf / e.tf - 1.0f) > 0.015f) e.tf = nf;
+            } else { e.v = std::isfinite(dO[(size_t) std::clamp(e.i, 0, cols - 1)]) ? dO[(size_t) std::clamp(e.i, 0, cols - 1)] : e.v; if (++e.miss >= (e.life < 19 ? 19 : 8)) e.dying = true; }
         }
+        auto farFromLabels = [&](int ci) { for (auto& e : grab.peaks) if (!e.dying && std::abs(e.i - ci) < 30) return false; return true; };
+        for (auto& c : grabCand) c.dying = true;   // dying = "not seen in this scan" for candidates
+        for (size_t j = 0; j < np.size(); ++j) {
+            if (used[j] || !farFromLabels(np[j].i)) continue; Peak* m = nullptr; int bd = 1 << 30;
+            for (auto& c : grabCand) { const int d = std::abs(c.i - np[j].i); if (d <= tol && d < bd) { bd = d; m = &c; } }
+            if (m) { const int l = m->life; *m = np[j]; m->life = l + 1; m->miss = 0; m->dying = false; }
+            else { auto n = np[j]; n.life = 1; n.miss = 0; n.dying = false; grabCand.push_back(n); }
+        }
+        for (auto& c : grabCand) if (c.dying) ++c.miss;
+        grabCand.erase(std::remove_if(grabCand.begin(), grabCand.end(), [](const Peak& c) { return c.dying && c.miss >= 3; }), grabCand.end());
+        std::sort(grabCand.begin(), grabCand.end(), [](const Peak& a, const Peak& b) { return a.v > b.v; });
         int alive = 0; for (auto& e : grab.peaks) if (!e.dying) ++alive;
-        for (size_t j = 0; j < np.size() && alive < 6; ++j) {
-            if (used[j]) continue; bool far = true;
-            for (auto& e : grab.peaks) if (!e.dying && std::abs(e.i - np[j].i) < 30) far = false;
-            if (!far) continue; auto n = np[j]; n.a = 0.0f; n.miss = 0; n.dying = false; grab.peaks.push_back(n); ++alive;
+        for (size_t ci = 0; ci < grabCand.size();) {
+            auto& c = grabCand[ci]; bool promoted = false;
+            if (c.life >= 5 && !c.dying && farFromLabels(c.i)) {
+                if (alive >= 6) { Peak* w = nullptr; for (auto& e : grab.peaks) if (!e.dying && e.life >= 19 && (!w || e.v < w->v)) w = &e; if (w && c.v >= w->v + 4.0f) { w->dying = true; --alive; } }
+                if (alive < 6) { auto n = c; n.a = 0.0f; n.miss = 0; n.dying = false; n.life = 0; n.tf = n.f; grab.peaks.push_back(n); ++alive; promoted = true; }
+            }
+            if (promoted) grabCand.erase(grabCand.begin() + (long) ci); else ++ci;
         }
         std::sort(grab.peaks.begin(), grab.peaks.end(), [](const Peak& a, const Peak& b) { return a.i < b.i; });
         grab.hov = hover.inside ? peakAt({ hover.x, hover.y }) : -1;
@@ -480,7 +499,8 @@ private:
     double sr() const { return proc.getSampleRateSafe(); }
 
     struct Handle { int i = -1, s = 0; float x = 0, y = 0; bool stacked = false; bool valid() const { return i >= 0; } };
-    struct Peak { int i; float f, v, q; float a = 1.0f; int miss = 0; bool dying = false; };   // a = label opacity (live Grab: fades in / out), miss = consecutive updates without a matching peak
+    struct Peak { int i; float f, v, q; float a = 1.0f; int miss = 0; bool dying = false; float tf = 0.0f; int life = 100; };   // a = label opacity (live Grab: fades in / out), miss = consecutive updates without a matching peak
+    std::vector<Peak> grabCand;   // new peaks waiting (>= ~0.4 s) before they get a label
     struct Drag {
         enum Kind { None, Band, Zoom, Range } kind = None; int i = 0, s = 0; char mode = 'S'; float dx = 0, dy = 0, g0 = 0, t0 = 0, n0 = 0, x0 = 0, y0 = 0; double f0 = 1000, v0 = 10, v1 = 20000, fc = 1000;
         bool moved = false, created = false, fromGrab = false; struct Other { int i; float f, t, n; }; std::vector<Other> others;
@@ -1412,7 +1432,7 @@ private:
             setC(g, ink); g.fillEllipse(q.x - R, q.y - R, R * 2.0f, R * 2.0f);
             setC(g, col.brighter(0.2f)); g.fillEllipse(q.x - R + 1.2f, q.y - R + 1.2f, (R - 1.2f) * 2.0f, (R - 1.2f) * 2.0f);
             // label chip (note + frequency) with a pointer towards the marker
-            const auto t = fmtHz(pk.f); const auto fnt = uiBold(hv ? 12.5f : 11.5f); g.setFont(fnt);
+            const auto t = grabHz(pk.tf > 0.0f ? pk.tf : pk.f); const auto fnt = uiBold(hv ? 12.5f : 11.5f); g.setFont(fnt);
             const float w = fnt.getStringWidthFloat(t) + 16.0f, hgt = hv ? 22.0f : 20.0f, x = std::clamp(q.x - w / 2, 6.0f, (float) getWidth() - w - 6.0f), y = q.y - R - 8.0f - hgt;
             juce::Path tri; tri.addTriangle(q.x - 5.0f, y + hgt - 0.5f, q.x + 5.0f, y + hgt - 0.5f, q.x, y + hgt + 5.5f);
             setC(g, hv ? col.brighter(0.25f) : col); g.fillRoundedRectangle(x, y, w, hgt, 6.0f); g.fillPath(tri);
@@ -1551,6 +1571,12 @@ private:
     }
 
     // -------------------- Spectrum Grab --------------------
+    // Grab label text, Pro-Q 4 style: whole Hz below 1 kHz, kHz with one decimal (two significant digits) up to 10 kHz, whole kHz above
+    static juce::String grabHz(double v) {
+        if (v < 1000.0) return juce::String(juce::roundToInt(v)) + " Hz";
+        auto s = juce::String(v / 1000.0, v >= 9950.0 ? 0 : 1); if (s.contains(".")) s = s.trimCharactersAtEnd("0").trimCharactersAtEnd(".");
+        return s + " kHz";
+    }
     juce::Point<float> peakXY(const Peak& pk) const { return { P().getX() + (float) pk.i * kStep, yS(pk.v) }; }
     int peakAt(juce::Point<float> pt) const { int best = -1; float bd = 28.0f;   // magnetic: snaps to the nearest peak within 28 px
          for (size_t k = 0; k < grab.peaks.size(); ++k) { if (grab.peaks[k].dying || grab.peaks[k].a < 0.4f) continue; const float d = peakXY(grab.peaks[k]).getDistanceFrom(pt); if (d < bd) { bd = d; best = (int) k; } } return best; }
@@ -1559,7 +1585,7 @@ private:
         for (int i = k; i < cols - k; ++i) {
             bool ok = true; for (int j = 1; j <= k; ++j) if (v[(size_t) i] <= v[(size_t) (i - j)] || v[(size_t) i] < v[(size_t) (i + j)]) { ok = false; break; }
             if (!ok) continue; float mn = 1e9f; for (int j = -14 * S; j <= 14 * S; ++j) mn = std::min(mn, v[(size_t) std::clamp(i + j, 0, cols - 1)]);
-            const float prom = v[(size_t) i] - mn; if (prom < 4.0f || v[(size_t) i] < -92.0f) continue; cc.push_back({ i, v[(size_t) i], prom });
+            const float prom = v[(size_t) i] - mn; if (prom < 4.0f || v[(size_t) i] < -92.0f || colF[(size_t) i] > 20000.0) continue; cc.push_back({ i, v[(size_t) i], prom });
         }
         std::sort(cc.begin(), cc.end(), [](const C& a, const C& b) { return a.prom > b.prom; });
         std::vector<Peak> out;

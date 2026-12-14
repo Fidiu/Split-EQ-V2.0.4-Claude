@@ -440,9 +440,9 @@ void FidiuSplitEQAudioProcessorEditor::updateCompact() {
     if (!plot) return;
     // the inspector disappears as soon as its top edge reaches the -R line of the gain scale (any range: 3 / 6 / 12 / 30 / Auto); it returns with 14 px of hysteresis
     const auto pb = plot->getBounds();
-    // the -R line sits a fixed 190 px above the bottom now, so the test is on the height left for the gain scale (+R .. -R): under ~340 px the graph is too short for the inspector
+    // the -R line sits a fixed 190 px above the bottom now, so the test is on the height left for the gain scale (+R .. -R): under ~310 px the graph is too short for the inspector
     const float gainSpanPx = plot->rangeBottomYNormal() - plot->specZeroY();
-    panelTooSmall = panelTooSmall ? (gainSpanPx < 354.0f) : (gainSpanPx <= 340.0f); miniUi = panelTooSmall; narrowUi = rootW < 1180; narrowTheme = rootW < 960;
+    panelTooSmall = panelTooSmall ? (gainSpanPx < 324.0f) : (gainSpanPx <= 310.0f); miniUi = panelTooSmall; narrowUi = rootW < 1180; narrowTheme = rootW < 960;
     plot->setCompact(miniUi);
 }
 
