@@ -141,7 +141,7 @@ public:
         render.setItems({ "CPU", "GPU" }); render.setSmall(true); addAndMakeVisible(render);
         render.setAccents({ pal().amber, pal().green });
         render.onChange = [this](int i) { if (hooks.setGpu) hooks.setGpu(i == 1); refresh(); };
-        render.setTooltip(tr("GPU: the analyzer is drawn with OpenGL (lowest CPU load; it switches off by itself if the driver or another plug-in has problems). CPU: safest next to other plug-ins such as Pro-Q 4.", "GPU: analizorul se deseneaz\304\203 cu OpenGL (consum minim de CPU; se opre\310\231te singur dac\304\203 driverul sau alt plug-in are probleme). CPU: cea mai sigur\304\203 al\304\203turi de alte plug-in-uri, de exemplu Pro-Q 4."));
+        render.setTooltip(tr("GPU: the analyzer is drawn with OpenGL (lowest CPU load; it switches off by itself if the driver or another plug-in has problems). CPU: safest next to other plug-ins.", "GPU: analizorul se deseneaz\304\203 cu OpenGL (consum minim de CPU; se opre\310\231te singur dac\304\203 driverul sau alt plug-in are probleme). CPU: cea mai sigur\304\203 al\304\203turi de alte plug-in-uri."));
         pre.setButtonText("Pre"); post.setButtonText("Post"); sc.setButtonText("SC / Ext");
         for (auto* b : { &pre, &post, &sc, &freezeBtn, &peakBtn, &grabBtn }) { b->accent(pal().amber); addAndMakeVisible(*b); }
         auto dotOf = [](FButton& b) { b.dot([&b] { return b.isOn() ? pal().amber : pal().text3.withAlpha(0.7f); }); };

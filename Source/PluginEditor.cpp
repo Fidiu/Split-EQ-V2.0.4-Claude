@@ -524,7 +524,7 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
             r = cl;
             for (auto& o : others) { const float ox = std::max({ r.getX() - o.x, 0.0f, o.x - r.getRight() }), oy = std::max({ r.getY() - o.y, 0.0f, o.y - r.getBottom() }), od = std::hypot(ox, oy);
                 if (od < 16.0f) sc += 1000.0f + (16.0f - od) * 120.0f; }                            // never over another node (graded: the least bad side wins when every side is crowded)
-            { static const float prio[8] = { 0.0f, 10.0f, 300.0f, 305.0f, 20.0f, 22.0f, 30.0f, 32.0f }; sc += prio[k]; }   // above, below, above shifted, below shifted; beside the node only when no vertical position is free
+            { static const float prioV[8] = { 0.0f, 10.0f, 300.0f, 305.0f, 20.0f, 22.0f, 30.0f, 32.0f }, prioC[8] = { 100.0f, 110.0f, 0.0f, 5.0f, 120.0f, 122.0f, 130.0f, 132.0f }; sc += (plot->bandCombined(bubble->band) ? prioC : prioV)[k]; }   // above, below, above shifted, below shifted; beside the node only when no vertical position is free
             if (! pnl.isEmpty() && r.intersects(pnl)) { const auto ov = r.getIntersection(pnl); sc += 2000.0f + ov.getWidth() * ov.getHeight() * 0.05f; }   // never touch the band panel
             { const float ddx = std::max({ r.getX() - hx, 0.0f, hx - r.getRight() }), ddy = std::max({ r.getY() - hy, 0.0f, hy - r.getBottom() }); const float dist = std::hypot(ddx, ddy);
               if (dist < 11.0f) sc += 5000.0f + (11.0f - dist) * 60.0f; }                          // always >= 11 px of clear space between the node circle and the capsule

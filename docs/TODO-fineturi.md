@@ -1079,3 +1079,10 @@ Decizii:
 - Sageata: arrowSide 0 sus, 1 jos (nou, varful pe nod), 2 doar la fallback lateral (NodeBubble nu are loc pentru sageata laterala). gapBelow 21 -> 14.
 - Deja existente, neschimbate: NodeBubble::hitTest face "gaura" de 16 px in jurul oricarui alt nod (se poate trage nodul vecin prin bula), iar bubbleCandidate alege cel mai apropiat nod (<=44 px).
 - Nu s-au adaugat pozitii indepartate / semitransparenta (ramas ca idee).
+
+## 14.12 22:15 - Bula nodului combinat: lateral
+- PlotComponent.h: bandCombined(band). PluginEditor.cpp: pentru nodul combinat (galben) ordinea e dreapta (0) < stanga (5) < sus (100) < jos (110) < deplasate (120-132); pentru nodurile separate T/N ramane sus/jos/deplasate, lateral doar fallback. Fara sageata laterala (arrowSide 2).
+
+## 14.12 22:35 - Help fara referinte la FabFilter / Pro-Q
+- Popovers1.h (tooltip GPU/CPU) si Popovers2.h (Help EN+RO: Grab, knob drag, Scara Q, bula nodului, scalare, plaja, browser preseturi): toate mentiunile "Pro-Q" / "Pro-Q 4" / "FabFilter" scoase din textele vizibile (propozitiile reformulate, fara "ca in Pro-Q 4"). Comentariile din cod au ramas neschimbate (nu se vad in plugin).
+- Ramase in afara pluginului: Fidiu-Split-EQ-V2.0.4-UI-Preview.html, web-pro-eq/package.json.
