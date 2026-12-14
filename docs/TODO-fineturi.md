@@ -1031,3 +1031,9 @@ Decizii:
 - Fix text: "14.5078 kHz" (juce::String(x, 0) tipareste toate cifrele) -> `grabHz` foloseste roundToInt la >= 9.95 kHz.
 - Help Grab EN+RO actualizat (peak hold lent, nu mai "LIVE").
 - De verificat: Medium cu/fara pian din orice stare; Grab: etichete 3-5 stabile mai multe secunde, schimbare doar la varf clar mai proeminent, contur alb deasupra umplerii live, text "15 kHz", "2.3 kHz".
+
+## 14.12 17:35 - Grab: etichete stabile + chip prindere; Medium 724 (netestat in FL; sintaxa trece)
+- Medium (cu pian pornit, din starea mica, inspectorul lipsea: spatiul real ~290-295 px intre pragurile 286/300): `kH` si presetul Medium 700 -> 724; praguri 300/286 -> 280/266 (PluginEditor.h / .cpp). Estimat: ~315-320 px cu pian, ~340 fara, >35 px marja.
+- Grab (PlotComponent.h): (1) potrivirea etichetelor existente se face cu TOATE varfurile detectate (`findPeaks(16)`, Peak::prom), nu doar primele 6 -> eticheta nu mai moare cand se schimba clasamentul; moare doar daca varful lipseste ~1.5 s (19 scanari); (2) etichete noi doar pentru cele 6 varfuri cele mai proeminente; un challenger inlocuieste cea mai slaba doar daca dureaza ~0.6 s si e cu >= 6 dB mai sus; (3) nivelul etichetei urca imediat, coboara lent (0.077 / scanare, ~1 s) -> fara vibratie verticala (masurat inainte: 1.8-2.3 px / 0.1 s vs 0.3 la Pro-Q); (4) hover / drag si pe chip-ul cu text (`chipRect`, zona 6 px in jurul chip-ului) + eticheta de sub cursor e favorizata cu 8 px (nu sare pe vecin).
+- Masurat inainte (clip 20261214-1513-41): etichete noi/s 3.3-4.2 (Pro-Q 1.1), viata mediana 1.1 s (Pro-Q 4.7 s).
+- De verificat: Medium cu / fara pian din starea mica si din Large; Grab: etichete noi/s ~1-2, viata mediana > 3 s, usor de prins cu mouse-ul pe text, drag creeaza Bell pe varf.

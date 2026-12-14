@@ -440,9 +440,9 @@ void FidiuSplitEQAudioProcessorEditor::updateCompact() {
     if (!plot) return;
     // the inspector disappears as soon as its top edge reaches the -R line of the gain scale (any range: 3 / 6 / 12 / 30 / Auto); it returns with 14 px of hysteresis
     const auto pb = plot->getBounds();
-    // the -R line sits a fixed 190 px above the bottom now, so the test is on the height left for the gain scale (+R .. -R): under ~286 px the graph is too short for the inspector
+    // the -R line sits a fixed 190 px above the bottom now, so the test is on the height left for the gain scale (+R .. -R): under ~266 px the graph is too short for the inspector
     const float gainSpanPx = plot->rangeBottomYNormal() - plot->specZeroY();
-    panelTooSmall = panelTooSmall ? (gainSpanPx < 300.0f) : (gainSpanPx <= 286.0f); miniUi = panelTooSmall; narrowUi = rootW < 1180; narrowTheme = rootW < 960;
+    panelTooSmall = panelTooSmall ? (gainSpanPx < 280.0f) : (gainSpanPx <= 266.0f); miniUi = panelTooSmall; narrowUi = rootW < 1180; narrowTheme = rootW < 960;
     plot->setCompact(miniUi);
 }
 
@@ -870,7 +870,7 @@ void FidiuSplitEQAudioProcessorEditor::showSizeMenu() {   // window-size presets
     auto px = [&](int lw, int lh) { return juce::Point<int>(juce::jlimit((int) std::ceil((float) kMinW * scale), juce::jmax(kMinW, area.getWidth()), (int) std::lround((float) lw * scale)),
                                                              juce::jlimit((int) std::ceil((float) kMinH * scale), juce::jmax(kMinH, area.getHeight()), (int) std::lround((float) lh * scale))); };
     struct Pr { juce::String name; juce::Point<int> sz; };
-    const std::vector<Pr> prs = { { tr("Mini", "Mini"), px(kMinW + 40, 440) }, { tr("Medium", "Mediu"), px(1180, 700) }, { tr("Large", "Mare"), px(1381, 776) },
+    const std::vector<Pr> prs = { { tr("Mini", "Mini"), px(kMinW + 40, 440) }, { tr("Medium", "Mediu"), px(1180, 724) }, { tr("Large", "Mare"), px(1381, 776) },
                                   { tr("Full screen", "Ecran complet"), { juce::jlimit((int) std::ceil((float) kMinW * scale), 5120, area.getWidth() - 16), juce::jlimit((int) std::ceil((float) kMinH * scale), 2880, area.getHeight() - 48) } } };
     juce::PopupMenu m; for (const auto& pr : prs) { const int w = pr.sz.x, h = pr.sz.y;
         m.addItem(pr.name + "  (" + juce::String(w) + " x " + juce::String(h) + ")", true, getWidth() == w && getHeight() == h, [sp = juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor>(this), w, h] { if (sp != nullptr) sp->setSize(w, h); }); }
