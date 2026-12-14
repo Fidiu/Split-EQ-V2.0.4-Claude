@@ -951,3 +951,7 @@ Decizii:
 
 ## 14.12 10:55 - lowSkirt oprit
 - `kLowSkirtOn` 1.0 -> 0.0 (SpectrumAnalyzer.h): revenire la comportamentul #151 (kick cu vale, swing ~24 dB). Cauza platoului kick-ului ramane de inteles; flancul basului singur (-7 dB fata de Pro-Q) se reia cu varianta "doar tonuri stabile in timp". De testat: segment 131-165 s, peak hold OFF.
+
+## 14.12 11:15 - Corectie de interpretare: kLowGapFall/kLowDbAvg dadeau valea kick-ului
+- Clipuri #153/#155 (fara lowSkirt, Speed Medium, Peak hold OFF verificat din popup): kick 77 Hz -37.9 / swing 8 (Pro-Q -50.8 / 27.6) = platou. Clipurile B..H (kick swing ~24) erau facute cu `kLowGapFall` 2.0/0.7 si `kLowDbAvg` 0.5/0.25 ACTIVE; cand le-am pus pe 0 (23:05) valea a disparut. Deci experimentele "fara efect" aveau efect mare pe kick (concluzia anterioara era gresita - clipurile G/H nu erau build-ul cu valorile 0).
+- Restaurat: `kLowDbAvg` 0.25, `kLowGapFall` 0.7 (starea #149/#150 care dadea swing ~24-25 la kick). `kLowSmoothOff` 0, `kLowSkirtOn` 0 raman. De testat: 131-165 s; asteptat kick 77 Hz ~ -55 / swing ~24.
