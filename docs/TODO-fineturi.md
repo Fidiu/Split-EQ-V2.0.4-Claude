@@ -964,3 +964,11 @@ Decizii:
 ## 14.12 11:45 - Atac rapid la frecvente joase
 - Clip #157 (= #148 ca valori): forma unei lovituri (fold pe 0.5 s) - caderea are forma similara, dar varful kick-ului la 77/105 Hz este -44/-46 la noi vs -37/-36 la Pro-Q, iar valea -68/-74 vs -64/-64. Ipoteza: atac prea lent la frecvente joase (34-74 ms + EMA 50 ms).
 - Implementat: `kLowAttackSlow = 0.0` (SpectrumAnalyzer.h, `riseTab`): atacul devine 34 ms la toate frecventele (inainte pana la 74 ms sub 150 Hz); 1.0 = ca inainte. De urmarit: varful kick-ului la 77/105 Hz -> ~-37/-36, mediana -> ~-50; riscul: ondulatia basului 56 Hz (acum 5.7 dB vs 2.2) poate creste.
+
+## 14.12 11:55 - Clip #158 (atac rapid LF): kick ca la Pro-Q 4
+- Kick 77 Hz: -50.2 / sw 28.0 (Pro-Q -50.1 / 27.3); 105 Hz: -52.2 / sw 32.7 (Pro-Q -51.1 / 29.8); profilul unei lovituri (fold 0.5 s) aproape identic (77: -39..-65 vs -37..-63).
+- Ramase: flanc bas singur 77 Hz -54.7 vs -50.6, 105 Hz -41.5 vs -37.8; kick+bas 77/105: -47.7/-38.1 vs -45.2/-35.1; ondulatie 56 Hz bas 6.9 dB (Pro-Q 2.4), kick+bas 5.3 (1.9) - usor mai mare dupa atacul rapid.
+- Idee urmatoare (neimplementata): `kLowGapFall` sa actioneze doar pe diferente > ~6 dB (zona moarta), ca sa nu amplifice ondulatia unui ton stabil; caderile mari (valea kick-ului) raman rapide.
+
+## 14.12 12:05 - Zona moarta pentru kLowGapFall
+- Implementat: `kLowGapDeadDb = 6.0` (SpectrumAnalyzer.h, `upd()`): caderea suplimentara `kLowGapFall` actioneaza doar pe partea de diferenta (cur - t) peste 6 dB: `lwF*(cur-t-6)*dt`. Tinta: ondulatia basului 56 Hz 6.9 -> ~3 dB; valea kick-ului ramane rapida (diferente 20+ dB). 0 = ca inainte. De urmarit: kick 77 Hz sa ramana ~-50/sw ~27.

@@ -118,6 +118,7 @@ private:
     // Pro-Q 4 keeps such valleys deep (up to ~23 dB). Below 150 Hz the main curve is therefore averaged in the dB domain (geometric mean), fading to the power mean at 300 Hz; 0 = off (as before), 1 = full.
     static constexpr float kLowAttackSlow = 0.0f;   // share of the extra low-frequency attack time (+0..40 ms, up to 74 ms below 150 Hz) that is kept; 1 = as before. Pro-Q 4 reaches the kick peak at 77/105 Hz 7-10 dB higher than ours (clip)
     static constexpr float kLowDbAvg = 0.5f;
+    static constexpr float kLowGapDeadDb = 6.0f;   // dead zone of kLowGapFall: gaps smaller than this are not accelerated, so the ripple of a steady tone is not amplified (Pro-Q 4 56 Hz bass: +-1 dB, ours +-3.5); big drops (kick valley) keep the fast fall. 0 = as before
     static constexpr float kLowGapFall = 2.0f;   // 1/s: extra fall of the displayed low end in proportion to the distance to the target (0 = constant dB/s only, as before)
     static constexpr float kLowValleyKeep = 0.3f;   // share of the valley pull-up that is kept for real dips below 120 Hz (1 = as before, lower = deeper valleys between low peaks)
     static constexpr float kLowSmoothOff = 0.0f;   // TEST: share of the frequency smoothing (noiseComp) switched off at <= 150 Hz, fading to none at 300 Hz (level calibration and tone calibration stay). 0 = as before
@@ -504,7 +505,7 @@ private:
                             // Low end: besides the constant fall (dB/s) the display also falls in proportion to the distance still to cover, so a column that the signal has left (the kick sweep through 80 Hz between two
                             // hits) drops fast at first and slows near the target, like Pro-Q 4 (clip: its valley swings 5 <-> 22 dB with the kick, ours only 7 <-> 10). Full effect up to 200 Hz, none from 600 Hz.
                             const float lwF = kLowGapFall * juce::jlimit(0.0f, 1.0f, 1.0f - std::log2(std::max(10.0f, fineF[i]) / 200.0f) / 1.5849625f);
-                            const float fallStep = decDb * decayFactor(cur) + (cur > t ? lwF * (cur - t) * dtSec : 0.0f);
+                            const float fallStep = decDb * decayFactor(cur) + (cur > t + kLowGapDeadDb ? lwF * (cur - t - kLowGapDeadDb) * dtSec : 0.0f);
                             w[i] = juce::jlimit(-130.0f, 20.0f, t > cur ? cur + (t - cur) * riseTab[i] : std::max(t, cur - fallStep));
                         }
                         smoothLow(w);
