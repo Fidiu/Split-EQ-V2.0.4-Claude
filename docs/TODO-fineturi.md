@@ -980,3 +980,11 @@ Decizii:
 ## 14.12 13:10 - Clip #162 (EMA +100 ms <60 Hz, fade pana la 100 Hz): bun la 56 Hz, strica 77 Hz -> fade ingustat
 - Rezultat: bas 56 Hz ondulatie std 1.98 -> 1.38 (Pro-Q 0.72), swing 5.9 -> 5.2 (Pro-Q 2.1); kick 56 Hz swing 10.8 -> 6.8 (Pro-Q 7.6); kick+bas 56 swing 3.4 (Pro-Q 1.8). DAR kick 77 Hz swing 24.5 -> 17.4 (Pro-Q 27.6), mediana -52.6; bas 77 -55 (Pro-Q -50.5); kick+bas 77 -48.1 (-44.9): 77 Hz cade in zona de fade (w~0.5).
 - Implementat: fade ingustat: plin pana la 60 Hz, zero de la 72 Hz (`/0.2630344f`); `kLowEmaExtraMs` 100 -> 150. Tinta: 77 Hz inapoi la valorile #159 (-49.5/24.5), ondulatie 56 Hz std ~1.1.
+
+## 14.12 13:35 - Clip #163 (EMA 150 ms <=60 Hz, fade pana la 72 Hz): rezultat bun
+- Kick 77 Hz -49.0/sw 24.6 (Pro-Q -49.9/27.4); 105 Hz -51.6/29.6 (-51.3/31.0). Bas 56 Hz: std 1.09 (Pro-Q 0.72), swing 3.5 (2.3); kick+bas 56 swing 2.9 (1.7); kick 56 swing 6.9 (7.6) dar mediana -43.6 vs -38.7.
+- Ramase: flanc bas singur 77 Hz -53.0 vs -50.1, 105 Hz -40.5 vs -37.7 (swing 105 Hz 7.4 vs 2.1); kick+bas 105 -36.6 vs -34.7; kick 56 Hz cu ~5 dB mai jos la mediana; podea <20 Hz; treapta ~300 Hz; coada kick ~21 kHz.
+
+## 14.12 14:10 - Clip muzica (3 genuri) + ridicare nivel sub 60 Hz
+- Clip 89 s cu 3 genuri (pauze la 30.9 s si 59.3-60.4 s): diferenta noi - Pro-Q 4 pe benzi 25 Hz-4 kHz intre -3.5 si +2.7 dB; 25-63 Hz: -2.5...-3.4 dB la toate trei; 63-160 Hz: -0.3...-1.9. Nu s-a masurat fiabil >6 kHz (extragere nesigura); vizual similar. Detaliul fin: Pro-Q ~2x mai zimtat (roughness 7.4-9.4 vs 3.4-4.4 genurile 1-2, 8.9 vs 7.7 genul 3) - decis sa NU schimbam caracterul curbei.
+- Implementat: `kLowLiftDb = 3.0` (SpectrumAnalyzer.h): +3 dB pe curba principala Pre/Post pana la 60 Hz, scade (log2) la 0 la 90 Hz, doar unde nivelul > -110 dB. 0 = oprit. De urmarit: kick 56 Hz mediana -43.6 -> ~-40.6 (Pro-Q -38.7); kick 77 Hz sa ramana ~-49 (usoara crestere sub 90 Hz).
