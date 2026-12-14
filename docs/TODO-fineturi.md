@@ -941,3 +941,13 @@ Decizii:
 ## 13.12 23:50 - Clip #153 (lowSkirt activ, 8 dB + 0.6 dB/Hz): prea puternic, reglat
 - Bas 77 Hz: -58.2 -> -47.2 (Pro-Q -50.2): efectul exista. Dar kick: 77 Hz -54.9 -> -37.7 (Pro-Q -49.9), 105 Hz -58.2 -> -35.6 (Pro-Q -50.7), swing 24-29 -> ~7 (Pro-Q 27-30): fusta de -8 dB lipea vaile kick-ului. Kick+bas 77: -50.9 -> -40.6 (Pro-Q -44.8).
 - Reglat: `kLowSkirt0Db` 8 -> 4 si `kLowSkirtDbPerHz` 0.6 -> 0.8 (flanc la 21 Hz sub ton: -20.8 dB; la 10 Hz: -12; asteptat: bas 77 Hz ~ -50.8, kick fara lipire).
+
+## 13.12 23:55 - Stare la sfarsitul zilei (analizor, low-end) + de continuat
+- Build instalat de utilizator: 21:43 UTC (lowSkirt activ: 4 dB + 0.8 dB/Hz). EFECT: bas singur 77 Hz -46.7 (Pro-Q -50.2) dar kick lipit de platou (-37 dB la 77/105 Hz, swing 7 vs 27 la Pro-Q). Fara lowSkirt (#151) kick era aproape corect (swing 24 vs 27, mediana -55 vs -50).
+- DE FACUT prima data: `kLowSkirtOn = 0` (revenire la comportamentul #151) - NEIMPLEMENTAT (utilizatorul a oprit sesiunea).
+- Ramase: flancul basului singur cu ~7 dB sub Pro-Q (idee: ridicare doar pentru tonuri stabile in timp); ondulatia basului 56 Hz 5.5 dB vs 2.1 (neschimbata de nicio varianta); mediana kick cu ~5 dB mai jos; podea <20 Hz; treapta ~300 Hz; coada kick ~21 kHz.
+- Concluzii verificate azi: peak hold 1.8 s facea masuratorile anterioare inselatoare (acum implicit OFF); randarea CPU/GPU nu schimba valorile; pasul de calcul e 21 ms (nu e problema); netezirea in frecventa <150 Hz nu e cauza; kLowGapFall/kLowDbAvg fara efect, readuse la 0.
+- Marcajul de build: Help -> About ("Build <data> <ora> UTC").
+
+## 14.12 10:55 - lowSkirt oprit
+- `kLowSkirtOn` 1.0 -> 0.0 (SpectrumAnalyzer.h): revenire la comportamentul #151 (kick cu vale, swing ~24 dB). Cauza platoului kick-ului ramane de inteles; flancul basului singur (-7 dB fata de Pro-Q) se reia cu varianta "doar tonuri stabile in timp". De testat: segment 131-165 s, peak hold OFF.

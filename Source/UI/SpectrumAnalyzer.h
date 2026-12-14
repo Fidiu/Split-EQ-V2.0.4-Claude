@@ -157,7 +157,7 @@ private:
         const float m = (float) std::sqrt(std::max(0.0, lbVar)), t = juce::jlimit(0.0f, 1.0f, (m - kMusicModStartDb) / kMusicModRangeDb), tgt = t * t * (3.0f - 2.0f * t);
         musF += (tgt - musF) * (float) (1.0 - std::exp(-dtMs / 600.0));
     }
-    static constexpr float kLowSkirtOn = 1.0f, kLowSkirt0Db = 4.0f, kLowSkirtDbPerHz = 0.8f, kLowSkirtSpanHz = 40.0f;   // low-end skirt: a tone's flanks are held at (tone - 4 dB - 0.8 dB/Hz) within 40 Hz (Pro-Q 4 bass-only clip: 77 Hz sat ~20 dB under the 56 Hz tone, here ~27); full below 300 Hz, none from 600 Hz; 0 = off
+    static constexpr float kLowSkirtOn = 0.0f, kLowSkirt0Db = 4.0f, kLowSkirtDbPerHz = 0.8f, kLowSkirtSpanHz = 40.0f;   // low-end skirt: a tone's flanks are held at (tone - 4 dB - 0.8 dB/Hz) within 40 Hz (Pro-Q 4 bass-only clip: 77 Hz sat ~20 dB under the 56 Hz tone, here ~27); full below 300 Hz, none from 600 Hz; 0 = off
     void lowSkirt(FineArr& a) const noexcept {
         if (kLowSkirtOn <= 0.0f) return;
         const FineArr src = a;
