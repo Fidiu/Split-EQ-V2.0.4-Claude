@@ -1073,3 +1073,9 @@ Decizii:
 
 ## 14.12 21:15 - HF trim 4 -> 2 dB
 - kHighCutDb = 2 dB (4 dB era vizual prea jos; masurat -1..-3 dB sub Pro-Q la 12-18 kHz).
+
+## 14.12 21:58 - Bula nodului: nu mai acopera nodurile benzii, sageata mereu
+- PluginEditor.cpp (updateBubble): zona interzisa in jurul oricarui alt nod (inclusiv perechea Transient/Tonal) 14 -> 16 px; prioritati explicite: sus (0) < jos (10) < sus deplasat (20/22) < jos deplasat (30/32) < lateral (300/305, doar daca nicio pozitie verticala nu e libera); fara penalizarea veche pe centrat. Histerezis +60 ramane (bula ramane unde e daca pozitia e inca libera).
+- Sageata: arrowSide 0 sus, 1 jos (nou, varful pe nod), 2 doar la fallback lateral (NodeBubble nu are loc pentru sageata laterala). gapBelow 21 -> 14.
+- Deja existente, neschimbate: NodeBubble::hitTest face "gaura" de 16 px in jurul oricarui alt nod (se poate trage nodul vecin prin bula), iar bubbleCandidate alege cel mai apropiat nod (<=44 px).
+- Nu s-au adaugat pozitii indepartate / semitransparenta (ramas ca idee).

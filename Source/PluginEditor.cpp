@@ -504,7 +504,7 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
         const auto pb = plot->getBounds(); const auto hp = plot->handlePosition(bubble->band, bubble->stream);
         const int W = NodeBubble::kW, H = bubble->heightNow();
         // dynamic placement: above / below / right / left of the node, whichever hides the least (other nodes, band panel, plot edges)
-        const float hx = (float) pb.getX() + hp.x, hy = (float) pb.getY() + hp.y, gap = 13.0f, gapBelow = 21.0f, gapSide = 24.0f;   // the pointer tip sits ~13 px from the node centre
+        const float hx = (float) pb.getX() + hp.x, hy = (float) pb.getY() + hp.y, gap = 13.0f, gapBelow = 14.0f, gapSide = 24.0f;   // the pointer tip sits ~13 px from the node centre
         const auto others = plot->otherHandlePoints(bubble->band, bubble->stream);
         const juce::Rectangle<float> area = pb.toFloat().reduced(4.0f);
         const juce::Rectangle<float> pnl = panel->isVisible() ? panel->getBounds().toFloat().reduced((float) BandPanel::kPad, 0.0f).withTrimmedTop((float) BandPanel::kShapeTop).expanded(4.0f) : juce::Rectangle<float>();
@@ -523,18 +523,17 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
             if (std::abs(cl.getY() - r.getY()) > 0.5f && vertK) sc += 400.0f;                   // would slide over the node
             r = cl;
             for (auto& o : others) { const float ox = std::max({ r.getX() - o.x, 0.0f, o.x - r.getRight() }), oy = std::max({ r.getY() - o.y, 0.0f, o.y - r.getBottom() }), od = std::hypot(ox, oy);
-                if (od < 14.0f) sc += 1000.0f + (14.0f - od) * 120.0f; }                            // never over another node (graded: the least bad side wins when every side is crowded)
-            if (k >= 4) sc += 30.0f;                                                             // prefer the centred positions
+                if (od < 16.0f) sc += 1000.0f + (16.0f - od) * 120.0f; }                            // never over another node (graded: the least bad side wins when every side is crowded)
+            { static const float prio[8] = { 0.0f, 10.0f, 300.0f, 305.0f, 20.0f, 22.0f, 30.0f, 32.0f }; sc += prio[k]; }   // above, below, above shifted, below shifted; beside the node only when no vertical position is free
             if (! pnl.isEmpty() && r.intersects(pnl)) { const auto ov = r.getIntersection(pnl); sc += 2000.0f + ov.getWidth() * ov.getHeight() * 0.05f; }   // never touch the band panel
             { const float ddx = std::max({ r.getX() - hx, 0.0f, hx - r.getRight() }), ddy = std::max({ r.getY() - hy, 0.0f, hy - r.getBottom() }); const float dist = std::hypot(ddx, ddy);
               if (dist < 11.0f) sc += 5000.0f + (11.0f - dist) * 60.0f; }                          // always >= 11 px of clear space between the node circle and the capsule
-            if (k == 2 || k == 3) sc += 40.0f;                                                   // prefer vertical placement
             if (k != bubbleSide) sc += 60.0f;                                                    // hysteresis: avoid flicker while dragging
             if (sc < bestScore) { bestScore = sc; bestSide = k; best = r; }
         }
         bubbleSide = bestSide;
         const bool bestAbove = bestSide == 0 || bestSide == 4 || bestSide == 5, bestBelow = bestSide == 1 || bestSide >= 6;
-        bubble->arrowSide = bestAbove ? 0 : 2;   // Pro-Q 4: pointer only when the bubble sits above the node
+        bubble->arrowSide = bestAbove ? 0 : bestBelow ? 1 : 2;   // the pointer always aims at the node (above: pointer down, below: pointer up); only the beside-the-node fallback has none
         // last resort (every side is pinned by an edge): push the capsule vertically until it clears the node by 20 px, even if that leaves the plot area a little
         if (bestAbove || bestBelow) { const float ddx = std::max({ best.getX() - hx, 0.0f, hx - best.getRight() }), ddy = std::max({ best.getY() - hy, 0.0f, hy - best.getBottom() });
             if (std::hypot(ddx, ddy) < 11.0f) best.setY(bestAbove ? hy - 12.0f - (float) H : hy + 12.0f); }
