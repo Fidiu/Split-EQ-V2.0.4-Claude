@@ -118,6 +118,7 @@ private:
     // Pro-Q 4 keeps such valleys deep (up to ~23 dB). Below 150 Hz the main curve is therefore averaged in the dB domain (geometric mean), fading to the power mean at 300 Hz; 0 = off (as before), 1 = full.
     static constexpr float kLowAttackSlow = 0.0f;   // share of the extra low-frequency attack time (+0..40 ms, up to 74 ms below 150 Hz) that is kept; 1 = as before. Pro-Q 4 reaches the kick peak at 77/105 Hz 7-10 dB higher than ours (clip)
     static constexpr float kLowDbAvg = 0.5f;
+    static constexpr float kLowEmaExtraMs = 100.0f;   // extra time constant of the main-curve power smoothing (50 ms) below 60 Hz, fading out at 100 Hz: Pro-Q 4 averages longer at the lowest frequencies (a 2 Hz re-triggered 56 Hz bass ripples +-0.7 dB there, ours +-2). 0 = as before
     static constexpr float kLowGapDeadDb = 6.0f;   // dead zone of kLowGapFall: gaps smaller than this are not accelerated, so the ripple of a steady tone is not amplified (Pro-Q 4 56 Hz bass: +-1 dB, ours +-3.5); big drops (kick valley) keep the fast fall. 0 = as before
     static constexpr float kLowGapFall = 2.0f;   // 1/s: extra fall of the displayed low end in proportion to the distance to the target (0 = constant dB/s only, as before)
     static constexpr float kLowValleyKeep = 0.3f;   // share of the valley pull-up that is kept for real dips below 120 Hz (1 = as before, lower = deeper valleys between low peaks)
@@ -520,8 +521,10 @@ private:
                         // temporal smoothing in the POWER domain, tau ~50 ms (attack of the main curve; no jitter from the FFT window phase). The release is not touched here:
                         // the dB-domain fall (34 dB/s) in upd() is far slower than this filter, so it alone sets the decay.
                         {
-                            const float a = emaPPInit ? coef(50.0) : 1.0f; const bool emaPPInitDb = emaPPInit; emaPPInit = true;
+                            const float a50 = emaPPInit ? coef(50.0) : 1.0f; const bool emaPPInitDb = emaPPInit; emaPPInit = true;
                             for (size_t i = 0; i < kFine; ++i) {
+                                const float lwT = juce::jlimit(0.0f, 1.0f, 1.0f - std::log2(std::max(10.0f, fineF[i]) / 60.0f) / 0.7369656f);   // 1 up to 60 Hz, 0 from 100 Hz
+                                const float a = (emaPPInitDb && lwT > 0.0f && kLowEmaExtraMs > 0.0f) ? coef(50.0 + (double) (kLowEmaExtraMs * lwT)) : a50;
                                 const float pp = std::exp(juce::jlimit(-160.0f, 20.0f, fin(fp[i], -160.0f)) * 0.230258509f), pq = std::exp(juce::jlimit(-160.0f, 20.0f, fin(fq[i], -160.0f)) * 0.230258509f);
                                 emaPre[i] = fin(emaPre[i] + (pp - emaPre[i]) * a, 1e-16f); emaPost[i] = fin(emaPost[i] + (pq - emaPost[i]) * a, 1e-16f);
                                 const float dp = juce::jlimit(-160.0f, 20.0f, fin(fp[i], -160.0f)), dq = juce::jlimit(-160.0f, 20.0f, fin(fq[i], -160.0f));
