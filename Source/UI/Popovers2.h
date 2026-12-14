@@ -111,7 +111,8 @@ public:
     explicit HelpPop(FidiuSplitEQAudioProcessor* pr = nullptr) : procPtr(pr) {
         bgAlpha = 0xF5;   // 96 % so the spectrum behind does not disturb reading
         tabs.setItems({ tr("Guide", "Ghid"), tr("Mix & Mastering", "Mix & Mastering"), tr("Shortcuts", "Scurt\304\203turi"), tr("About", "Despre") }); tabs.setSmall(true); addAndMakeVisible(tabs);
-        tabs.onChange = [this](int) { setProf(tabs.getSelected() == 3); rebuild(); };
+        tabs.onChange = [this](int) { setProf(tabs.getSelected() == 3 && diag); rebuild(); };
+        body.onSecret = [this] { if (tabs.getSelected() != 3 || procPtr == nullptr) return; diag = ! diag; setProf(diag); const int y = view.getViewPositionY(); rebuild(); view.setViewPosition(0, y); };
         view.setViewedComponent(&body, false); view.setScrollBarsShown(true, false); addAndMakeVisible(view);
         body.onZoom = [this](float dir) {   // Ctrl / Cmd + mouse wheel: text size 70 % .. 180 %, the reading position stays
             auto& sc = Body::textScale(); const float ns = juce::jlimit(0.7f, 1.8f, sc * (dir > 0.0f ? 1.08f : 1.0f / 1.08f)); if (ns == sc) return;
@@ -212,7 +213,7 @@ public:
             body.add("", "Fidiu Split EQ", tr("Version 2.0.4  -  by Fidiu Audio.", "Versiunea 2.0.4  -  de Fidiu Audio.") + juce::String("  |  Build ") + juce::String(__DATE__) + " " + juce::String(__TIME__) + " UTC");
             body.add("", tr("Presets", "Preseturi"), juce::String((int) fidiu::getFactoryPresets().size()) + tr(" factory presets (including Templates Flat 5 / 6 / 7) plus your own user presets.", " preseturi din f\303\242brica (inclusiv Templates Flat 5 / 6 / 7) \310\231i preseturile tale.") );
             body.add("", tr("Format", "Format"), tr("VST3, 24 bands, each with a Transient and a Tonal stream.", "VST3, 24 de benzi, fiecare cu flux Transient \310\231i Tonal."));
-            if (procPtr != nullptr) {
+            if (procPtr != nullptr && diag) {   // diagnostics stay hidden until Shift + click on the version line
                 const auto& u = procPtr->profUs; const int nb = procPtr->profBlock.load();
                 auto f = [&](int k) { return juce::String(u[(size_t) k].load(), 0) + " us"; };
                 const double budget = nb > 0 ? 1.0e6 * nb / juce::jmax(1.0, procPtr->getSampleRate()) : 0.0;
@@ -242,7 +243,7 @@ public:
     void resized() override { tabs.setBounds(14, 14, getWidth() - 28, 26); view.setBounds(10, 50, getWidth() - 20, getHeight() - 60); body.layoutFor(view.getMaximumVisibleWidth()); }
     ~HelpPop() override { setProf(false); stopTimer(); }
 private:
-    FidiuSplitEQAudioProcessor* procPtr = nullptr;
+    FidiuSplitEQAudioProcessor* procPtr = nullptr; bool diag = false;
     void setProf(bool on) {
         if (procPtr == nullptr) return;
         procPtr->profOn.store(on); fidiu::ui::pp::on() = on; if (on) fidiu::ui::pp::reset();
@@ -251,7 +252,8 @@ private:
     void timerCallback() override { if (tabs.getSelected() == 3) { const int y = view.getViewPositionY(); rebuild(); view.setViewPosition(0, y); } }
     struct Body : juce::Component {
         struct It { juce::String tag, title, desc; bool header = false; juce::TextLayout tl; float y = 0, h = 0; };
-        std::vector<It> items; int W = 100; std::function<void(float)> onZoom;
+        std::vector<It> items; int W = 100; std::function<void(float)> onZoom; std::function<void()> onSecret;
+        void mouseDown(const juce::MouseEvent& e) override { if (e.mods.isShiftDown() && onSecret && ! items.empty() && (float) e.y <= items[0].y + items[0].h + 4.0f) onSecret(); }
         static float& textScale() { static float v = 1.0f; return v; }   // Ctrl + wheel in Help: kept while the plug-in stays loaded
         void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& d) override {
             if ((e.mods.isCtrlDown() || e.mods.isCommandDown()) && onZoom) { if (d.deltaY != 0.0f) onZoom(d.deltaY > 0.0f ? 1.0f : -1.0f); return; }

@@ -1086,3 +1086,8 @@ Decizii:
 ## 14.12 22:35 - Help fara referinte la FabFilter / Pro-Q
 - Popovers1.h (tooltip GPU/CPU) si Popovers2.h (Help EN+RO: Grab, knob drag, Scara Q, bula nodului, scalare, plaja, browser preseturi): toate mentiunile "Pro-Q" / "Pro-Q 4" / "FabFilter" scoase din textele vizibile (propozitiile reformulate, fara "ca in Pro-Q 4"). Comentariile din cod au ramas neschimbate (nu se vad in plugin).
 - Ramase in afara pluginului: Fidiu-Split-EQ-V2.0.4-UI-Preview.html, web-pro-eq/package.json.
+
+## 14.12 22:30 - SNAPSHOT FINAL: _snapshots/FidiuSplitEQ_V2.0.4_FINAL_2026-12-14_2230
+
+## 14.12 22:45 - About: diagnosticele ascunse
+- Popovers2.h: in Help > About se vad doar Versiune/Build, Presets, Format. Diagnosticele CPU si UI apar la Shift+click pe linia de versiune (si dispar la alt Shift+click); masuratorile (profOn) pornesc doar cand sunt afisate. Starea se reseteaza la fiecare deschidere a Help.
