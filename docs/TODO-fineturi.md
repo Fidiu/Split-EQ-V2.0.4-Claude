@@ -1037,3 +1037,12 @@ Decizii:
 - Grab (PlotComponent.h): (1) potrivirea etichetelor existente se face cu TOATE varfurile detectate (`findPeaks(16)`, Peak::prom), nu doar primele 6 -> eticheta nu mai moare cand se schimba clasamentul; moare doar daca varful lipseste ~1.5 s (19 scanari); (2) etichete noi doar pentru cele 6 varfuri cele mai proeminente; un challenger inlocuieste cea mai slaba doar daca dureaza ~0.6 s si e cu >= 6 dB mai sus; (3) nivelul etichetei urca imediat, coboara lent (0.077 / scanare, ~1 s) -> fara vibratie verticala (masurat inainte: 1.8-2.3 px / 0.1 s vs 0.3 la Pro-Q); (4) hover / drag si pe chip-ul cu text (`chipRect`, zona 6 px in jurul chip-ului) + eticheta de sub cursor e favorizata cu 8 px (nu sare pe vecin).
 - Masurat inainte (clip 20261214-1513-41): etichete noi/s 3.3-4.2 (Pro-Q 1.1), viata mediana 1.1 s (Pro-Q 4.7 s).
 - De verificat: Medium cu / fara pian din starea mica si din Large; Grab: etichete noi/s ~1-2, viata mediana > 3 s, usor de prins cu mouse-ul pe text, drag creeaza Bell pe varf.
+
+## 14.12 17:58 - Verificat de utilizator in FL
+- Inspector pe Medium (724 px, praguri 280/266): apare corect cu si fara pian = OK.
+- Grab: foarte putin de ajustat; ipoteza utilizatorului: Pro-Q 4 mentine etichetele din directia de deplasare a cursorului (in analiza din clipul 20261214-1553-17).
+
+## 14.12 18:10 - Grab: max 5 etichete, nivel neted, protectie langa cursor (netestat in FL; sintaxa trece)
+- Masurat in clipul 20261214-1553-17 (build 15:40 UTC): etichete 5.65/cadru (Pro-Q 4.7, aproape mereu 5), viata mediana 2.2 s (inainte 1.1 s), 2.2 etichete noi/s (inainte 3.3-4.2), vibratie verticala 3 px / 0.1 s (p90 7) vs 0.5 la Pro-Q. Teoria "Pro-Q pastreaza etichetele spre care se duce cursorul": neconfirmata/neinfirmata de clip (sesiuni Pro-Q scurte); in sesiunea lunga etichetele din dreapta (5.4k, 6.3k) raman, cele din stanga se schimba.
+- PlotComponent.h: (1) maxim 5 etichete (`findPeaks` default 5, promMin = a 5-a proeminenta, alive 5); (2) nivelul etichetei: deadband 1.5 dB, urca cu 0.27 / scanare (~0.25 s), coboara 0.077 (~1 s); (3) `nearCursor`: etichetele la <= 150 px de cursor (260 px pe directia de miscare, `grabPrevCurX` / `grabCurDir`) nu mor (miss resetat) si nu sunt alese ca "cea mai slaba" de inlocuit.
+- De verificat: etichete mai nemiscate vertical, max 5, usor de prins catre care mergi cu cursorul; daca etichetele din jurul cursorului raman "lipite" prea mult (de ajustat 150/260 px).

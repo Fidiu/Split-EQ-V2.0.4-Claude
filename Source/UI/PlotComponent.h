@@ -131,6 +131,9 @@ public:
         if (now - grabLastScan < 80.0) return; grabLastScan = now;
         // labels: up at once, down slowly (~1 s) so they do not bob; a label dies only when its peak is gone ~1.5 s
         const int hovI = (grab.hov >= 0 && grab.hov < (int) grab.peaks.size()) ? grab.peaks[(size_t) grab.hov].i : -1;
+        // labels near the cursor (and further ahead in its direction of travel) are protected: they are neither dropped nor replaced while the cursor is on its way to them
+        const float curDx = hover.inside ? hover.x - grabPrevCurX : 0.0f; if (hover.inside) { if (std::abs(curDx) > 3.0f) grabCurDir = curDx > 0.0f ? 1 : -1; grabPrevCurX = hover.x; } else grabCurDir = 0;
+        auto nearCursor = [&](float x) { if (!hover.inside) return false; const float d = x - hover.x; const float ahead = grabCurDir == 0 ? 150.0f : (d * (float) grabCurDir > 0.0f ? 260.0f : 150.0f); return std::abs(d) <= ahead; };
         auto np = findPeaks(16); std::vector<char> used(np.size(), 0); const int tol = 7;   // all peaks (not only the 6 strongest): a labelled peak keeps its label when the ranking changes
         // Pro-Q 4 calm: a label follows its peak slowly (1 column per scan), its text only changes on > 1.5 % drift, it survives >= ~1.5 s, and a new peak needs ~0.4 s before it gets a label
         for (auto& e : grab.peaks) {
@@ -139,13 +142,13 @@ public:
             ++e.life;
             if (bj >= 0) {
                 used[(size_t) bj] = 1; const int d = np[(size_t) bj].i - e.i; if (std::abs(d) >= 2) e.i += d > 0 ? 1 : -1;
-                { const float nv = np[(size_t) bj].v; e.v = nv > e.v ? nv : e.v + 0.077f * (nv - e.v); } e.q = np[(size_t) bj].q; e.miss = 0;
+                { const float df = np[(size_t) bj].v - e.v; if (std::abs(df) > 1.5f) e.v += (df > 0.0f ? 0.27f : 0.077f) * df; } e.q = np[(size_t) bj].q; e.miss = 0;
                 const float nf = (float) colF[(size_t) std::clamp(e.i, 0, cols - 1)]; e.f = nf; if (e.tf <= 0.0f || std::abs(nf / e.tf - 1.0f) > 0.015f) e.tf = nf;
-            } else { { const auto& hv_ = ((int) grabHeld.size() >= cols) ? grabHeld : dO; const float hv = hv_[(size_t) std::clamp(e.i, 0, cols - 1)]; e.v = std::isfinite(hv) ? hv : e.v; } if (++e.miss >= 19) e.dying = true; }
+            } else { { const auto& hv_ = ((int) grabHeld.size() >= cols) ? grabHeld : dO; const float hv = hv_[(size_t) std::clamp(e.i, 0, cols - 1)]; e.v = std::isfinite(hv) ? hv : e.v; } if (nearCursor(peakXY(e).x)) e.miss = 0; else if (++e.miss >= 19) e.dying = true; }
         }
         auto farFromLabels = [&](int ci) { for (auto& e : grab.peaks) if (!e.dying && std::abs(e.i - ci) < 30) return false; return true; };
         for (auto& c : grabCand) c.dying = true;   // dying = "not seen in this scan" for candidates
-        std::vector<float> proms; for (auto& n : np) proms.push_back(n.prom); std::sort(proms.begin(), proms.end(), std::greater<float>()); const float promMin = proms.size() > 6 ? proms[5] : 0.0f;   // new labels only for the 6 most prominent
+        std::vector<float> proms; for (auto& n : np) proms.push_back(n.prom); std::sort(proms.begin(), proms.end(), std::greater<float>()); const float promMin = proms.size() > 5 ? proms[4] : 0.0f;   // new labels only for the 6 most prominent
         for (size_t j = 0; j < np.size(); ++j) {
             if (used[j] || np[j].prom < promMin || !farFromLabels(np[j].i)) continue; Peak* m = nullptr; int bd = 1 << 30;
             for (auto& c : grabCand) { const int d = std::abs(c.i - np[j].i); if (d <= tol && d < bd) { bd = d; m = &c; } }
@@ -159,8 +162,8 @@ public:
         for (size_t ci = 0; ci < grabCand.size();) {
             auto& c = grabCand[ci]; bool promoted = false;
             if (c.life >= 3 && !c.dying && farFromLabels(c.i)) {
-                if (alive >= 6) { Peak* w = nullptr; for (auto& e : grab.peaks) if (!e.dying && e.life >= 8 && (!w || e.v < w->v)) w = &e; if (w && c.life >= 8 && c.v >= w->v + 6.0f) { w->dying = true; --alive; } }   // a challenger needs ~0.6 s and +6 dB
-                if (alive < 6) { auto n = c; n.a = 0.0f; n.miss = 0; n.dying = false; n.life = 0; n.tf = n.f; grab.peaks.push_back(n); ++alive; promoted = true; }
+                if (alive >= 5) { Peak* w = nullptr; for (auto& e : grab.peaks) if (!e.dying && !nearCursor(peakXY(e).x) && e.life >= 8 && (!w || e.v < w->v)) w = &e; if (w && c.life >= 8 && c.v >= w->v + 6.0f) { w->dying = true; --alive; } }   // a challenger needs ~0.6 s and +6 dB
+                if (alive < 5) { auto n = c; n.a = 0.0f; n.miss = 0; n.dying = false; n.life = 0; n.tf = n.f; grab.peaks.push_back(n); ++alive; promoted = true; }
             }
             if (promoted) grabCand.erase(grabCand.begin() + (long) ci); else ++ci;
         }
@@ -504,6 +507,7 @@ private:
     struct Handle { int i = -1, s = 0; float x = 0, y = 0; bool stacked = false; bool valid() const { return i >= 0; } };
     struct Peak { int i; float f, v, q; float a = 1.0f; int miss = 0; bool dying = false; float tf = 0.0f; int life = 100; float prom = 0.0f; };   // a = label opacity (live Grab: fades in / out), miss = consecutive updates without a matching peak
     std::vector<float> grabHeld, grabAge;   // Spectrum Grab spectrum = max-hold of the live curve (2 s hold, then 6 dB/s): outline and peaks come from it, like Pro-Q 4
+    float grabPrevCurX = 0.0f; int grabCurDir = 0;
     std::vector<Peak> grabCand;   // new peaks waiting (>= ~0.4 s) before they get a label
     struct Drag {
         enum Kind { None, Band, Zoom, Range } kind = None; int i = 0, s = 0; char mode = 'S'; float dx = 0, dy = 0, g0 = 0, t0 = 0, n0 = 0, x0 = 0, y0 = 0; double f0 = 1000, v0 = 10, v1 = 20000, fc = 1000;
@@ -1605,7 +1609,7 @@ private:
              float d = std::min(peakXY(pk).getDistanceFrom(pt), std::hypot(dx, dy) + 22.0f); if (pk.i == prefI) d -= 8.0f;
              if (d < bd) { bd = d; best = (int) k; } }
          return best; }
-    std::vector<Peak> findPeaks(size_t maxOut = 6) const {
+    std::vector<Peak> findPeaks(size_t maxOut = 5) const {
         const auto& v = ((int) grabHeld.size() >= cols) ? grabHeld : dO; std::vector<Peak> cand; const int S = (int) (2.0f / kStep); const int k = 5 * S; struct C { int i; float v, prom; }; std::vector<C> cc;
         for (int i = k; i < cols - k; ++i) {
             bool ok = true; for (int j = 1; j <= k; ++j) if (v[(size_t) i] <= v[(size_t) (i - j)] || v[(size_t) i] < v[(size_t) (i + j)]) { ok = false; break; }
