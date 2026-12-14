@@ -171,7 +171,7 @@ public:
         grab.hov = hover.inside ? peakAt({ hover.x, hover.y }, hovI) : -1;
     }
     void exitTempGrab() { if (grab.on && !grab.perm) exitGrab(); }
-    void exitGrab() { if (!grab.on) return; grabHeld.clear(); grab.on = false; grab.perm = false; grab.peaks.clear(); if (host.hint) host.hint(hintText(0)); repaint(); }
+    void exitGrab() { grabGhost.on = false; if (!grab.on) return; grabHeld.clear(); grab.on = false; grab.perm = false; grab.peaks.clear(); if (host.hint) host.hint(hintText(0)); repaint(); }
     void resetView() { setView(10.0, kViewMaxHz); calcColF(); }
 
     juce::String hintText(int k) const {
@@ -411,7 +411,7 @@ public:
         if (sketch.drawing) { if (pt.getDistanceFrom(sketch.pts.back()) > 3.0f) sketch.pts.push_back(pt); return; }
     }
     // Focus moved to another window mid-gesture: drop the drag state and close any host change-gestures (no mouse-up will arrive).
-    void cancelInteraction() { drag = {}; bgPress.active = false; rectSel.active = false; sketch.drawing = false; tip = {}; closeGestures(); }
+    void cancelInteraction() { grabGhost.on = false; drag = {}; bgPress.active = false; rectSel.active = false; sketch.drawing = false; tip = {}; closeGestures(); }
     ~PlotComponent() override { closeGestures(); }
     void mouseUp(const juce::MouseEvent&) override {
         if (swallowClick) { swallowClick = false; ctxPending = false; return; }
@@ -423,7 +423,7 @@ public:
             if (!d.moved && !d.created && rotateTo >= 0 && bv[(size_t) rotateTo].placed) { const int r = rotateTo; rotateTo = -1; touchStamp[(size_t) r] = ++touchCounter; selectOnly(r); return; }
             rotateTo = -1;
             if (d.moved || d.created) if (host.commit) host.commit();
-            if (d.fromGrab) { if (!grab.perm) { exitGrab(); } else { grab.peaks = findPeaks(); captureGrabLayer(); grab.on = true; } }
+            if (d.fromGrab) { grabGhost.on = false; if (!grab.perm) { exitGrab(); } else { grab.peaks = findPeaks(); captureGrabLayer(); grab.on = true; } }
             return;
         }
         if (sketch.drawing) { sketch.drawing = false; const int n = fitSketch(sketch.pts); sketch.pts.clear(); if (n) setSketch(false); return; }
@@ -517,6 +517,7 @@ private:
     struct BgPress { bool active = false, moved = false; juce::Point<float> p0; double t0 = 0; bool add = false; } bgPress;
     struct RectSel { bool active = false; juce::Point<float> a, b; juce::Rectangle<float> r() const { return juce::Rectangle<float>(a, b); } } rectSel;
     struct Hover { float x = -1, y = -1; bool inside = false, curve = false, overHandle = false; double lastMove = 0; Handle h; } hover;
+    struct GrabGhost { bool on = false; float x = 0.0f, y = 0.0f; } grabGhost;   // Spectrum Grab press: the node stays on the peak (grey ghost) while the band is dragged
     struct Grab { double leaveAt = 0; bool on = false, perm = false; std::vector<Peak> peaks; int hov = -1; float x0 = 0, y0 = 0; } grab;
     // Band Preview + Spectrum Grab animation state (advanced from tick(), time based)
     struct PrevAnim { bool prevWant = false, ready = false; double enterAt = 0, last = 0; float alpha = 0.0f, sx = 0.0f, sy = 0.0f;
@@ -889,6 +890,7 @@ private:
     }
     // Eventide-style split: the merged parts (T == N) are ONE main curve (theme amber, fine, little glow); where Transient and Tonal differ, the curve forks into two thinner lines.
     void strokeSplit(juce::Graphics& g, const Palette& pl, float alpha, bool dashed) {
+        const bool grabDrag = drag.active() && drag.fromGrab; if (grabDrag) alpha *= 0.6f;   // Pro-Q 4: while a band is dragged out of the spectrum the EQ curve is thin and dim, so the exact gain can be read
         const auto p = P(); const int n = std::min({ cols, (int) curT.size(), (int) curN.size() }); if (n < 2) return;
         std::vector<float> yT((size_t) n), yN((size_t) n); std::vector<char> fork((size_t) n, 0);
         for (int i = 0; i < n; ++i) {
@@ -897,7 +899,7 @@ private:
         }
         std::vector<char> mark(fork);   // each fork run is extended by one column on both sides so the lines join without a gap
         for (int i = 0; i < n; ++i) if (fork[(size_t) i]) { if (i > 0) mark[(size_t) i - 1] = 1; if (i + 1 < n) mark[(size_t) i + 1] = 1; }
-        const float lwMain = 2.0f;   // the forks have exactly the thickness of the main curve (a clean, invisible join)
+        const float lwMain = grabDrag ? 1.0f : 2.0f;   // the forks have exactly the thickness of the main curve (a clean, invisible join)
         auto xAt = [&](int i) { return p.getX() + (float) i * kStep; };
         const int stp = n > 700 ? 2 : 1;   // every 2nd column on wide plots; the first and the last column of a run are always kept (the joins stay exact)
         auto forIdx = [&](int a, int b, auto&& fn) { for (int k = a; k <= b; k += stp) fn(k); if (((b - a) % stp) != 0) fn(b); };
@@ -1225,11 +1227,11 @@ private:
             }
         };
         // (no line between the Transient and Tonal nodes any more: the split of the curve already shows it)
-        for (auto& h : hs) if (!isMulti(h.i)) drawOne(h);
-        for (auto& h : hs) if (isMulti(h.i) && h.i != sel) drawOne(h);
+        for (auto& h : hs) if (!isMulti(h.i) && !(grabGhost.on && drag.active() && drag.fromGrab && h.i == drag.i)) drawOne(h);
+        for (auto& h : hs) if (isMulti(h.i) && h.i != sel && !(grabGhost.on && drag.active() && drag.fromGrab && h.i == drag.i)) drawOne(h);
         std::vector<Handle> top; for (auto& h : hs) if (h.i == sel) top.push_back(h);
         std::sort(top.begin(), top.end(), [](const Handle& a, const Handle& b) { return a.s > b.s; });
-        for (auto& h : top) drawOne(h);
+        for (auto& h : top) if (!(grabGhost.on && drag.active() && drag.fromGrab && h.i == drag.i)) drawOne(h);
         for (auto& h : hs) {   // overlapped bands: the pickable node carries a count badge; stacked T/N nodes show their grab markers when the mouse is near
             const auto& pl = pal();
             if (h.s != 1 || true) {
@@ -1432,6 +1434,10 @@ private:
         g.setColour(lc.withAlpha(grabA)); g.strokePath(line, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
     void setC(juce::Graphics& g, juce::Colour c) const { g.setColour(c.withMultipliedAlpha(grabA)); }   // setColour would drop a setOpacity, so the Grab fade multiplies the alpha instead
+    void drawGhostNode(juce::Graphics& g, float x, float y, float a) {   // Pro-Q 4: small grey node on the peak
+        const float NR = 6.0f; g.setColour(juce::Colour(0xffC9C9D2).withAlpha(0.22f * a)); g.fillEllipse(x - NR - 3.0f, y - NR - 3.0f, (NR + 3.0f) * 2.0f, (NR + 3.0f) * 2.0f);
+        g.setColour(juce::Colour(0xffB4B4BE).withAlpha(a)); g.fillEllipse(x - NR, y - NR, NR * 2.0f, NR * 2.0f); g.setColour(juce::Colour(0xffEDEDF2).withAlpha(0.9f * a)); g.drawEllipse(x - NR, y - NR, NR * 2.0f, NR * 2.0f, 1.2f);
+    }
     void drawGrab(juce::Graphics& g) {
         if (!grab.on || grabA <= 0.003f) return; const auto& pl = pal(); const auto col = grabColour(); const auto ink = juce::Colour(0xff1e1600); juce::ignoreUnused(pl);
         const auto pr = P(); juce::Graphics::ScopedSaveState gs(g); 
@@ -1448,6 +1454,7 @@ private:
             setC(g, col.withAlpha(0.28f + 0.30f * sm)); g.fillEllipse(q.x - R - 1.5f, q.y - R - 1.5f, (R + 1.5f) * 2.0f, (R + 1.5f) * 2.0f);
             setC(g, ink); g.fillEllipse(q.x - R, q.y - R, R * 2.0f, R * 2.0f);
             setC(g, col.brighter(0.2f)); g.fillEllipse(q.x - R + 1.2f, q.y - R + 1.2f, (R - 1.2f) * 2.0f, (R - 1.2f) * 2.0f);
+            if (hv && !grabGhost.on) drawGhostNode(g, q.x, q.y, grabA * pk.a);   // ghost node while the cursor is over the label
             // label chip (note + frequency) with a pointer towards the marker
             const auto t = grabHz(pk.tf > 0.0f ? pk.tf : pk.f); const auto fnt = uiBold(hv ? 12.5f : 11.5f); g.setFont(fnt);
             const float w = fnt.getStringWidthFloat(t) + 16.0f, hgt = hv ? 22.0f : 20.0f, x = std::clamp(q.x - w / 2, 6.0f, (float) getWidth() - w - 6.0f), y = q.y - R - 8.0f - hgt;
@@ -1455,6 +1462,7 @@ private:
             setC(g, hv ? col.brighter(0.25f) : col); g.fillRoundedRectangle(x, y, w, hgt, 6.0f); g.fillPath(tri);
             setC(g, ink); g.drawText(t, juce::Rectangle<float>(x, y, w, hgt), juce::Justification::centred);
         }
+        if (grabGhost.on) drawGhostNode(g, grabGhost.x, grabGhost.y, grabA);   // pressed: the node stays on the peak
         // tag
         const auto txt = grab.perm ? juce::String("SPECTRUM GRAB - PERMANENT") : juce::String("SPECTRUM GRAB"); g.setFont(uiBold(10.0f));
         const float tw = uiBold(10.0f).getStringWidthFloat(txt) + 22.0f; const auto tb = juce::Rectangle<float>(P().getCentreX() - tw / 2, 40.0f, tw, 22.0f);
@@ -1569,7 +1577,7 @@ private:
     void dragBand(juce::Point<float> pt) {
         auto& b = ps.b[(size_t) drag.i]; const int type = b.type.getInt();
         const double f = std::clamp(fOf(pt.x - drag.dx), 10.0, 30000.0); const float fr = (float) f;   // no rounding while dragging: smooth on the log axis (the parameter itself snaps to 0.1 Hz)
-        b.freq.set(fr);
+        if (!drag.fromGrab) b.freq.set(fr);   // a band dragged out of a Grab peak keeps the peak's frequency: only the gain follows the cursor
         if (hasGain(type)) {
             const float db = std::clamp(std::round(dbOf(pt.y - drag.dy) / (float) nodeK(type) * 10.0f) / 10.0f, -30.0f, 30.0f), d = db - drag.g0;
             if (drag.mode == 'L') { b.tGain.set(db); b.nGain.set(db); }
@@ -1637,7 +1645,7 @@ private:
         selectOnly(i);
         Drag d; d.kind = Drag::Band; d.i = i; d.moved = true; d.created = true; d.fromGrab = true; d.mode = prefs().showT && prefs().showN ? 'B' : (prefs().showT ? 'T' : 'N'); d.s = d.mode == 'N' ? 1 : 0;
         d.dx = 0; d.dy = pt.y - yOf(0.0); d.f0 = h.freq.get(); drag = d; openGestures(i, {});
-        grab.peaks.clear();
+        grabGhost = { true, peakXY(pk).x, peakXY(pk).y }; grab.peaks.clear();
     }
 
     // -------------------- EQ Sketch --------------------
