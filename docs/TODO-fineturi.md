@@ -976,3 +976,7 @@ Decizii:
 ## 14.12 12:25 - Mediere in timp mai lunga sub 60 Hz
 - Clip #159 (zona moarta): kick 77 Hz -49.5/sw 24.5 (Pro-Q -50.7/26.6), 105 Hz -52.1/29.7 (-51.4/29.7). Ondulatia basului 56 Hz 5.9 dB (Pro-Q 2.1): spectrul seriei de timp arata la ambele exact 2 Hz (semnalul retrimite nota la 0.5 s), amplitudine std 2.0 la noi vs 0.7 la Pro-Q => Pro-Q mediaza mai lung la frecvente foarte joase.
 - Implementat: `kLowEmaExtraMs = 100` (SpectrumAnalyzer.h): constanta EMA in putere a curbei principale = 50 ms + 100 ms * w(f), w = 1 pana la 60 Hz, 0 de la 100 Hz (liniar in log2). Calculat: modulatia de 2 Hz ~x0.47 la <=60 Hz. 0 = ca inainte. De urmarit: ondulatie 56 Hz ~3 dB; kick 77/105 Hz neschimbat; kick 56 Hz swing 10.8 -> ~8 (Pro-Q 7.7).
+
+## 14.12 13:10 - Clip #162 (EMA +100 ms <60 Hz, fade pana la 100 Hz): bun la 56 Hz, strica 77 Hz -> fade ingustat
+- Rezultat: bas 56 Hz ondulatie std 1.98 -> 1.38 (Pro-Q 0.72), swing 5.9 -> 5.2 (Pro-Q 2.1); kick 56 Hz swing 10.8 -> 6.8 (Pro-Q 7.6); kick+bas 56 swing 3.4 (Pro-Q 1.8). DAR kick 77 Hz swing 24.5 -> 17.4 (Pro-Q 27.6), mediana -52.6; bas 77 -55 (Pro-Q -50.5); kick+bas 77 -48.1 (-44.9): 77 Hz cade in zona de fade (w~0.5).
+- Implementat: fade ingustat: plin pana la 60 Hz, zero de la 72 Hz (`/0.2630344f`); `kLowEmaExtraMs` 100 -> 150. Tinta: 77 Hz inapoi la valorile #159 (-49.5/24.5), ondulatie 56 Hz std ~1.1.
