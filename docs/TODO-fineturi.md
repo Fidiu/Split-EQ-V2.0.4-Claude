@@ -1070,3 +1070,6 @@ Decizii:
 
 ## 14.12 20:35 - Analizor HF trim
 - SpectrumAnalyzer.h: kHighCutDb = 4 dB (0 dB pana la 9 kHz, liniar in log-frecventa, -4 dB de la 15 kHz in sus), aplicat pe fp/fq langa kLowLiftDb. Motiv: clip HF, al nostru +2..+5 dB peste Pro-Q la 12-20 kHz. Revert: kHighCutDb = 0.
+
+## 14.12 21:15 - HF trim 4 -> 2 dB
+- kHighCutDb = 2 dB (4 dB era vizual prea jos; masurat -1..-3 dB sub Pro-Q la 12-18 kHz).
