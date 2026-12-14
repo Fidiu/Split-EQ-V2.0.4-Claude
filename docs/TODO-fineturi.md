@@ -955,3 +955,8 @@ Decizii:
 ## 14.12 11:15 - Corectie de interpretare: kLowGapFall/kLowDbAvg dadeau valea kick-ului
 - Clipuri #153/#155 (fara lowSkirt, Speed Medium, Peak hold OFF verificat din popup): kick 77 Hz -37.9 / swing 8 (Pro-Q -50.8 / 27.6) = platou. Clipurile B..H (kick swing ~24) erau facute cu `kLowGapFall` 2.0/0.7 si `kLowDbAvg` 0.5/0.25 ACTIVE; cand le-am pus pe 0 (23:05) valea a disparut. Deci experimentele "fara efect" aveau efect mare pe kick (concluzia anterioara era gresita - clipurile G/H nu erau build-ul cu valorile 0).
 - Restaurat: `kLowDbAvg` 0.25, `kLowGapFall` 0.7 (starea #149/#150 care dadea swing ~24-25 la kick). `kLowSmoothOff` 0, `kLowSkirtOn` 0 raman. De testat: 131-165 s; asteptat kick 77 Hz ~ -55 / swing ~24.
+
+## 14.12 11:35 - Clip #156 (0.7/0.25, build 09:17 UTC): valoarea intermediara; revenire la 2.0/0.5
+- Kick 77 Hz: zerouri -37.9/sw 8; 0.7/0.25 -44.0/sw 13; clipurile vechi (B..H, de fapt toate efectiv #148 = 2.0/0.5) -55/sw 24; Pro-Q -50.6/sw 27.6. Bas 77: -48.9 / -53.3 / -58.2 (Pro-Q -50.6). Deci kLowGapFall/kLowDbAvg conduc valea kick-ului; 0.7/0.25 e prea putin. Clipurile fara linie "Build" erau cel mai probabil #148 chiar daca utilizatorul crezuse ca are altul.
+- Restaurat `kLowDbAvg` 0.5, `kLowGapFall` 2.0 (valorile #148). `kLowSmoothOff` 0, `kLowSkirtOn` 0.
+- Ramas dupa asta (vezi clip B): mediana vaii kick -57 vs Pro-Q -50 cu swing egal => curba noastra sta mai mult jos; flanc bas 77 Hz -58 vs -50; ondulatie 56 Hz 6 dB vs 2.4.
