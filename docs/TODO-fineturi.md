@@ -1017,3 +1017,17 @@ Decizii:
 - PlotComponent.h Spectrum Grab: (1) un varf nou intra intr-o lista de candidati si primeste eticheta abia dupa ~0.4 s (5 scanari); (2) eticheta traieste minim ~1.5 s fara varf (19 scanari lipsa), apoi 8 scanari (~0.64 s); (3) cand sunt 6 etichete, un candidat inlocuieste cea mai slaba doar daca e cu >= 4 dB mai sus; (4) eticheta urmareste varful lent (1 coloana / scanare), nivelul neted (0.35), textul se schimba doar la drift > 1.5 %; (5) text `grabHz`: Hz intregi < 1 kHz, kHz cu o zecimala (2 cifre), kHz intregi >= 10 kHz; (6) fara varfuri > 20 kHz (findPeaks).
 - Help Grab EN+RO actualizat.
 - De verificat: Medium cu / fara pian, inspector la selectie; etichete Grab: numar de schimbari pe secunda (tinta ~1-2/s ca Pro-Q), usor de ales cu mouse-ul, text "1.3 kHz", fara "23.6 kHz".
+
+## 14.12 16:43 - Discutie: Medium arata diferit (inspector) - NOTAT, neimplementat
+- Clip 20261214-1438-29 (build 14:28 UTC, pragurile 324/310): Medium are mereu aceeasi marime (1188x714 captura = 1180x684 + bara FL), dar starea difera: dupa fereastra mica (1108x652) Medium ramane in mod compact (fara "All bands", scara de gain intinsa, inspector absent); dupa Large -> Medium apare "All bands" si inspectorul.
+- Cauza: histerezisul din `updateCompact()` (PluginEditor.cpp ~445). Spatiul la Medium e intre 310 si 324 px (estimat), exact intre pragurile de aparitie/disparitie. Cu pianul pornit scade inca ~22 px.
+- Propunere: praguri 300 (apare) / 286 (dispare) + Medium (si dimensiunea implicita kH) 684 -> 700 px => ~334 px la Medium (~312 cu pian), ~34 px marja. Alternativa: pastrat pragurile 324/310 si Medium ~740 px.
+- Asteapta "Implementeaza" dupa testul Spectrum Grab.
+
+## 14.12 17:05 - Medium 700 + praguri 300/286; Spectrum Grab = peak hold (netestat in FL; sintaxa trece)
+- Medium: PluginEditor.cpp `updateCompact()` praguri 300 (apare) / 286 (dispare); Medium si kH (PluginEditor.h) 684 -> 700. Estimat: ~334 px spatiu la Medium (~312 cu pian), ~34 px peste prag, deci acelasi rezultat indiferent din ce stare vii (mica / Large).
+- Spectrum Grab (PlotComponent.h): spectrul din Grab = max-hold al curbei live (`grabHeld`, `updateGrabHeld`: mentinere 2 s, apoi cadere 6 dB/s). Conturul alb + umplerea (strat Grab) si alegerea varfurilor (`findPeaks`) folosesc spectrul tinut; spectrul live ramane dedesubt. Resetat la intrarea in Grab, sters la iesire, inghetat la drag.
+- Etichete: fara cronometre rigide: eticheta moare doar dupa 6 scanari (~0.5 s) fara varf tinut; candidat nou dupa 3 scanari (~0.25 s); cand sunt 6 etichete, inlocuieste cea mai slaba (>= 8 scanari) doar daca e cu >= 5 dB mai sus.
+- Fix text: "14.5078 kHz" (juce::String(x, 0) tipareste toate cifrele) -> `grabHz` foloseste roundToInt la >= 9.95 kHz.
+- Help Grab EN+RO actualizat (peak hold lent, nu mai "LIVE").
+- De verificat: Medium cu/fara pian din orice stare; Grab: etichete 3-5 stabile mai multe secunde, schimbare doar la varf clar mai proeminent, contur alb deasupra umplerii live, text "15 kHz", "2.3 kHz".
