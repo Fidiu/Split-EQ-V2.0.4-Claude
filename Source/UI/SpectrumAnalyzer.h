@@ -119,6 +119,7 @@ private:
     static constexpr float kLowAttackSlow = 0.0f;   // share of the extra low-frequency attack time (+0..40 ms, up to 74 ms below 150 Hz) that is kept; 1 = as before. Pro-Q 4 reaches the kick peak at 77/105 Hz 7-10 dB higher than ours (clip)
     static constexpr float kLowDbAvg = 0.5f;
     static constexpr float kLowEmaExtraMs = 150.0f;   // extra time constant of the main-curve power smoothing (50 ms) below 60 Hz, fading out at 72 Hz: Pro-Q 4 averages longer at the lowest frequencies (a 2 Hz re-triggered 56 Hz bass ripples +-0.7 dB there, ours +-2). 0 = as before
+    static constexpr float kHighCutDb = 4.0f;   // HF trim: 0 dB up to 9 kHz, linear in log-frequency to -4 dB from 15 kHz up (clip 14.12: ours +2..+5 dB over Pro-Q 4 at 12-20 kHz). 0 = off
     static constexpr float kLowLiftDb = 3.0f;   // level of the main curve below 60 Hz (fading to 0 at 90 Hz): music clip, 3 genres: ours 2.5-3.4 dB under Pro-Q 4 at 25-63 Hz (kick at 56 Hz: -5 dB). 0 = off
     static constexpr float kLowGapDeadDb = 6.0f;   // dead zone of kLowGapFall: gaps smaller than this are not accelerated, so the ripple of a steady tone is not amplified (Pro-Q 4 56 Hz bass: +-1 dB, ours +-3.5); big drops (kick valley) keep the fast fall. 0 = as before
     static constexpr float kLowGapFall = 2.0f;   // 1/s: extra fall of the displayed low end in proportion to the distance to the target (0 = constant dB/s only, as before)
@@ -533,6 +534,7 @@ private:
                                 const float lw = kLowDbAvg * juce::jlimit(0.0f, 1.0f, 1.0f - std::log2(std::max(10.0f, fineF[i]) / 150.0f));   // 1 up to 150 Hz, 0 from 300 Hz
                                 const float pPow = std::log(std::max(emaPre[i], 1e-16f)) * 4.34294482f, qPow = std::log(std::max(emaPost[i], 1e-16f)) * 4.34294482f;
                                 fp[i] = pPow + (std::min(dbPre[i], pPow) - pPow) * lw; fq[i] = qPow + (std::min(dbPost[i], qPow) - qPow) * lw;   // never above the power mean (the dB mean is <= it by Jensen, min() only guards rounding)
+                                if (kHighCutDb != 0.0f && fineF[i] > 9000.0f) { const float lwH = juce::jlimit(0.0f, 1.0f, std::log2(fineF[i] / 9000.0f) / 0.7369656f); if (fp[i] > -110.0f) fp[i] -= kHighCutDb * lwH; if (fq[i] > -110.0f) fq[i] -= kHighCutDb * lwH; }
                                 if (kLowLiftDb != 0.0f) { const float lwL = juce::jlimit(0.0f, 1.0f, 1.0f - std::log2(std::max(10.0f, fineF[i]) / 60.0f) / 0.5849625f); if (fp[i] > -110.0f) fp[i] += kLowLiftDb * lwL; if (fq[i] > -110.0f) fq[i] += kLowLiftDb * lwL; }   // 1 up to 60 Hz, 0 from 90 Hz
                             }
                         }

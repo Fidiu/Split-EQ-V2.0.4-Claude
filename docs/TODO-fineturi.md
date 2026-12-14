@@ -1059,3 +1059,14 @@ Decizii:
 - Corectura fata de varianta 19:45 (fantoma fara banda, Bell la eliberare, abandonata): PlotComponent.h: apasarea creeaza imediat Bell-ul (`startGrabDrag`, gain 0) la frecventa/Q-ul varfului; `dragBand` nu mai schimba frecventa pentru `drag.fromGrab` (doar gain din distanta verticala, ca inainte `dbOf(y - dy)`); nodul real e ascuns cat dureaza tragerea si se deseneaza un nod fantoma gri (`drawGhostNode`, R 6) pe varf (`grabGhost`); `strokeSplit`: in timpul tragerii curba EQ are alpha x0.6 si grosime 1.0 (in loc de 2.0); deformarea elastica a spectrului (`grabBump`) ramane. Hover pe eticheta = acelasi nod fantoma gri.
 - Eliminat cod `grabPress` / `finishGrabPress`. Help Grab EN+RO actualizat.
 - De verificat: nodul gri pe varf la hover si la apasare, nu se misca; curba subtire si estompata cat tragi, notch vizibil, gain urmeaza distanta verticala; spectrul deformat la varf; la eliberare nodul normal pe curba galbena; 24/24; Grab permanent.
+
+## 14.12 20:00 - Verificat de utilizator in FL
+- Spectrum Grab (banda live la apasare, nod gri pe varf, curba subtire, etichete calme) = "e ok acum".
+- Ramas neverificat in FL: nimic din lista cunoscuta; optionale: recalibrare HF analizor, dimmare curba principala la solo, vibratia verticala a etichetelor (daca deranjeaza).
+
+## 14.12 20:05 - SNAPSHOT STABIL (validat in FL de utilizator)
+- Salvat ca `Fidiu-Split-EQ-V2.0.4-STABIL-2026-12-14-2005.zip` (si copie in /home/claude/_snapshots/). Contine: analizor = referinta build #164 + lift LF, Medium 724 px + praguri inspector 280/266, Spectrum Grab cu banda live (nod gri, curba subtire, etichete calme, max 5, protectie langa cursor), Listen / Compress-Expand / Stereo, meniuri scalate, Source analyze, Build marker in About (build ~16:31 UTC + modificarile Grab 17:36 local).
+- La orice regresie la HF / analizor se poate reveni la acest snapshot.
+
+## 14.12 20:35 - Analizor HF trim
+- SpectrumAnalyzer.h: kHighCutDb = 4 dB (0 dB pana la 9 kHz, liniar in log-frecventa, -4 dB de la 15 kHz in sus), aplicat pe fp/fq langa kLowLiftDb. Motiv: clip HF, al nostru +2..+5 dB peste Pro-Q la 12-20 kHz. Revert: kHighCutDb = 0.
