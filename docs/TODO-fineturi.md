@@ -1151,3 +1151,6 @@ Decizii:
 - `host.setDynCh`: cu Unlink activ, la click pe un nod Transient/Tonal `stereoCh` comuta pe stream-ul nodului (nod combinat: neschimbat; alegerea manuala ramane pana la urmatorul click pe nod).
 - Timer (la 4 tick-uri): cu fereastra Stereo deschisa se reancoreaza de butonul Stereo (popFx.setTarget) cand se muta layout-ul inspectorului (placa Dynamics).
 - Nou: `PlotComponent::nodeAt(pt)`.
+
+## 15.12.2026 18:55 - Fereastra Stereo la Spectrum Grab (PluginEditor.cpp)
+- Ca inspectorul: cu `plot->grabOn()` fereastra Stereo (popKind 6) dispare cu fade 380 ms (nu se distruge) si revine dupa ce Grab-ul se termina (fade normal 90 ms); cat e ascunsa, click-urile (press-ul pe un varf) nu o inchid.

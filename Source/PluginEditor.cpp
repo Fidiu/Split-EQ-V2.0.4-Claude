@@ -645,6 +645,10 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
     plot->glActive.store(glScene());
     analyzer.setActive(prefs().anPre || prefs().anPost || prefs().anSC); analyzer.setFrozen(prefs().freeze);
 
+    if (pop && popKind == 6) {   // Spectrum Grab: the Stereo window does exactly what the inspector does: it fades out (380 ms) and comes back afterwards
+        if (plot->grabOn()) { if (pop->isVisible() && !popFx.isClosing()) { popFx.closeMs = 380.0f; popFx.hide(); } }
+        else if (popFx.isClosing() || !pop->isVisible()) { popFx.closeMs = 90.0f; popFx.show(0); }
+    }
     proc.pushAnalyzeSpectrumFromUI();
     if (proc.smartAnalyze.consumeAutoReadyTrigger()) { proc.applySmartAnalyzeNow(true); commit(); panelPtr->rebind(); }
     meters->every = plot->glActive.load() ? 1 : (plot->windowFocused.load(std::memory_order_relaxed) ? 2 : 4);   // the bars move by time (ballistics); with CPU painting a 60 Hz repaint dirties the whole window: 30 Hz with focus, 15 Hz without (GPU: unchanged)
@@ -769,6 +773,7 @@ void FidiuSplitEQAudioProcessorEditor::mouseDown(const juce::MouseEvent& e) {
     if (!pop || popKind == 1) return; auto* c = e.eventComponent;   // the Analyzer window ignores every outside click: only its own button closes it
     
     if (c == pop.get() || pop->isParentOf(c) || c == popAnchor || (popAnchor && popAnchor->isParentOf(c))) return;
+    if (popKind == 6 && popFx.isClosing()) return;   // hidden by Spectrum Grab: clicks (a Grab press) do not close it, it comes back afterwards
     if (popKind == 6) {   // the Stereo window stays open on nodes, on their bubble and anywhere in the inspector; it closes on its own button and on a click on the graph outside the nodes
         if (panel && (c == panel.get() || panel->isParentOf(c))) return;
         if (bubble && (c == bubble.get() || bubble->isParentOf(c))) return;
