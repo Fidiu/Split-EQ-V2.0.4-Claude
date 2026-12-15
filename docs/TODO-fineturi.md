@@ -1103,3 +1103,11 @@ Decizii:
 - DynWidgets.h (FGainKnob): maner <|>, inel Range si arc GR pornesc de la unghiul gain-ului (30 dB = 135 grade); inelul luminos merge de la gain la clamp(gain+range, ±30); arcul GR de la gain spre reducere/expansiune; maner rotit odata cu unghiul. Arcul galben de gain neschimbat.
 - Marcajul Range de pe grafic ramane gain+plaja limitat la ±30 (coerent cu limita de gain).
 - Help (EN+RO) actualizat. Backup-uri: /home/claude/_snapshots/*.before-gain30.
+
+## 15.12 08:50 - NOTAT (neimplementat): harta Masking prea intensa
+- drawMasking (PlotComponent.h ~849): bare coral pe toata inaltimea, alpha = heat * 0.5, prag 0.04. heat e mare aproape peste tot (audibilitate ~1 peste -58 dB, peerMasking ~0.5 la MSR -5 dB, + mutualClash, + netezire ERB/3 benzi).
+- Propunere: alpha max 0.3; prag 0.35; curba alpha = 0.3 * ((heat-0.35)/0.65)^1.5. Daca tot e larga: muta centrul sigmoidei peerMasking de la MSR -5 dB spre 0 dB (InstanceRegistry.h ~174). Prima data cere o captura cu harta pentru calibrare.
+- Detectia (InstanceRegistry.h / SpectrumAnalyzer.h ~579): sens fixa 0.68, doar niveluri curente pe banda, fara mascare temporala / ton vs zgomot / stereo, o singura pereche.
+
+## 15.12 08:55 - Curba dinamica live limitata la ±30
+- PlotComponent.h computeCurves: gain-ul curbei live = clamp(g + gr, -30, 30) (la fel pentru tipurile fara gain), ca varful sa nu mai treaca de sagetile Range si sa nu iasa din grafic la expansiune. Backup: /home/claude/_snapshots/PlotComponent.h.before-live30.

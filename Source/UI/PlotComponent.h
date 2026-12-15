@@ -696,7 +696,7 @@ private:
                     arr[(size_t) i] += m;
                     if (dyn) {
                         const double f = colF[(size_t) i];
-                        const double m2 = hasGain(b.type) ? eq::magDb(b.type, b.freq, b.q, g + gr, b.slope, f, hf, s) : eq::magDb(0, b.freq, b.q, gr, b.slope, f, hf, s);
+                        const double m2 = hasGain(b.type) ? eq::magDb(b.type, b.freq, b.q, std::clamp(g + gr, -30.0, 30.0), b.slope, f, hf, s) : eq::magDb(0, b.freq, b.q, std::clamp(gr, -30.0, 30.0), b.slope, f, hf, s);   // the live total never leaves +-30 dB (same limit as the DSP and the range triangles)
                         lv[(size_t) i] += (float) (m2 - (hasGain(b.type) ? (double) m : 0.0));
                     }
                 }
