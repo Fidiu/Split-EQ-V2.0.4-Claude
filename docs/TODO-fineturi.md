@@ -1091,3 +1091,8 @@ Decizii:
 
 ## 14.12 22:45 - About: diagnosticele ascunse
 - Popovers2.h: in Help > About se vad doar Versiune/Build, Presets, Format. Diagnosticele CPU si UI apar la Shift+click pe linia de versiune (si dispar la alt Shift+click); masuratorile (profOn) pornesc doar cand sunt afisate. Starea se reseteaza la fiecare deschidere a Help.
+
+## 15.12 08:00 - GR dinamic mai apropiat de Pro-Q (de calibrat dupa clip)
+- DynamicSplitBand.h: prag Auto = media lenta - 6 dB (era +1 dB); constante kAutoThrOffsetDb=-6, kFullFromRatio=4, kFullSpanDb=6. computeSoftKneeGr: sub ratio 4 legea veche neschimbata; spre ratio 12 trece treptat la GR = Range x S-curve(depasire/6 dB). Motiv: clip 14.12 - Pro-Q 4 ajunge la 23-29 dB GR din 30, Split EQ ~1.5 dB chiar cu Ratio maxim.
+- Rezervat: Range-ul nu mai e limitat absolut la +-30 pe grafic (nerezolvat inca, doar discutat). Backup fisier: /home/claude/_snapshots/DynamicSplitBand.h.before-GR-2026-12-15.
+- Riscuri: presetele cu Auto au pragul mai jos (-7 dB fata de inainte); presetele cu ratio <=4 folosesc aceeasi lege ca inainte.

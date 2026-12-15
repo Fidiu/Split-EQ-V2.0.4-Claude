@@ -992,7 +992,7 @@ public:
             double thrDb = transDynParams.thresholdDb;
             if (transDynParams.threshAuto) {   // Auto: threshold rides the slow average of the detector level (about 2 s), only while there is signal
                 if (envDb > -85.0) autoTransThrDb += (envDb - autoTransThrDb) * autoThrCoef;
-                thrDb = std::clamp(autoTransThrDb + 1.0, -80.0, -2.0);
+                thrDb = std::clamp(autoTransThrDb + kAutoThrOffsetDb, -80.0, -2.0);
             }
             // Signed Range: negative = compression (gain falls when the level exceeds the threshold), positive = expansion (gain rises when it does)
             const double rngAbs = std::min(std::abs(transDynParams.rangeDb), 30.0);
@@ -1033,7 +1033,7 @@ public:
             double thrDb = tonalDynParams.thresholdDb;
             if (tonalDynParams.threshAuto) {   // Auto: threshold rides the slow average of the detector level (about 2 s), only while there is signal
                 if (envDb > -85.0) autoTonalThrDb += (envDb - autoTonalThrDb) * autoThrCoef;
-                thrDb = std::clamp(autoTonalThrDb + 1.0, -80.0, -2.0);
+                thrDb = std::clamp(autoTonalThrDb + kAutoThrOffsetDb, -80.0, -2.0);
             }
             // Signed Range: negative = compression (gain falls when the level exceeds the threshold), positive = expansion (gain rises when it does)
             const double rngAbs = std::min(std::abs(tonalDynParams.rangeDb), 30.0);
@@ -1241,6 +1241,9 @@ private:
         }
     }
 
+    static constexpr double kAutoThrOffsetDb = -6.0;   // Auto threshold = slow average of the level + this (was +1; lower so continuous material keeps overshooting)
+    static constexpr double kFullFromRatio = 4.0;      // below this ratio the classic law (overshoot x slope) is used unchanged; at ratio 12 the Range-driven law is used fully
+    static constexpr double kFullSpanDb = 6.0;         // overshoot (dB) at which the Range-driven law reaches the full Range
     static inline double computeSoftKneeGr(double envDb, double threshDb, double ratio,
                                            double rangeDb, double ceilingDb = 18.0, double kneeDb = 4.0) noexcept {
         const double r = std::max(1.01, ratio);
@@ -1257,7 +1260,12 @@ private:
             over = (x * x) / (2.0 * kneeDb);
         }
         const double maxGr = std::max(0.0, std::min(rangeDb, ceilingDb));
-        return std::min(maxGr, over * slope);
+        const double legacy = std::min(maxGr, over * slope);
+        // High ratios hand the amount over to the Range: the gain moves to the full Range within about kFullSpanDb of overshoot (a soft S-curve), as in a Range-driven dynamic EQ
+        const double w = std::clamp((ratio - kFullFromRatio) / (12.0 - kFullFromRatio), 0.0, 1.0);
+        if (w <= 0.0) return legacy;
+        const double t = std::clamp(diff / kFullSpanDb, 0.0, 1.0);
+        return legacy * (1.0 - w) + maxGr * (t * t * (3.0 - 2.0 * t)) * w;
     }
 
     void updateFiltersNow(bool doImg = true, bool doTrans = true, bool doTonal = true) noexcept {
