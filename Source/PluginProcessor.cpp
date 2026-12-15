@@ -306,7 +306,11 @@ void FidiuSplitEQAudioProcessor::updateTrackProperties(const TrackProperties& pr
         hostTrackName = name;
     }
     fidiu::InstanceRegistry::getInstance().updateTrackName(instanceId, name);
-    fidiu::InstanceRegistry::getInstance().updateTrackColour(instanceId, properties.colour.has_value() ? properties.colour->withAlpha(1.0f).getARGB() : 0u);
+    {   // FL Studio reports the mixer colour with red and blue swapped (tested: red track -> blue bar): swap them back
+        juce::uint32 argb = 0u;
+        if (properties.colour.has_value()) { const auto c = *properties.colour; argb = juce::Colour(c.getBlue(), c.getGreen(), c.getRed()).getARGB(); }
+        fidiu::InstanceRegistry::getInstance().updateTrackColour(instanceId, argb);
+    }
     if (juce::MessageManager::getInstanceWithoutCreating() != nullptr) {
         const auto title = "Fidiu " + getInstanceDisplayName();
         auto alive = aliveToken;

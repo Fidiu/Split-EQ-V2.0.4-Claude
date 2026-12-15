@@ -1170,3 +1170,6 @@ Decizii:
 - Instance List: card pentru instanța curentă (primul, contur verde, fundal verde slab, nu se poate alege), peer-ul ales cu contur violet (+fundal slab; cu masking oprit, violet 50 %), bulină în culoarea pistei pe fiecare card.
 - De verificat în FL: dacă FL trimite culoarea pistei; dacă dispare a doua iconiță din taskbar; redimensionarea ferestrei peer.
 - Backup-uri: PluginProcessor.cpp.before-peerwin, InstanceRegistry.h.before-peerwin, Popovers2.h.before-peerwin.
+
+## Culoare pistă: roșu/albastru inversate (15.12.2026, ~20:40)
+- FL trimite culoarea mixer track-ului cu R și B inversate (test: roșu pe mixer -> albastru pe bară, la toate pistele). `updateTrackProperties` inversează R și B înainte să o salveze în registru (bară + bulină în listă).
