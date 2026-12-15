@@ -18,7 +18,7 @@ static constexpr std::array<fidiu::BandSpec, (size_t) fidiu::kLegacyBands> kDefa
     { 8, false, fidiu::FilterType::HighShelf, 14000.0, 0.72, 0.00, 0.00, fidiu::StereoMode::Stereo, 0.0, 100.0, false, -18.0, 3.00, 6.0, 1, false, fidiu::StereoMode::Stereo, 0.0, 100.0 }
 }};
 
-// Bands 9..24 (Pro-Q 4 style extension): OFF by default, flat, spread logarithmically so that a freshly
+// Bands 9..24 (reference style extension): OFF by default, flat, spread logarithmically so that a freshly
 // enabled band lands in a useful place. "Default" therefore stays flat (In == Out).
 static const double kExtraBandFreqs[fidiu::kNumBands - fidiu::kLegacyBands] = {
     40.0, 90.0, 150.0, 200.0, 340.0, 500.0, 700.0, 1000.0, 1800.0, 2200.0, 3200.0, 4500.0, 7000.0, 8500.0, 12000.0, 16000.0 };
@@ -204,7 +204,7 @@ static void migrateDynSigned(juce::XmlElement& xml) {
     xml.setAttribute("dynSigned", 1);
 }
 
-// Pro-Q style Q for every filter: the knob value 1.00 now means Q_filter = 0.7071 on Bell / shelves / Notch too (cuts already worked like this).
+// reference style Q for every filter: the knob value 1.00 now means Q_filter = 0.7071 on Bell / shelves / Notch too (cuts already worked like this).
 // Older states and presets stored the true Q: multiply it by sqrt(2) once so the sound stays identical (marker attribute "qHalf").
 static void migrateQHalf(juce::XmlElement& xml) {
     if (xml.getIntAttribute("qHalf", 0) != 0) return;
@@ -576,7 +576,7 @@ void FidiuSplitEQAudioProcessor::applyFactoryPreset(int index) {
         setParamValue(p + "soloTonal", 0.0f);
         setParamValue(p + "type", static_cast<float>(static_cast<int>(b.type)));
         setParamValue(p + "freq", static_cast<float>(b.freqHz));
-        setParamValue(p + "q", static_cast<float>((b.type == fidiu::FilterType::LowCut || b.type == fidiu::FilterType::HighCut) ? b.q : juce::jlimit(0.0316, 31.6, b.q * 1.41421356237)));   // presets hold the true Q; the knob is Pro-Q style (x 0.7071)
+        setParamValue(p + "q", static_cast<float>((b.type == fidiu::FilterType::LowCut || b.type == fidiu::FilterType::HighCut) ? b.q : juce::jlimit(0.0316, 31.6, b.q * 1.41421356237)));   // presets hold the true Q; the knob is reference style (x 0.7071)
         setParamValue(p + "slope", static_cast<float>(b.slopeIndex));
         setParamValue(p + "tGain", static_cast<float>(b.transientGainDb));
         setParamValue(p + "nGain", static_cast<float>(b.tonalGainDb));
@@ -1168,7 +1168,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         s.type = static_cast<fidiu::FilterType>(juce::jlimit(0, 5, static_cast<int>(loadParam(cb.type, 0.0f))));
         s.freqHz = loadParam(cb.freq, static_cast<float>(s.freqHz));
         s.q = loadParam(cb.q, static_cast<float>(s.q));
-        // Pro-Q style cut Q: the knob value 1.00 is Q_filter = 0.7071 (flat Butterworth for cuts), so Q > 1 adds a resonance bump and
+        // reference style cut Q: the knob value 1.00 is Q_filter = 0.7071 (flat Butterworth for cuts), so Q > 1 adds a resonance bump and
         // Q < 1 rounds the corner. The plot applies the very same mapping (eq::magDb).
         s.q = std::clamp(s.q * 0.70710678, 0.02, 40.0);   // all filter types (Bell, shelves, Notch too)
         s.slopeIndex = juce::jlimit(0, 8, static_cast<int>(loadParam(cb.slope, 1.0f)));

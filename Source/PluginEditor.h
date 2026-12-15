@@ -103,7 +103,7 @@ private:
     void parentHierarchyChanged() override { forceSoftwareRenderer(); }
     void detachGl();
     void serviceGl(double now);
-    // Focus watchdog: when another window (a FabFilter plugin, the host...) takes the keyboard focus, open popovers / menus / drags are cancelled.
+    // Focus watchdog: when another window (a the reference plugin plugin, the host...) takes the keyboard focus, open popovers / menus / drags are cancelled.
     int uiTick = 0; bool hadFocus = false; double focusLostSince = 0.0;
     void watchFocus(double now);
     void cancelTransientUi();

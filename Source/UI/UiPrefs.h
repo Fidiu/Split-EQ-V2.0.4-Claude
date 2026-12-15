@@ -17,8 +17,8 @@ struct UiPrefs {
     bool anPeak = false;        // peak-hold line on the main analyzer curve (hold 1.8 s, then falls 20 dB/s)
     float tilt = 4.5f;          // analyzer tilt dB/oct
     int uiScalePct = 0;         // interface scale: 0 = Auto (from the display's usable height), else 100..200 %
-    bool autoRange = true;      // Auto-Adjust Display Range (Pro-Q): a fixed range expands while a band goes past it
-    int rangeMode = 3;          // default 12 dB like Pro-Q; 0 auto, 1 3dB, 2 6dB, 3 12dB, 4 30dB
+    bool autoRange = true;      // Auto-Adjust Display Range (the reference): a fixed range expands while a band goes past it
+    int rangeMode = 3;          // default 12 dB like the reference; 0 auto, 1 3dB, 2 6dB, 3 12dB, 4 30dB
 
     static juce::File file() {
         auto dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)

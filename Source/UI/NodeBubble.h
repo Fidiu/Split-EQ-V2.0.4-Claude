@@ -1,5 +1,5 @@
 #pragma once
-// Quick-edit bubble that floats next to a node (Pro-Q 4 style, compact): [power  frequency  headphones  x] / [Q: value] / [shape  slope|name  stepper  v].
+// Quick-edit bubble that floats next to a node (reference style, compact): [power  frequency  headphones  x] / [Q: value] / [shape  slope|name  stepper  v].
 // It follows the hovered node whether or not the band panel is open.
 #include "Theme.h"
 #include "Params.h"
@@ -46,7 +46,7 @@ public:
         if (band < 0) return; const auto& p = pal(); const auto& h = ps.b[(size_t) band]; const auto& b = plot.bands()[(size_t) band];
         const auto body = bodyR().toFloat(); const float rad = 6.0f;
         // glass body tinted with the band colour + pointer towards the node
-        const auto fill = frostedBase(p.light, p.panel2).withAlpha(0xE3 / 255.0f);   // same frosted glass as the right-click menu (no band tint), Pro-Q 4 size
+        const auto fill = frostedBase(p.light, p.panel2).withAlpha(0xE3 / 255.0f);   // same frosted glass as the right-click menu (no band tint), the reference size
         g.setColour(juce::Colours::black.withAlpha(0.35f)); g.fillRoundedRectangle(body.translated(0, 2.0f), rad);
         g.setColour(fill); g.fillRoundedRectangle(body, rad);
         const auto edge = p.light ? p.line2 : juce::Colours::white.withAlpha(0.13f);

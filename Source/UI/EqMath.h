@@ -69,10 +69,10 @@ inline double stackAnalyticDb(int type, double f0, double qe, double g, int slop
     return n * magDbAnalytic(type, f0, q, type == 0 ? g / n : 0.0, 0, f, true, 48000.0);
 }
 
-// Display response. Cuts continue past the digital filter's Nyquist clamp along the analog curve (Pro-Q keeps falling to the right edge).
+// Display response. Cuts continue past the digital filter's Nyquist clamp along the analog curve (the reference keeps falling to the right edge).
 inline double magDb(int type, double f0, double q, double g, int slope, double f, bool hfAnalog = true, double sr = 48000.0) {
     if ((type == 3 || type == 4) && hfAnalog) {
-        // Pro-Q style: the cut follows the ideal analog curve out to the right edge. The audio filter matches it closely (numerical fit), so the display
+        // reference style: the cut follows the ideal analog curve out to the right edge. The audio filter matches it closely (numerical fit), so the display
         // fades from the filter's own response to the analog prototype between 0.30 and 0.45 * sr: no join, no kink in the slope.
         const double qe = std::clamp(q * 0.70710678, 0.02, 40.0), an = cutAnalogDb(type, f0, qe, slope, f);
         const double t = std::clamp((f - 0.30 * sr) / (0.15 * sr), 0.0, 1.0), w = 1.0 - t * t * (3.0 - 2.0 * t);
@@ -84,7 +84,7 @@ inline double magDb(int type, double f0, double q, double g, int slope, double f
         return magDbRaw(type, f0, q, g, slope, fe, hfAnalog, sr) + cutAnalogDb(type, f0e, qe, slope, f) - cutAnalogDb(type, f0e, qe, slope, fe);
     }
     if ((type == 0 || type == 1 || type == 2 || type == 5) && hfAnalog && f > sr * 0.18) {
-        // Pro-Q style: above Nyquist the curve keeps following the ideal analog prototype (no frozen plateau). Between 0.18 and 0.25 * sr (8.6 - 12 kHz at 48 kHz) the display fades from the
+        // reference style: above Nyquist the curve keeps following the ideal analog prototype (no frozen plateau). Between 0.18 and 0.25 * sr (8.6 - 12 kHz at 48 kHz) the display fades from the
         // audio filter's own response to the prototype (quintic smootherstep on a log axis: value, slope and curvature stay continuous), pure prototype above.
         const double fs = 0.18 * sr, fe = 0.25 * sr, qe = std::clamp(q * 0.70710678, 0.02, 40.0);
         const double an = std::max(-96.0, stackAnalyticDb(type, f0, qe, g, slope, f));
@@ -104,7 +104,7 @@ inline double magDb(int type, double f0, double q, double g, int slope, double f
 
 inline double magDbRaw(int type, double f0, double q, double g, int slope, double f, bool hfAnalog, double sr) {
     thread_local RespCache c;
-    q = std::clamp(q * 0.70710678, 0.02, 40.0);   // all types; same Pro-Q style cut-Q mapping as the processor: knob 1.00 = flat Butterworth
+    q = std::clamp(q * 0.70710678, 0.02, 40.0);   // all types; same reference style cut-Q mapping as the processor: knob 1.00 = flat Butterworth
     for (auto& x : c.e)
         if (x.valid && x.type == type && x.slope == slope && x.f0 == f0 && x.q == q && x.g == g && x.sr == sr && x.hf == hfAnalog)
             return x.flt.getMagnitudeDb(f, sr);

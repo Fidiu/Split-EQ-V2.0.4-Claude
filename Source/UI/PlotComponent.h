@@ -21,7 +21,7 @@ struct PlotHost {
 class PlotComponent : public juce::Component {
 public:
     static constexpr float kPianoH = 22.0f;
-    static constexpr float kRightPad = 16.0f;   // like the 14 px on the left: the plot runs on up to the meters; the dB labels are drawn over its right end (Pro-Q 4)
+    static constexpr float kRightPad = 16.0f;   // like the 14 px on the left: the plot runs on up to the meters; the dB labels are drawn over its right end (the reference)
     struct BV {
         bool on = false, placed = false, split = false; int type = 0; double freq = 1000, q = 1, tG = 0, nG = 0; int slope = 1;
         bool dTon = false, dNon = false; double grT = 0, grN = 0, rngT = 0, rngN = 0, ceilT = 0, ceilN = 0;
@@ -120,7 +120,7 @@ public:
         captureGrabLayer(); grabCand.clear(); grab.on = true; grab.leaveAt = 0; grab.perm = perm; grab.peaks = pk; grab.x0 = hover.x; grab.y0 = hover.y; grab.hov = -1;
         if (host.hint) host.hint(hintText(2)); repaint(); return true;
     }
-    // Live Spectrum Grab (Pro-Q 4): the spectrum layer follows the analyzer and the peak labels are re-evaluated ~12 x / s. A persistent peak keeps its label (it follows the peak),
+    // Live Spectrum Grab (the reference): the spectrum layer follows the analyzer and the peak labels are re-evaluated ~12 x / s. A persistent peak keeps its label (it follows the peak),
     // a new peak fades its label in, a peak that stays gone for ~0.25 s fades out; at most 6 live labels, never closer than ~30 px.
     double grabLastTick = 0, grabLastScan = 0;
     void updateGrabLive(double now) {
@@ -137,7 +137,7 @@ public:
         const float curDx = hover.inside ? hover.x - grabPrevCurX : 0.0f; if (hover.inside) { if (std::abs(curDx) > 3.0f) grabCurDir = curDx > 0.0f ? 1 : -1; grabPrevCurX = hover.x; } else grabCurDir = 0;
         auto nearCursor = [&](float x) { if (!hover.inside) return false; const float d = x - hover.x; const float ahead = grabCurDir == 0 ? 150.0f : (d * (float) grabCurDir > 0.0f ? 260.0f : 150.0f); return std::abs(d) <= ahead; };
         auto np = findPeaks(16); std::vector<char> used(np.size(), 0); const int tol = 7;   // all peaks (not only the 6 strongest): a labelled peak keeps its label when the ranking changes
-        // Pro-Q 4 calm: a label follows its peak slowly (1 column per scan), its text only changes on > 1.5 % drift, it survives >= ~1.5 s, and a new peak needs ~0.4 s before it gets a label
+        // the reference calm: a label follows its peak slowly (1 column per scan), its text only changes on > 1.5 % drift, it survives >= ~1.5 s, and a new peak needs ~0.4 s before it gets a label
         for (auto& e : grab.peaks) {
             if (e.dying) continue; int bj = -1, bd = 1 << 30;
             for (size_t j = 0; j < np.size(); ++j) { const int d = std::abs(np[j].i - e.i); if (!used[j] && d <= tol && d < bd) { bd = d; bj = (int) j; } }
@@ -502,7 +502,7 @@ private:
     SpectrumAnalyzer::Snapshot snapData;
     std::array<double, kNumBands> smGrT{}, smGrN{}; double smGrMs = 0.0;   // gain reduction smoothed for display: ~15 ms attack, ~70 ms release
     int cols = 2; std::vector<double> colF; std::vector<float> tiltA, specT, specN, specP, specPre, specPost, specPeak, dPeak, dPre, dT, dN, dO, dP, curT, curN, liveT, liveN, liveC, liveFullT, liveFullN;
-    static constexpr double kViewMaxHz = 30000.0;   // the plot reaches 30 kHz like Pro-Q 4 (no labels / grid / spectrum above 20 kHz); parameters and nodes stay within 10 Hz - 20 kHz
+    static constexpr double kViewMaxHz = 30000.0;   // the plot reaches 30 kHz like the reference (no labels / grid / spectrum above 20 kHz); parameters and nodes stay within 10 Hz - 20 kHz
     double VF0 = 10.0, VF1 = kViewMaxHz, LR = std::log(kViewMaxHz / 10.0);
     float curRange = 6.0f;
     float compactMix = 0.0f; bool compactWant = false;
@@ -513,7 +513,7 @@ private:
 
     struct Handle { int i = -1, s = 0; float x = 0, y = 0; bool stacked = false; bool valid() const { return i >= 0; } };
     struct Peak { int i; float f, v, q; float a = 1.0f; int miss = 0; bool dying = false; float tf = 0.0f; int life = 100; float prom = 0.0f; };   // a = label opacity (live Grab: fades in / out), miss = consecutive updates without a matching peak
-    std::vector<float> grabHeld, grabAge;   // Spectrum Grab spectrum = max-hold of the live curve (2 s hold, then 6 dB/s): outline and peaks come from it, like Pro-Q 4
+    std::vector<float> grabHeld, grabAge;   // Spectrum Grab spectrum = max-hold of the live curve (2 s hold, then 6 dB/s): outline and peaks come from it, like the reference
     float grabPrevCurX = 0.0f; int grabCurDir = 0;
     std::vector<Peak> grabCand;   // new peaks waiting (>= ~0.4 s) before they get a label
     struct Drag {
@@ -547,17 +547,17 @@ private:
     // -------------------- coordinate helpers --------------------
     float xOf(double f) const { const auto p = P(); return p.getX() + (float) (std::log(f / VF0) / LR) * p.getWidth(); }
     double fOf(float x) const { const auto p = P(); return VF0 * std::exp(std::clamp((double) ((x - p.getX()) / p.getWidth()), 0.0, 1.0) * LR); }
-    // Pro-Q 4 vertical layout: the +-R gain scale spans 3%..71% of the plot height (0 dB sits at 37%), the analyzer scale
+    // the reference vertical layout: the +-R gain scale spans 3%..71% of the plot height (0 dB sits at 37%), the analyzer scale
     // runs 0 dB (2%) .. -120 dB (93.6%) and is shared with the level meters.
     static constexpr float kStep = 1.0f;           // analyzer / curve column spacing in px (fine peaks)
     static constexpr float kGainTop = 0.03f, kGainSpan = 0.68f, kSpecTop = 0.02f, kSpecSpan = 0.916f;
     // Analyzer / level-meter axis in PIXELS (shared with the meters): 0 dB sits kSpecTopPx below the top (room above it for the peak value), -120 dB near the bottom, uniform in between;
     // the bars run on to a hair above the bottom edge (a few dB below -120).
-    static constexpr float kSpecTopPx = 22.0f, kSpecBotPx = 88.0f, kSpecEndPx = 2.0f;   // -120 dB sits 88 px above the bottom edge and the bars run on to the bottom (~ -129 dB), like Pro-Q 4
+    static constexpr float kSpecTopPx = 22.0f, kSpecBotPx = 88.0f, kSpecEndPx = 2.0f;   // -120 dB sits 88 px above the bottom edge and the bars run on to the bottom (~ -129 dB), like the reference
     static float specFrac(float H, double db) { const float span = juce::jmax(1.0f, H - kSpecTopPx - kSpecBotPx); const float fmax = (H - kSpecEndPx - kSpecTopPx) / span; return (float) std::clamp(-db / 120.0, 0.0, (double) fmax); }
     static float specOffset(float H, double db) { return kSpecTopPx + specFrac(H, db) * juce::jmax(1.0f, H - kSpecTopPx - kSpecBotPx); }
     // Compact mode (short window, no inspector): the -R line slides down to ~12 px above the bottom edge of the plot (just above the frequency labels); compactMix eases 0..1
-    // EQ gain axis in PIXELS (Pro-Q 4): the +R line sits on the same row as the analyzer's "0 dB" label (kSpecTopPx), the -R line a fixed distance above the bottom
+    // EQ gain axis in PIXELS (the reference): the +R line sits on the same row as the analyzer's "0 dB" label (kSpecTopPx), the -R line a fixed distance above the bottom
     // (kBelowPx: room for the inspector, plus the piano strip when shown). A bigger window only grows the graph, never the empty strip under -R.
     static constexpr float kBelowPx = 190.0f;
     float gainTopPx() const { return kSpecTopPx; }
@@ -580,7 +580,7 @@ private:
         const auto p = P(); colF.resize((size_t) cols); tiltA.resize((size_t) cols);
         for (int i = 0; i < cols; ++i) {
             colF[(size_t) i] = fOf(p.getX() + (float) i * kStep);
-            tiltA[(size_t) i] = (prefs().tilt - 4.5f) * (float) std::log2(colF[(size_t) i] / 1000.0) - 6.0f;   // display level: highs sit just under the EQ 0 dB line, like Pro-Q
+            tiltA[(size_t) i] = (prefs().tilt - 4.5f) * (float) std::log2(colF[(size_t) i] / 1000.0) - 6.0f;   // display level: highs sit just under the EQ 0 dB line, like the reference
         }
     }
     mutable int rangeTier = 0;   // current tier (index into 3 / 6 / 12 / 30 dB) with hysteresis
@@ -602,7 +602,7 @@ private:
                 const double m = std::abs(std::clamp(gS + rg, -30.0, 30.0)); if (std::isfinite(m)) mx = std::max(mx, (float) m);
             }
         }
-        // Pro-Q 4 behaviour (measured): the scale grows to the next tier when the value passes the current tier by ~8 % (3 dB -> at +3.24), and falls back
+        // the reference behaviour (measured): the scale grows to the next tier when the value passes the current tier by ~8 % (3 dB -> at +3.24), and falls back
         // to the lower tier exactly when the value comes back to that tier (+3.0). Between the two the current tier stays: a small hysteresis, no flicker.
         while (rangeTier < 3 && mx > R[rangeTier] * 1.08f) ++rangeTier;
         while (rangeTier > 0 && mx <= R[rangeTier - 1]) --rangeTier;
@@ -654,7 +654,7 @@ private:
             const size_t k = (size_t) i;
             if (snapData.hasAudio) { const double f = colF[k], f0 = i > 0 ? std::sqrt(colF[k - 1] * f) : f, f1 = i + 1 < cols ? std::sqrt(f * colF[k + 1]) : f;
                 specT[k] = sampleFineMax(snapData.fTrans, f0, f1); specN[k] = sampleFineMax(snapData.fTonal, f0, f1); specPre[k] = sampleFineMax(snapData.fPre, f0, f1); specPost[k] = sampleFineMax(snapData.fPost, f0, f1); specPeak[k] = sampleFineMax(snapData.fPeak, f0, f1); }
-            else { const int spd = juce::jlimit(0, 2, ps.g.analyzerSpeed.getInt()); static constexpr float kLo[3] = { 24.0f, 46.0f, 90.0f }, kHi[3] = { 60.0f, 100.0f, 170.0f };   // dB/s near the floor / at the top: Pro-Q 4 measured (Slow: 60 dB/s at the top easing to ~24; Fast: ~170 dB/s); Medium = geometric middle (not measured)
+            else { const int spd = juce::jlimit(0, 2, ps.g.analyzerSpeed.getInt()); static constexpr float kLo[3] = { 24.0f, 46.0f, 90.0f }, kHi[3] = { 60.0f, 100.0f, 170.0f };   // dB/s near the floor / at the top: the reference measured (Slow: 60 dB/s at the top easing to ~24; Fast: ~170 dB/s); Medium = geometric middle (not measured)
                    auto fl = [&](float& v) { const float u = juce::jlimit(0.0f, 1.0f, (v + 100.0f) / 70.0f); v -= (kLo[spd] + (kHi[spd] - kLo[spd]) * u) * dt; };
                    fl(specT[k]); fl(specN[k]); if (!snapData.hasPeer) fl(specP[k]); fl(specPre[k]); fl(specPost[k]); fl(specPeak[k]); }
             if (snapData.hasPeer) { const double f = colF[k], f0 = i > 0 ? std::sqrt(colF[k - 1] * f) : f, f1 = i + 1 < cols ? std::sqrt(f * colF[k + 1]) : f; specP[k] = sampleFineMax(snapData.fPeer, f0, f1); }   // the partner's own spectrum (fine columns, same tilt / gate / ballistics as ours)
@@ -664,7 +664,7 @@ private:
             mx = std::max({ mx, specT[k], specN[k], specP[k] }); mainMax = std::max({ mainMax, specPre[k], specPost[k], specT[k], specN[k] });
         }
         specAlive = snapData.hasAudio || (mx > -121.0f);
-        // Alpha fade over the last 28 dB (-88 .. -116 dB; Pro-Q 4): the spectrum melts away instead of touching the bottom edge. Peak hold follows the same factor.
+        // Alpha fade over the last 28 dB (-88 .. -116 dB; the reference): the spectrum melts away instead of touching the bottom edge. Peak hold follows the same factor.
         { const float u = juce::jlimit(0.0f, 1.0f, (mainMax + 116.0f) / 28.0f); specFade = u * u * (3.0f - 2.0f * u); }
     }
     bool hfAnalog() const { return ps.g.hf.getBool(); }   // Cramping-Free HF parameter (default on), same flag the DSP uses in every latency mode
@@ -842,7 +842,7 @@ private:
             for (int j = 1; j < G && i + j < cols; ++j) { const float yj = yS(arr[(size_t) (i + j)]); if (std::isfinite(yj) && (!std::isfinite(yb) || yj < yb)) yb = yj; ++nb; }
             const float x = p.getX() + ((float) i + 0.5f * (float) (nb - 1)) * kStep, y = yb; if (!finXY(x, y)) continue;
             all.push_back({ x, y });
-            // at / below the floor: no contour along the bottom edge; the run keeps ONE floor point at each end so a cliff / needle still drops to the bottom (Pro-Q 4)
+            // at / below the floor: no contour along the bottom edge; the run keeps ONE floor point at each end so a cliff / needle still drops to the bottom (the reference)
             if (y >= floorY) { if (!run.empty()) run.push_back({ x, y }); flush(); prevFloor = true; pf = { x, y }; }
             else { if (run.empty() && prevFloor) run.push_back(pf); run.push_back({ x, y }); prevFloor = false; }
         }
@@ -1044,7 +1044,7 @@ private:
     }
     // Eventide-style split: the merged parts (T == N) are ONE main curve (theme amber, fine, little glow); where Transient and Tonal differ, the curve forks into two thinner lines.
     void strokeSplit(juce::Graphics& g, const Palette& pl, float alpha, bool dashed, const std::vector<float>& aT, const std::vector<float>& aN, float lwOverride = -1.0f, bool glowOn = true) {
-        const bool grabDrag = drag.active() && drag.fromGrab; if (grabDrag) alpha *= 0.6f;   // Pro-Q 4: while a band is dragged out of the spectrum the EQ curve is thin and dim, so the exact gain can be read
+        const bool grabDrag = drag.active() && drag.fromGrab; if (grabDrag) alpha *= 0.6f;   // the reference: while a band is dragged out of the spectrum the EQ curve is thin and dim, so the exact gain can be read
         const auto p = P(); const int n = std::min({ cols, (int) aT.size(), (int) aN.size() }); if (n < 2) return;
         std::vector<float> yT((size_t) n), yN((size_t) n); std::vector<char> fork((size_t) n, 0);
         for (int i = 0; i < n; ++i) {
@@ -1121,7 +1121,7 @@ private:
     void fillBand(juce::Graphics& g, int i) {
         const auto& b = bv[(size_t) i]; const auto p = P(); const float z = yOf(0.0); const auto col = bandColour(i);
         const bool hf = hfAnalog(); const double srate = sr(); const double lim = (double) curRange * 8.0;
-        if (isCut(b.type)) {   // Pro-Q 4: a cut fills everything under its curve down to the bottom of the plot, fading downwards
+        if (isCut(b.type)) {   // the reference: a cut fills everything under its curve down to the bottom of the plot, fading downwards
             const auto& cv = bandCurve(i, 0, b, hf, srate);
             SPath pa; pLine(pa, p.getX(), p.getBottom());
             forBandCols([&](int k) { pLine(pa, p.getX() + (float) k * kStep, std::min(p.getBottom(), yOf(std::clamp((double) cv[(size_t) k], -lim, lim)))); });
@@ -1162,7 +1162,7 @@ private:
         const auto axisCol = pl.light ? pl.text2 : juce::Colour(0xffAEB7C6);   // #AEB7C6 on dark themes
         for (int v = -((int) std::floor(R / step)) * step; v <= R + 1e-6; v += step) {
             const float y = std::round(yOf(v)) + 0.5f; g.setColour(pl.grid); g.drawLine(p.getX(), y, p.getRight(), y, 1.0f);
-            if (std::abs(y - specZeroY()) < 15.0f && v != 0) continue;   // Pro-Q 4: the range selector sits where the top gain label would be, so that label is not drawn
+            if (std::abs(y - specZeroY()) < 15.0f && v != 0) continue;   // the reference: the range selector sits where the top gain label would be, so that label is not drawn
             g.setColour(v == 0 ? pl.amber : pl.amber.withAlpha(0.78f));
             g.drawText(v > 0 ? "+" + juce::String(v) : (v < 0 ? juce::String::fromUTF8("\342\210\222") + juce::String(-v) : "0"), juce::Rectangle<float>((float) getWidth() - 56.0f, y - 7, 34, 14), juce::Justification::centredLeft);
         }
@@ -1172,10 +1172,10 @@ private:
         for (int dec = (int) std::floor(std::log10(VF0)); dec <= (int) std::ceil(std::log10(VF1)); ++dec)
             for (int m = 1; m < 10; ++m) {
                 const double f = m * std::pow(10.0, dec); if (f < VF0 || f > VF1 || f > 20000.5) continue;   // no divisions above 20 kHz
-                const float x = std::round(xOf(f)) + 0.5f; g.setColour(m == 1 ? pl.grid2 : pl.grid); g.drawLine(x, 0.0f, x, p.getBottom(), 1.0f);   // the vertical divisions run up under the header, like Pro-Q 4
+                const float x = std::round(xOf(f)) + 0.5f; g.setColour(m == 1 ? pl.grid2 : pl.grid); g.drawLine(x, 0.0f, x, p.getBottom(), 1.0f);   // the vertical divisions run up under the header, like the reference
                 if (f >= 20.0 && (m == 1 || m == 2 || m == 5 || span < 4)) { g.setColour(axisCol); g.drawText(f >= 1000 ? juce::String(f / 1000.0, 0) + "k" : juce::String((int) f), juce::Rectangle<float>(x - 20, axisY - 7, 40, 14), juce::Justification::centred); }
             }
-        if (15.0 >= VF0 && 15.0 <= VF1) { const float x = std::round(xOf(15.0)) + 0.5f; g.setColour(pl.grid); g.drawLine(x, 0.0f, x, p.getBottom(), 1.0f); }   // extra division at 15 Hz (no label, like Pro-Q 4)
+        if (15.0 >= VF0 && 15.0 <= VF1) { const float x = std::round(xOf(15.0)) + 0.5f; g.setColour(pl.grid); g.drawLine(x, 0.0f, x, p.getBottom(), 1.0f); }   // extra division at 15 Hz (no label, like the reference)
         const float zy = std::round(yOf(0.0)) + 0.5f; g.setColour(juce::Colour(0x598ca0ff)); g.drawLine(p.getX(), zy, p.getRight(), zy, 1.0f);
     }
     // the frequency read-out that follows the cursor on the axis (the only dynamic part of the grid)
@@ -1236,7 +1236,7 @@ public:
         if (15.0 >= VF0 && 15.0 <= VF1) { const float x = std::round(xOf(15.0)) + 0.5f; g.setColour(pl.grid); g.drawLine(x, 0.0f, x, h, 1.0f); }
     }
     // Combined node (default): one yellow node, Transient and Tonal move together. Dragging its small diamond / dot, or "Split" in the menu, separates the two.
-    // Shelf nodes sit ON their own curve (Pro-Q 4): at the corner frequency a shelf is at half its gain (in dB), so the node is drawn at gain / 2
+    // Shelf nodes sit ON their own curve (the reference): at the corner frequency a shelf is at half its gain (in dB), so the node is drawn at gain / 2
     static double nodeK(int type) noexcept { return (type == 1 || type == 2) ? 0.5 : 1.0; }
     bool combinedBV(const BV& b) const noexcept { return hasGain(b.type) && prefs().showT && prefs().showN && !b.split && std::abs(b.tG - b.nG) < 0.05; }
     bool isCombined(int bi) const noexcept { return bi >= 0 && bi < kNumBands && bv[(size_t) bi].placed && combinedBV(bv[(size_t) bi]); }
@@ -1327,7 +1327,7 @@ private:
                 if (rngS < 0.0) a1.addCentredArc(h.x, h.y, 12, 12, 0, -sw, 0, true); else a1.addCentredArc(h.x, h.y, 12, 12, 0, 0, sw, true);
                 g.setColour(pl.green); g.strokePath(a1, juce::PathStrokeType(2.5f));
             }
-            // selected band: Pro-Q-style range marker (small up / down triangles) at the dynamic limit (gain +- range)
+            // selected band: the reference-style range marker (small up / down triangles) at the dynamic limit (gain +- range)
             if (selected) {
                 const double dir = rngS < 0.0 ? -1.0 : 1.0;   // compression pulls the gain down, expansion pushes it up
                 const float yCap = yOf(nodeK(b.type) * std::clamp(gStat + dir * rng, -30.0, 30.0));
@@ -1436,7 +1436,7 @@ private:
             }
     }
     // Band preview kind under the cursor: Low Cut / High Cut at the side edges, Low / High Shelf at the extreme top / bottom of the side edges, Bell elsewhere
-    // The 6 automatic shapes (identical to Pro-Q 4), used by BOTH the hover preview and band creation:
+    // The 6 automatic shapes (identical to the reference), used by BOTH the hover preview and band creation:
     //   f < 35 Hz: gain >= -3 dB -> Low Shelf, else Low Cut 12 dB/oct;   f > 13 kHz: gain >= -3 dB -> High Shelf, else High Cut 12 dB/oct;
     //   35 Hz .. 13 kHz: gain <= -10 dB -> Notch (Q 16), otherwise Bell (Q 1).
     struct AutoShape { int type = 0, slope = 1; float q = 1.0f; double freq = 1000.0; float gain = 0.0f; };
@@ -1517,7 +1517,7 @@ private:
         juce::ColourGradient fade(juce::Colours::white.withAlpha(0.0f), x - reach, 0.0f, juce::Colours::white.withAlpha(0.0f), x + reach, 0.0f, false);
         fade.addColour(0.5, juce::Colours::white.withAlpha(lineA));
         g.setGradientFill(fade);
-        if (hasSelection()) {   // a band is already selected: dashed outline (a plain click on the background will deselect it), like Pro-Q 4
+        if (hasSelection()) {   // a band is already selected: dashed outline (a plain click on the background will deselect it), like the reference
             juce::Path dashed; const float dl[2] = { 5.0f, 4.0f }; juce::PathStrokeType(1.3f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createDashedStroke(dashed, path, dl, 2);
             g.fillPath(dashed);
         } else g.strokePath(path, juce::PathStrokeType(1.3f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
@@ -1543,7 +1543,7 @@ private:
         }
     }
     // ---- Spectrum Grab layer: frozen copy of the peak curve (1024 points), drawn over the live spectrum ----
-    static juce::Colour grabColour() noexcept { return pal().light ? juce::Colour(0xffd99600) : juce::Colour(0xffffc428); }   // label / marker colour: amber like Pro-Q 4, apart from the Transient (pink) and Tonal (blue) colours
+    static juce::Colour grabColour() noexcept { return pal().light ? juce::Colour(0xffd99600) : juce::Colour(0xffffc428); }   // label / marker colour: amber like the reference, apart from the Transient (pink) and Tonal (blue) colours
     static juce::Colour grabLineColour() noexcept { return pal().light ? juce::Colour(0xff3c2800) : juce::Colours::white; }   // spectrum outline
     static juce::Colour grabFillColour() noexcept { return pal().light ? juce::Colour(0xff785000) : juce::Colour(0xfffff3d6); }   // warm, neutral fill
     void updateGrabHeld(float dtMs, bool reset) {
@@ -1575,7 +1575,7 @@ private:
         for (int i = 0; i < cols; ++i) {
             const float live = std::isfinite(dO[(size_t) i]) ? dO[(size_t) i] : -120.0f;
             const float frozen = grabLayerAt(i);
-            const float x = p.getX() + (float) i * kStep, y = yS(live + (frozen - live) * e) + (bump ? grabBump[(size_t) i] * e : 0.0f);   // band gain applied to the frozen curve as a pixel shift (Pro-Q 4)
+            const float x = p.getX() + (float) i * kStep, y = yS(live + (frozen - live) * e) + (bump ? grabBump[(size_t) i] * e : 0.0f);   // band gain applied to the frozen curve as a pixel shift (the reference)
             if (!finXY(x, y)) continue; yMin = std::min(yMin, y); pLine(line, x, y); pLine(area, x, y);
         }
         if (!line.started) return;
@@ -1588,7 +1588,7 @@ private:
         g.setColour(lc.withAlpha(grabA)); g.strokePath(line, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
     void setC(juce::Graphics& g, juce::Colour c) const { g.setColour(c.withMultipliedAlpha(grabA)); }   // setColour would drop a setOpacity, so the Grab fade multiplies the alpha instead
-    void drawGhostNode(juce::Graphics& g, float x, float y, float a) {   // Pro-Q 4: small grey node on the peak
+    void drawGhostNode(juce::Graphics& g, float x, float y, float a) {   // the reference: small grey node on the peak
         const float NR = 6.0f; g.setColour(juce::Colour(0xffC9C9D2).withAlpha(0.22f * a)); g.fillEllipse(x - NR - 3.0f, y - NR - 3.0f, (NR + 3.0f) * 2.0f, (NR + 3.0f) * 2.0f);
         g.setColour(juce::Colour(0xffB4B4BE).withAlpha(a)); g.fillEllipse(x - NR, y - NR, NR * 2.0f, NR * 2.0f); g.setColour(juce::Colour(0xffEDEDF2).withAlpha(0.9f * a)); g.drawEllipse(x - NR, y - NR, NR * 2.0f, NR * 2.0f, 1.2f);
     }
@@ -1632,7 +1632,7 @@ private:
 
     // -------------------- hit tests --------------------
     static bool isCut(int t) noexcept { return t == 3 || t == 4; }
-    static double cutNodeDb(double q) noexcept { return 20.0 * std::log10(std::clamp(q, 0.0316, 31.6)); }   // Pro-Q 4: a cut node's height is its Q (Q 1.00 = 0 dB line)
+    static double cutNodeDb(double q) noexcept { return 20.0 * std::log10(std::clamp(q, 0.0316, 31.6)); }   // the reference: a cut node's height is its Q (Q 1.00 = 0 dB line)
     std::vector<Handle> handles() const {
         std::vector<Handle> out; const auto& pr = prefs();
         for (int i = 0; i < kNumBands; ++i) {
@@ -1660,7 +1660,7 @@ private:
     void setHoverPos(juce::Point<float> pt) { const auto p = P(); hover.x = pt.x; hover.y = pt.y; hover.inside = pt.x >= p.getX() && pt.x <= p.getRight() && pt.y >= p.getY() && pt.y <= p.getBottom() + (prefs().piano ? kPianoH : 0.0f); }
     void onMove(const juce::MouseEvent& e) {
         const auto pt = e.position; const auto p = P(); setHoverPos(pt); hover.lastMove = juce::Time::getMillisecondCounterHiRes();
-        if (grab.on && !grab.perm && !drag.active()) {   // Pro-Q 4: hovering a node retracts the Grab (the node and its mini window take over); it may come back after a still pause
+        if (grab.on && !grab.perm && !drag.active()) {   // the reference: hovering a node retracts the Grab (the node and its mini window take over); it may come back after a still pause
             for (const auto& h : handles()) if (std::hypot(h.x - pt.x, h.y - pt.y) < 16.0f) { exitGrab(); lastGrabExit = hover.lastMove; break; }
         }
         if (grab.on) {
@@ -1707,7 +1707,7 @@ private:
         const auto as = autoShape(pt.x, pt.y);   // same shape as the hover preview showed
         const int type = as.type; float q = as.q; const int slope = as.slope; const double freq = std::round(as.freq * 10.0) / 10.0;
         h.type.commit((float) type); h.freq.commit((float) freq); h.q.commit(q); h.slope.commit((float) slope);
-        if (dynamic) { for (auto* D : { &h.dynT, &h.dynN }) { D->on.commitBool(true); D->range.commit(-1.5f); } }   // a new node is combined: both streams carry the same dynamics (-1.5 dB = compression, like Pro-Q 4)
+        if (dynamic) { for (auto* D : { &h.dynT, &h.dynN }) { D->on.commitBool(true); D->range.commit(-1.5f); } }   // a new node is combined: both streams carry the same dynamics (-1.5 dB = compression, like the reference)
         createdBand = i; createdAt = juce::Time::getMillisecondCounterHiRes(); h.on.commitBool(true); bv[(size_t) i].on = true; bv[(size_t) i].type = type; bv[(size_t) i].freq = freq; bv[(size_t) i].q = q; bv[(size_t) i].tG = bv[(size_t) i].nG = 0;
         return i;
     }
@@ -1738,7 +1738,7 @@ private:
             else if (drag.mode == 'T') b.tGain.set(db); else if (drag.mode == 'N') b.nGain.set(db);
             else { b.tGain.set(std::clamp(drag.t0 + d, -30.0f, 30.0f)); b.nGain.set(std::clamp(drag.n0 + d, -30.0f, 30.0f)); }
         }
-        else if (isCut(type)) b.q.set((float) std::clamp(std::pow(10.0, (double) dbOf(pt.y - drag.dy) / 20.0), 0.0316, 31.6));   // vertical drag = Q (Pro-Q 4)
+        else if (isCut(type)) b.q.set((float) std::clamp(std::pow(10.0, (double) dbOf(pt.y - drag.dy) / 20.0), 0.0316, 31.6));   // vertical drag = Q (the reference)
         for (auto& o : drag.others) {
             auto& c = ps.b[(size_t) o.i]; c.freq.set(std::clamp(o.f * (fr / (float) drag.f0), 10.0f, 30000.0f));
             if (hasGain(c.type.getInt())) { c.tGain.set(std::clamp(o.t + (b.tGain.get() - drag.t0), -30.0f, 30.0f)); c.nGain.set(std::clamp(o.n + (b.nGain.get() - drag.n0), -30.0f, 30.0f)); }
@@ -1750,7 +1750,7 @@ private:
     }
 
     // -------------------- Spectrum Grab --------------------
-    // Grab label text, Pro-Q 4 style: whole Hz below 1 kHz, kHz with one decimal (two significant digits) up to 10 kHz, whole kHz above
+    // Grab label text, reference style: whole Hz below 1 kHz, kHz with one decimal (two significant digits) up to 10 kHz, whole kHz above
     static juce::String grabHz(double v) {
         if (v < 1000.0) return juce::String(juce::roundToInt(v)) + " Hz";
         if (v >= 9950.0) return juce::String(juce::roundToInt(v / 1000.0)) + " kHz";   // note: String(double, 0) would print all digits
@@ -1882,7 +1882,7 @@ private:
         fidiu::ui::showMenuIn(m, menuOptions(juce::Rectangle<int>(screen.x, screen.y, 1, 1)));
     }
 public:
-    // Pro-Q style node menu (also opened from the quick-edit bubble)
+    // reference style node menu (also opened from the quick-edit bubble)
     // Menus open upwards when the anchor is in the lower half of the window, or when a downward menu would run over the band panel.
     juce::PopupMenu::Options menuOptions(juce::Rectangle<int> target) const {
         auto o = juce::PopupMenu::Options().withTargetScreenArea(target);
@@ -1897,7 +1897,7 @@ public:
     void openBandMenu(int bi, juce::Rectangle<int> target, int stream = -1) {   // stream: 0 = Transient node, 1 = Tonal node, -1 = unknown (uses the Dynamics window)
         juce::PopupMenu m; if (!isMulti(bi)) selectOnly(bi);
         auto& b = ps.b[(size_t) bi]; const int type = b.type.getInt();
-            // Pro-Q style node menu, adapted to Split EQ
+            // reference style node menu, adapted to Split EQ
             {   // bands whose nodes sit under this one: pick any of them here (selects it and brings it on top, nothing moves)
                 Handle hh; for (auto& x : handles()) if (x.i == bi && (stream < 0 || x.s == stream || x.s >= 2)) { hh = x; break; }
                 if (!hh.valid()) for (auto& x : handles()) if (x.i == bi) { hh = x; break; }

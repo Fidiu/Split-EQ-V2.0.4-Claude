@@ -34,7 +34,7 @@ public:
     }
     ~FGainKnob() override { if (cfg.balloon) cfg.balloon->forget(this); editor.removeListener(this); editor.setVisible(false); if (dragging) { dragging = false; activeParam().end(); } }
     Cfg cfg;
-    // geometry (Pro-Q 4 look): face r 31, ring 8 px (r 34..42): bright-red Dynamic Range (gradient, dull at 12 o'clock, intense at the tip) + dark-red rest up to 30 dB; the GR (orange, 7 px)
+    // geometry (the reference look): face r 31, ring 8 px (r 34..42): bright-red Dynamic Range (gradient, dull at 12 o'clock, intense at the tip) + dark-red rest up to 30 dB; the GR (orange, 7 px)
     // sits on the face edge (r 31..38) and runs along the ring from 12 o'clock.
     static constexpr int kW = 84, kH = 110, kCy = 48, kOuter = 42, kRingIn = 34;
     static constexpr float kFace = 31.0f, kGainR = 27.4f;
@@ -228,10 +228,10 @@ public:
 
     void refresh() {
         const float v = cfg.thresh.get(); const bool a = cfg.autoP.getBool(); const float gr = cfg.grFn ? cfg.grFn() : 0.0f;
-        // display ballistics (Pro-Q 4 feel): only the indicator is smoothed, never the detector
+        // display ballistics (the reference feel): only the indicator is smoothed, never the detector
         const float raw = cfg.levelFn ? cfg.levelFn() : -120.0f; const double now = juce::Time::getMillisecondCounterHiRes();
         const float dt = lastRefMs > 0.0 ? (float) juce::jlimit(1.0, 100.0, now - lastRefMs) : 16.0f; lastRefMs = now;
-        // measured on Pro-Q 4 (constant tone): instant rise, the light then HOLDS ~1.8 s after the signal drops and falls in ~0.3 s
+        // measured on the reference (constant tone): instant rise, the light then HOLDS ~1.8 s after the signal drops and falls in ~0.3 s
         if (smLv < -200.0f) { smLv = raw; holdUntil = now; }
         else if (raw >= smLv - 1.0f) { smLv += (raw - smLv) * (1.0f - std::exp(-dt / 25.0f)); holdUntil = now + 1800.0; }
         else if (now > holdUntil) smLv += (raw - smLv) * (1.0f - std::exp(-dt / 100.0f));
@@ -256,11 +256,11 @@ public:
         g.setColour(p.line2); g.drawRoundedRectangle(tube.reduced(0.5f), 5.0f, 1.0f);
         const float yOf = [&] { return tube.getY() + 3.0f + (tube.getHeight() - 6.0f) * (aut ? 0.0f : tOf(cfg.thresh.get())); }();
         const float lv = smLv > -200.0f ? smLv : (cfg.levelFn ? cfg.levelFn() : -120.0f);
-        // Pro-Q 4 look: dark green at the bottom, yellow-green in the middle, orange near the top, dark red at the very top
+        // the reference look: dark green at the bottom, yellow-green in the middle, orange near the top, dark red at the very top
         auto grad = [&](float y0, float y1) {
             juce::ColourGradient cg(p.coral.darker(0.55f), 0.0f, y0, p.green.darker(0.45f), 0.0f, y1, false);
             cg.addColour(0.12, p.amber.darker(0.15f)); cg.addColour(0.40, p.green.brighter(0.05f).interpolatedWith(p.amber, 0.35f)); cg.addColour(0.65, p.green); return cg; };
-        if (lv > -84.0f) {   // level light, from the bottom up to the detector level: linear, empty at -85 dB, full at -24 dB (measured on Pro-Q 4, ~1.5 px per dB)
+        if (lv > -84.0f) {   // level light, from the bottom up to the detector level: linear, empty at -85 dB, full at -24 dB (measured on the reference, ~1.5 px per dB)
             const float yl = tube.getY() + 3.0f + (tube.getHeight() - 6.0f) * (1.0f - juce::jlimit(0.0f, 1.0f, (lv + 85.0f) / 61.0f));
             auto lr = juce::Rectangle<float>(tube.getX() + 2.0f, yl, tube.getWidth() - 4.0f, tube.getBottom() - 2.0f - yl);
             if (lr.getHeight() > 1.0f && tube.getHeight() - 6.0f >= 1.0f) {

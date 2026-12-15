@@ -13,10 +13,10 @@ public:
     static constexpr size_t kBins = fidiu::PsychoacousticMaskingEngine::kNumBins;
     static constexpr int kFft = FidiuSplitEQAudioProcessor::kFftSize;
     using Arr = std::array<float, kBins>;
-    static constexpr int kFftWin = 8192;              // analysis window = Pro-Q 4 "Maximum" resolution (8192 points)
+    static constexpr int kFftWin = 8192;              // analysis window = the reference "Maximum" resolution (8192 points)
     static constexpr int kFftHi = 16384;              // FFT length: the 8192-sample window is zero-padded 2x (smoother interpolation, same resolution)
     // Display-only high-resolution columns, log-spaced from 10 Hz. The first 1024 columns span 10 Hz..20 kHz exactly as before (all the tuned "per column" constants keep their meaning); 55 more
-    // columns with the SAME step continue to ~30 kHz so the curve can run on to Nyquist like Pro-Q 4 (48 kHz session: the wall is at 24 kHz, not at 20 kHz).
+    // columns with the SAME step continue to ~30 kHz so the curve can run on to Nyquist like the reference (48 kHz session: the wall is at 24 kHz, not at 20 kHz).
     static constexpr size_t kFineCore = 1024, kFine = kFineCore + 55;
     static constexpr double kFineStepLn = 7.6009024595420822 / 1023.0;   // ln(2000) / (kFineCore - 1): natural-log step between two neighbouring columns
     using FineArr = std::array<float, kFine>;
@@ -68,11 +68,11 @@ private:
     std::atomic<bool> active{ true }, throttled{ false }, frozen{ false };
     mutable juce::SpinLock lock; Snapshot snap[2]; int frontIdx = 0; uint64_t seqCounter = 0;
     Arr workT{}, workN{}, workC{}, workH{};
-    // Level calibration of the fine (displayed) spectrum: 3 dB lower than before so peaks sit at the same height as Pro-Q 4 (was +18; -3, -2.5 and -2 dB after three comparisons with Pro-Q 4).
-    static constexpr float kLevelOffsetDb = 16.0f;   // +5.5 dB after the side-by-side test with Pro-Q 4 (peaks sat ~5.5 dB lower)
+    // Level calibration of the fine (displayed) spectrum: 3 dB lower than before so peaks sit at the same height as the reference (was +18; -3, -2.5 and -2 dB after three comparisons with the reference).
+    static constexpr float kLevelOffsetDb = 16.0f;   // +5.5 dB after the side-by-side test with the reference (peaks sat ~5.5 dB lower)
     // soft-knee noise gate on the raw (pre-tilt) level. The thresholds moved down by the same 3 dB as the calibration, so the gate still acts at the same physical level.
     // RMS weight of a multi-bin column vs frequency: 1.0 (pure RMS) up to 10 kHz, easing (log-frequency) to kAggRmsWeightHi at 16 kHz and above, where a column spans 25-50 zero-padded bins and a
-    // pure power mean dilutes impulsive / sparse content (hi-hats, sizzle) by 10-20 dB compared with Pro-Q 4 (which behaves peak-like there). The extra level that broadband noise gains is taken
+    // pure power mean dilutes impulsive / sparse content (hi-hats, sizzle) by 10-20 dB compared with the reference (which behaves peak-like there). The extra level that broadband noise gains is taken
     // back in noiseComp (aggBias) so pink noise stays where it is; peaky content (not noise-like) keeps the gain.
     static constexpr float kAggRmsWeightHi = 0.2f;
     static float aggRmsWeight(float f) noexcept { return 1.0f - (1.0f - kAggRmsWeightHi) * juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, f) / 10000.0f) / 0.678072f); }
@@ -85,7 +85,7 @@ private:
     // light 3-tap smoothing (0.2 / 0.6 / 0.2) of the low-level part (< -95 dB) only: no rectangular steps in the last 25 dB
     static void smoothLow(FineArr& w) noexcept { juce::ignoreUnused(w); }   // DISABLED: applied frame after frame it diffused the base of a tone into a "skirt"; the floor is now cut by the (raised) gate instead
     FineArr workFT{}, workFN{}, fineF{}, fineNF{}, fineTilt{};
-    // Valley bridging (Pro-Q 4 look): the displayed curve is the "tent envelope" E[i] = max_j ( v[j] - kBridgeDbPerBin * |i - j| ).
+    // Valley bridging (the reference look): the displayed curve is the "tent envelope" E[i] = max_j ( v[j] - kBridgeDbPerBin * |i - j| ).
     // Every peak keeps its exact level (E[i] == v[i] at a peak) but its skirts fall only 4.5 dB per bin (bins are 1/93 octave apart, so ~1/24 octave = 19 dB):
     // the valleys between close harmonics are tied together at roughly -25...-35 dB below the neighbouring peaks instead of plunging to the floor.
     // Two O(n) passes (forward / backward). Skipped below -105 dB so the noise gate / floor behaviour is untouched.
@@ -98,7 +98,7 @@ private:
     // above that, where the bins are dense and tones are not resolved anyway, it keeps the full slope.
     static constexpr float kBridgeOnHz = 3500.0f;
     // Low end: a gentle tent (kBridgeLoDbPerCol per column = ~1 dB/col, a column is 1/93 octave) below 100 Hz, fading out to 'off' at 300 Hz. Peaks keep their exact level; the deep random dips of a few
-    // columns (pink noise at lows) are filled and the skirt of a bass note falls gradually towards the left edge, as in Pro-Q 4. Off between 300 Hz and kBridgeOnHz so mid tones stay needle-thin.
+    // columns (pink noise at lows) are filled and the skirt of a bass note falls gradually towards the left edge, as in the reference. Off between 300 Hz and kBridgeOnHz so mid tones stay needle-thin.
     static constexpr float kBridgeLoDbPerCol = 1.6f;
     void buildBridgeSlope() noexcept {
         for (size_t i = 0; i < kFine; ++i) {
@@ -109,39 +109,39 @@ private:
             else bridgeSlope[i] = kBridgeLoDbPerCol * std::pow(1000.0f / kBridgeLoDbPerCol, std::log2(f / 100.0f) / 1.5849625f);
         }
     }
-    // Empirical broadband-noise compensation (calibrated against Pro-Q 4 / SPAN with pink noise): columns that are NOT prominent against their neighbourhood (noise-like) are
+    // Empirical broadband-noise compensation (calibrated against the reference / SPAN with pink noise): columns that are NOT prominent against their neighbourhood (noise-like) are
     // lowered by up to kNoiseCompDb; prominent peaks (tones, harmonics: >= ~10 dB above the local mean power) are untouched. Set to 0 to disable.
-    // Amount: kNoiseCompDb (8 dB) up to 200 Hz, easing (log-frequency) to kNoiseCompHiDb (3 dB) from 8 kHz up: Pro-Q 4 shows a slightly steeper noise slope than a flat compensation gives.
+    // Amount: kNoiseCompDb (8 dB) up to 200 Hz, easing (log-frequency) to kNoiseCompHiDb (3 dB) from 8 kHz up: the reference shows a slightly steeper noise slope than a flat compensation gives.
     static constexpr float kNoiseCompDb = 8.0f, kNoiseCompHiDb = 0.0f; static constexpr int kNoiseCompHalf = 8;
-    // Noise-only smoothing (Pro-Q 4 stays 'creamy' on pink noise even at Resolution = Maximum while its tones stay 3 px sharp): noise-like columns are blended (dB domain, so the calibrated
-    // level does not move) toward the mean of +-kNoiseSmoothHalf neighbours. Asymmetric (Pro-Q 4 look: a calm baseline with 'bubbles' pushing up): columns under the local dB-average (valleys) are pulled up by kNoiseSmoothValley, columns over it (noise peaks) only by kNoiseSmoothPeak. 0 = off, 1 = full. Tones (prominent columns) are untouched.
-    // Low end temporal mean (clip vs Pro-Q 4, kick + bass): a power-domain mean lets a short event (the sweep of a kick through 80 Hz) fill the valley between two low peaks for the whole average,
-    // Pro-Q 4 keeps such valleys deep (up to ~23 dB). Below 150 Hz the main curve is therefore averaged in the dB domain (geometric mean), fading to the power mean at 300 Hz; 0 = off (as before), 1 = full.
-    static constexpr float kLowAttackSlow = 0.0f;   // share of the extra low-frequency attack time (+0..40 ms, up to 74 ms below 150 Hz) that is kept; 1 = as before. Pro-Q 4 reaches the kick peak at 77/105 Hz 7-10 dB higher than ours (clip)
+    // Noise-only smoothing (the reference stays 'creamy' on pink noise even at Resolution = Maximum while its tones stay 3 px sharp): noise-like columns are blended (dB domain, so the calibrated
+    // level does not move) toward the mean of +-kNoiseSmoothHalf neighbours. Asymmetric (the reference look: a calm baseline with 'bubbles' pushing up): columns under the local dB-average (valleys) are pulled up by kNoiseSmoothValley, columns over it (noise peaks) only by kNoiseSmoothPeak. 0 = off, 1 = full. Tones (prominent columns) are untouched.
+    // Low end temporal mean (clip vs the reference, kick + bass): a power-domain mean lets a short event (the sweep of a kick through 80 Hz) fill the valley between two low peaks for the whole average,
+    // the reference keeps such valleys deep (up to ~23 dB). Below 150 Hz the main curve is therefore averaged in the dB domain (geometric mean), fading to the power mean at 300 Hz; 0 = off (as before), 1 = full.
+    static constexpr float kLowAttackSlow = 0.0f;   // share of the extra low-frequency attack time (+0..40 ms, up to 74 ms below 150 Hz) that is kept; 1 = as before. the reference reaches the kick peak at 77/105 Hz 7-10 dB higher than ours (clip)
     static constexpr float kLowDbAvg = 0.5f;
-    static constexpr float kLowEmaExtraMs = 150.0f;   // extra time constant of the main-curve power smoothing (50 ms) below 60 Hz, fading out at 72 Hz: Pro-Q 4 averages longer at the lowest frequencies (a 2 Hz re-triggered 56 Hz bass ripples +-0.7 dB there, ours +-2). 0 = as before
-    static constexpr float kHighCutDb = 2.0f;   // HF trim: 0 dB up to 9 kHz, linear in log-frequency to -2 dB from 15 kHz up (clip 14.12: ours +2..+5 dB over Pro-Q 4 at 12-20 kHz). 0 = off
-    static constexpr float kLowLiftDb = 3.0f;   // level of the main curve below 60 Hz (fading to 0 at 90 Hz): music clip, 3 genres: ours 2.5-3.4 dB under Pro-Q 4 at 25-63 Hz (kick at 56 Hz: -5 dB). 0 = off
-    static constexpr float kLowGapDeadDb = 6.0f;   // dead zone of kLowGapFall: gaps smaller than this are not accelerated, so the ripple of a steady tone is not amplified (Pro-Q 4 56 Hz bass: +-1 dB, ours +-3.5); big drops (kick valley) keep the fast fall. 0 = as before
+    static constexpr float kLowEmaExtraMs = 150.0f;   // extra time constant of the main-curve power smoothing (50 ms) below 60 Hz, fading out at 72 Hz: the reference averages longer at the lowest frequencies (a 2 Hz re-triggered 56 Hz bass ripples +-0.7 dB there, ours +-2). 0 = as before
+    static constexpr float kHighCutDb = 2.0f;   // HF trim: 0 dB up to 9 kHz, linear in log-frequency to -2 dB from 15 kHz up (clip 14.12: ours +2..+5 dB over the reference at 12-20 kHz). 0 = off
+    static constexpr float kLowLiftDb = 3.0f;   // level of the main curve below 60 Hz (fading to 0 at 90 Hz): music clip, 3 genres: ours 2.5-3.4 dB under the reference at 25-63 Hz (kick at 56 Hz: -5 dB). 0 = off
+    static constexpr float kLowGapDeadDb = 6.0f;   // dead zone of kLowGapFall: gaps smaller than this are not accelerated, so the ripple of a steady tone is not amplified (the reference 56 Hz bass: +-1 dB, ours +-3.5); big drops (kick valley) keep the fast fall. 0 = as before
     static constexpr float kLowGapFall = 2.0f;   // 1/s: extra fall of the displayed low end in proportion to the distance to the target (0 = constant dB/s only, as before)
     static constexpr float kLowValleyKeep = 0.3f;   // share of the valley pull-up that is kept for real dips below 120 Hz (1 = as before, lower = deeper valleys between low peaks)
     static constexpr float kLowSmoothOff = 0.0f;   // TEST: share of the frequency smoothing (noiseComp) switched off at <= 150 Hz, fading to none at 300 Hz (level calibration and tone calibration stay). 0 = as before
     static constexpr float kNoiseSmoothValley = 0.95f, kNoiseSmoothValleyBig = 0.7f, kNoiseSmoothGrain = 0.92f, kNoiseSmoothPeak = 0.35f;   // grain (< 2 dB off the local average): removed almost fully; bubbles (>= 5 dB): peaks keep 65 %, valleys 30 % static constexpr int kNoiseSmoothHalf = 9, kNoiseSmoothMax = 40;
-    // Window leakage gate: anything more than kLeakDb below the strongest column within +-kLeakHalf columns is window side-lobe skirt, not signal (Pro-Q 4 shows none): cut to the floor.
-    static constexpr float kLeakDb = 76.0f, kLeakSkirtDbPerCol = 12.0f; static constexpr int kLeakHalf = 48;   // the skirt continues the flank of the peak down to the floor at kLeakSkirtDbPerCol (the needle keeps both flank lines, like Pro-Q 4), instead of stopping
-    // Pure-tone calibration (video measurement vs Pro-Q 4, 1 kHz sine at -16.4 dBFS: Pro-Q 4 peak -16.7 dB, ours -8.7 dB): a column that stands far over the dB-average of +-kLeakHalf columns is an isolated
-    // tone (music never gets there: p99 of the same measure is ~7 dB, max ~18 dB) and is lowered by kPureToneDb; ramp 28 -> 40 dB. The same columns are 'fattened': their neighbours are lifted to (flank - kNeedleFatDb), i.e. a 1-column dilation: equal-level comparison on the 2nd video showed Pro-Q 4's needle 1-2 columns wider at every height (tip 29 Hz vs 12 Hz at -3 dB)
-    // between 200 Hz and 3.5 kHz, because Pro-Q 4's needle body is ~1.2 columns wider than the bare window main lobe (measured at -5 ... -70 dB under the peak).
+    // Window leakage gate: anything more than kLeakDb below the strongest column within +-kLeakHalf columns is window side-lobe skirt, not signal (the reference shows none): cut to the floor.
+    static constexpr float kLeakDb = 76.0f, kLeakSkirtDbPerCol = 12.0f; static constexpr int kLeakHalf = 48;   // the skirt continues the flank of the peak down to the floor at kLeakSkirtDbPerCol (the needle keeps both flank lines, like the reference), instead of stopping
+    // Pure-tone calibration (video measurement vs the reference, 1 kHz sine at -16.4 dBFS: the reference peak -16.7 dB, ours -8.7 dB): a column that stands far over the dB-average of +-kLeakHalf columns is an isolated
+    // tone (music never gets there: p99 of the same measure is ~7 dB, max ~18 dB) and is lowered by kPureToneDb; ramp 28 -> 40 dB. The same columns are 'fattened': their neighbours are lifted to (flank - kNeedleFatDb), i.e. a 1-column dilation: equal-level comparison on the 2nd video showed the reference's needle 1-2 columns wider at every height (tip 29 Hz vs 12 Hz at -3 dB)
+    // between 200 Hz and 3.5 kHz, because the reference's needle body is ~1.2 columns wider than the bare window main lobe (measured at -5 ... -70 dB under the peak).
     static constexpr float kPureToneDb = 8.0f, kPureStartDb = 28.0f, kPureRampDb = 12.0f, kNeedleFatDb = 10.0f, kFatLoHz = 200.0f, kFatHiHz = 3500.0f;
-    // HF grain: Pro-Q 4 pink noise is ~2x rougher than ours above 5 kHz (measured: first-difference deviation 0.29 vs 0.13 at 12-19 kHz), so the smoothing strength fades from 100 % at 4 kHz to (1 - kHfSmoothRelax) at 10 kHz and above.
+    // HF grain: the reference pink noise is ~2x rougher than ours above 5 kHz (measured: first-difference deviation 0.29 vs 0.13 at 12-19 kHz), so the smoothing strength fades from 100 % at 4 kHz to (1 - kHfSmoothRelax) at 10 kHz and above.
     static constexpr float kHfSmoothRelax = 0.55f;
-    // Music lift (video measurement, same music in both analysers: Pro-Q 4 reads 3-4 dB higher in the mids, 6-12 dB higher above 5 kHz, uniformly over peaks AND valleys, while pink noise matches):
+    // Music lift (video measurement, same music in both analysers: the reference reads 3-4 dB higher in the mids, 6-12 dB higher above 5 kHz, uniformly over peaks AND valleys, while pink noise matches):
     // broadband noise is the only thing the 8 dB noise compensation was calibrated for. Programme material is told from stationary noise by the slow modulation of its broadband level (pink noise: std ~0.2 dB,
     // music: ~1-4 dB over a few seconds). musF = 0..1 (smoothstep of that std, 0.35 -> 0.95 dB) scales a frequency profile (dB, anchors log2 of Hz below) added to every non-floor column.
     static constexpr float kMusicModStartDb = 0.35f, kMusicModRangeDb = 0.6f;   // displayed-curve std of the broadband level: pink 0.11 dB, music 1.1-1.4 dB (full lift from ~0.95 dB)   // measured on the displayed curves: pink 0.11 dB, music 1.1-1.4 dB
     static float musicLiftDb(float f, int speed) noexcept {
         static constexpr float mx[11] = { 3.3219f, 6.6439f, 8.2288f, 9.6439f, 11.5507f, 12.2877f, 12.9658f, 13.4252f, 13.6662f, 13.8727f, 14.2877f };   // 10 100 300 800 3k 5k 8k 11k 13k 15k 20k
-        // measured music deficit vs Pro-Q 4 (ours - Pro-Q, 3 clips x 3 speeds): row 0 = Slow, 1 = Medium (old Slow vs Pro-Q Medium), 2 = Fast (old Medium vs Pro-Q Fast). Step of ~3 dB at 13.5-14 kHz in every clip.
+        // measured music deficit vs the reference (ours - the reference, 3 clips x 3 speeds): row 0 = Slow, 1 = Medium (old Slow vs the reference Medium), 2 = Fast (old Medium vs the reference Fast). Step of ~3 dB at 13.5-14 kHz in every clip.
         static constexpr float my[3][11] = { { 0.5f, 0.5f, 0.8f, 1.7f, 1.4f, 2.0f, 2.6f, 3.2f, 3.5f, 6.4f, 6.6f },
                                               { 0.0f, 0.0f, 0.3f, 1.2f, 0.9f, 1.5f, 2.1f, 2.7f, 3.0f, 5.9f, 6.1f },
                                               { 2.5f, 1.7f, 4.2f, 3.2f, 3.7f, 3.0f, 3.7f, 4.0f, 3.9f, 7.2f, 7.8f } };
@@ -163,7 +163,7 @@ private:
         const float m = (float) std::sqrt(std::max(0.0, lbVar)), t = juce::jlimit(0.0f, 1.0f, (m - kMusicModStartDb) / kMusicModRangeDb), tgt = t * t * (3.0f - 2.0f * t);
         musF += (tgt - musF) * (float) (1.0 - std::exp(-dtMs / 600.0));
     }
-    static constexpr float kLowSkirtOn = 0.0f, kLowSkirt0Db = 4.0f, kLowSkirtDbPerHz = 0.8f, kLowSkirtSpanHz = 40.0f;   // low-end skirt: a tone's flanks are held at (tone - 4 dB - 0.8 dB/Hz) within 40 Hz (Pro-Q 4 bass-only clip: 77 Hz sat ~20 dB under the 56 Hz tone, here ~27); full below 300 Hz, none from 600 Hz; 0 = off
+    static constexpr float kLowSkirtOn = 0.0f, kLowSkirt0Db = 4.0f, kLowSkirtDbPerHz = 0.8f, kLowSkirtSpanHz = 40.0f;   // low-end skirt: a tone's flanks are held at (tone - 4 dB - 0.8 dB/Hz) within 40 Hz (the reference bass-only clip: 77 Hz sat ~20 dB under the 56 Hz tone, here ~27); full below 300 Hz, none from 600 Hz; 0 = off
     void lowSkirt(FineArr& a) const noexcept {
         if (kLowSkirtOn <= 0.0f) return;
         const FineArr src = a;
@@ -201,7 +201,7 @@ private:
             const float dev = v - avgDb, t2 = juce::jlimit(0.0f, 1.0f, (dev - 8.0f) / 8.0f), tone2 = t2 * t2 * (3.0f - 2.0f * t2);
             const float sg = juce::jlimit(0.0f, 1.0f, (std::fabs(dev) - 2.0f) / 3.0f), sgs = sg * sg * (3.0f - 2.0f * sg);   // 0 = pixel grain, 1 = a real bubble / dip
             float str = dev < 0.0f ? kNoiseSmoothValley + (kNoiseSmoothValleyBig - kNoiseSmoothValley) * sgs : kNoiseSmoothGrain + (kNoiseSmoothPeak - kNoiseSmoothGrain) * sgs;
-            // Low end: a real dip between two low peaks (kick fundamental vs bass, 55 Hz vs its 110 Hz harmonic) must stay deep. Clip vs Pro-Q 4 (kick + bass test): the valley was ~3.6 dB deep here, ~6.6 dB there.
+            // Low end: a real dip between two low peaks (kick fundamental vs bass, 55 Hz vs its 110 Hz harmonic) must stay deep. Clip vs the reference (kick + bass test): the valley was ~3.6 dB deep here, ~6.6 dB there.
             // Only real dips (sgs) are kept deeper, pixel grain is still smoothed; full effect up to 120 Hz, none from 300 Hz.
             if (dev < 0.0f) str *= 1.0f - (1.0f - kLowValleyKeep) * sgs * juce::jlimit(0.0f, 1.0f, 1.0f - std::log2(std::max(10.0f, fineF[i]) / 120.0f) / 1.3219281f);
             const float hfRelax = 1.0f - kHfSmoothRelax * juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, fineF[i]) / 4000.0f) / 1.3219281f);
@@ -209,8 +209,8 @@ private:
             const float dev48 = v - (float) ((cd[phi] - cd[plo]) / std::max<double>(1.0, (double) (phi - plo)));
             const float tp = juce::jlimit(0.0f, 1.0f, (dev48 - kPureStartDb) / kPureRampDb), pure = tp * tp * (3.0f - 2.0f * tp); pk[i] = pure;
             const float vs = v + (avgDb - v) * str * hfRelax * (0.55f + 0.25f * fl + 0.2f * fh) * (1.0f - tone2) * (1.0f - kLowSmoothOff * (1.0f - fl));   // 55 % strength at <= 150 Hz, 80 % at 300 Hz, full from 800 Hz                                       // only noise-like columns move
-            // Slope shaping measured against Pro-Q 4 on pink noise (Tilt 4.5, Maximum, Slow); raise (dB, negative = more compensation) of noise-like columns at anchors 10 Hz..20 kHz, linear in log-frequency.
-            static constexpr float ax[10] = { 3.3219f, 6.6439f, 7.6439f, 8.2288f, 9.2288f, 9.9658f, 10.9658f, 12.2877f, 13.2877f, 14.2877f }, ay[10] = { 2.0f, 2.2f, 2.7f, 2.2f, 0.9f, 0.1f, -0.5f, -1.8f, -2.0f, -0.6f };   // log2(10, 100, 200, 300, 600, 1k, 2k, 5k, 10k, 20k). Re-measured with the true px/dB of every frame (clip with a resized Pro-Q 4 window): pink was 3 dB low below 300 Hz, ~1 dB at 1-2 kHz and 5-14 kHz, ~2 dB at 17-19 kHz
+            // Slope shaping measured against the reference on pink noise (Tilt 4.5, Maximum, Slow); raise (dB, negative = more compensation) of noise-like columns at anchors 10 Hz..20 kHz, linear in log-frequency.
+            static constexpr float ax[10] = { 3.3219f, 6.6439f, 7.6439f, 8.2288f, 9.2288f, 9.9658f, 10.9658f, 12.2877f, 13.2877f, 14.2877f }, ay[10] = { 2.0f, 2.2f, 2.7f, 2.2f, 0.9f, 0.1f, -0.5f, -1.8f, -2.0f, -0.6f };   // log2(10, 100, 200, 300, 600, 1k, 2k, 5k, 10k, 20k). Re-measured with the true px/dB of every frame (clip with a resized the reference window): pink was 3 dB low below 300 Hz, ~1 dB at 1-2 kHz and 5-14 kHz, ~2 dB at 17-19 kHz
             const float lf = juce::jlimit(ax[0], ax[9], std::log2(std::max(10.0f, fineF[i])));
             float raise = ay[9]; for (int k = 0; k < 9; ++k) if (lf <= ax[k + 1]) { raise = ay[k] + (ay[k + 1] - ay[k]) * (lf - ax[k]) / (ax[k + 1] - ax[k]); break; }
             a[i] = vs - ((kNoiseCompDb + (kNoiseCompHiDb - kNoiseCompDb) * fx) - raise + aggBias(fineF[i]) + speedCompDb) * (1.0f - tone);
@@ -218,7 +218,7 @@ private:
         // pure-tone calibration: the whole needle (flank columns have a smaller dev48 than the peak, so the flag is spread over +-8 columns) drops by kPureToneDb as one piece, no step on the flanks
         { std::array<float, kFine> pm{}; for (size_t i = 0; i < kFine; ++i) if (pk[i] > 0.0f) { const size_t l = i > 8 ? i - 8 : 0, h = std::min(kFine, i + 9); for (size_t k = l; k < h; ++k) pm[k] = std::max(pm[k], pk[i]); }
           // HF comb guard: a resolved harmonic of a dense comb (saw) is flagged 'pure' too (the valleys between harmonics lower the +-48 column average), but unlike a lone sine its neighbours 9-30 columns away are
-          // only a few dB below it. Above 3.5 kHz the pure-tone drop fades out for such columns (sine 10 kHz keeps the full drop; saw 220 plateau at 10-12 kHz no longer dips ~10 dB under Pro-Q 4).
+          // only a few dB below it. Above 3.5 kHz the pure-tone drop fades out for such columns (sine 10 kHz keeps the full drop; saw 220 plateau at 10-12 kHz no longer dips ~10 dB under the reference).
           std::array<float, kFine> iso{}; iso.fill(1.0f);
           for (size_t i = 0; i < kFine; ++i) if (pm[i] > 0.0f && fineF[i] >= kBridgeOnHz && ! cut[i] && a[i] > -100.0f) {
               float ref = -200.0f, nb = -200.0f; const long ii = (long) i;
@@ -245,10 +245,10 @@ private:
         }
     }
     // Resolved-tone handling for stationary tonal programme (a synth saw, an organ, a test tone comb). A column at high frequency covers 10-25 zero-padded bins; its displayed value is a power
-    // mean, which dilutes a single harmonic by 5-8 dB (the 3.5-10 kHz part of a saw sagged ~7 dB under Pro-Q 4). Columns that stand far over their local dB-average are tones: from 2.5 kHz up (full
+    // mean, which dilutes a single harmonic by 5-8 dB (the 3.5-10 kHz part of a saw sagged ~7 dB under the reference). Columns that stand far over their local dB-average are tones: from 2.5 kHz up (full
     // from 5 kHz) they are raised toward the column PEAK (pkDelta), so a harmonic keeps its true height. tone[] (0..1) is also what bridgeValleys uses. Programme material (musF -> 1, calibrated
-    // against Pro-Q 4 separately) is not touched: the weight is scaled by (1 - musF). Noise has no columns 16 dB over its average, so pink / white noise is unchanged (checked offline: 0.00 dB).
-    // pure-tone drop by frequency (log2 interpolation 2k/5k/10k/20k -> 8/5/13.5/13 dB) and leakage-skirt slope (12 dB/col up to 3.5 kHz, rising to 40 dB/col by 8 kHz): measured against Pro-Q 4 on sines at 5k/10k/19k
+    // against the reference separately) is not touched: the weight is scaled by (1 - musF). Noise has no columns 16 dB over its average, so pink / white noise is unchanged (checked offline: 0.00 dB).
+    // pure-tone drop by frequency (log2 interpolation 2k/5k/10k/20k -> 8/5/13.5/13 dB) and leakage-skirt slope (12 dB/col up to 3.5 kHz, rising to 40 dB/col by 8 kHz): measured against the reference on sines at 5k/10k/19k
     static float pureToneDbAt(float f) noexcept { static constexpr float x[4] = { 10.9658f, 12.2877f, 13.2877f, 14.2877f }, y[4] = { 8.0f, 5.0f, 13.5f, 13.0f }; const float l = std::log2(std::max(10.0f, f)); if (l <= x[0]) return y[0]; for (int k = 0; k < 3; ++k) if (l <= x[k + 1]) return y[k] + (y[k + 1] - y[k]) * (l - x[k]) / (x[k + 1] - x[k]); return y[3]; }
     static float skirtDbAt(float f) noexcept { return 12.0f + 28.0f * juce::jlimit(0.0f, 1.0f, std::log2(std::max(10.0f, f) / 3500.0f) / 1.19265f); }
     static float sstep(float t) noexcept { t = juce::jlimit(0.0f, 1.0f, t); return t * t * (3.0f - 2.0f * t); }
@@ -263,11 +263,11 @@ private:
             const size_t slo = i > (size_t) sh ? i - (size_t) sh : 0, shi = std::min(kFine, i + (size_t) sh + 1);
             const float avgDb = (float) ((cd[shi] - cd[slo]) / std::max<double>(1.0, (double) (shi - slo)));
             const float T = sstep((v - avgDb - 8.0f) / 8.0f) * keep; tone[i] = T;
-            a[i] = v + pkDelta[i] * T * sstep(std::log2(f / 2500.0f)) - 3.0f * T * sstep(std::log2(f / 12000.0f) / 0.737f);   // HF: tones above ~12 kHz drop a further 3 dB (no 20 kHz hook; Pro-Q 4 sine 2nd harmonic)
+            a[i] = v + pkDelta[i] * T * sstep(std::log2(f / 2500.0f)) - 3.0f * T * sstep(std::log2(f / 12000.0f) / 0.737f);   // HF: tones above ~12 kHz drop a further 3 dB (no 20 kHz hook; the reference sine 2nd harmonic)
         }
     }
     // Tent envelope with tonal sources: the skirt of a resolved tone falls kBridgeTonalDbPerBin (30 dB/bin) instead of the 4.5 dB/bin that ties noisy valleys together, and a tonal peak gets a flat top of
-    // +-1 bin (a needle ~3 px wide, as in Pro-Q 4). Harmonics 4 bins apart or closer therefore fuse into a plateau (Pro-Q 4 does the same from ~5 px), wider ones keep deep valleys down to the floor.
+    // +-1 bin (a needle ~3 px wide, as in the reference). Harmonics 4 bins apart or closer therefore fuse into a plateau (the reference does the same from ~5 px), wider ones keep deep valleys down to the floor.
     static constexpr float kBridgeTonalDbPerBin = 30.0f;
     void bridgeValleys(FineArr& a, const std::array<float, kFine>* tone = nullptr) const noexcept {
         std::array<float, kFine> e{}, w{};
@@ -353,7 +353,7 @@ private:
         for (int pass = 0; pass < 2; ++pass) {
             const Arr& src = pass == 0 ? raw : a; Arr& dst = pass == 0 ? a : out;
             for (int i = 0; i < (int) kBins; ++i) {
-                const int r = i < 75 ? 4 : 2;   // crisper peaks (Pro-Q 4 medium resolution)
+                const int r = i < 75 ? 4 : 2;   // crisper peaks (the reference medium resolution)
                 const float* w = r == 4 ? lut.g4.data() : lut.g2.data();
                 float ws = 0, vs = 0;
                 for (int k = -r; k <= r; ++k) { const int idx = juce::jlimit(0, (int) kBins - 1, i + k); vs += src[(size_t) idx] * w[k + r]; ws += w[k + r]; }
@@ -406,7 +406,7 @@ private:
         }
     }
 
-    // Pro-Q 4 draws the spectrum right up to Nyquist (24 kHz at 48 kHz) and only there drops to the floor, in a ~2 px slanted edge, not a vertical wall at 20 kHz.
+    // the reference draws the spectrum right up to Nyquist (24 kHz at 48 kHz) and only there drops to the floor, in a ~2 px slanted edge, not a vertical wall at 20 kHz.
     // Columns above Nyquist carry no data: from the last real column the curve falls ~95 dB over 3.5 % of the frequency, then sits on the floor. 96 kHz sessions never get there (view ends at 30 kHz).
     void nyquistCut(FineArr& a, double sr) const noexcept {
         const float nyq = (float) (0.5 * sr), w = nyq * 0.035f;
@@ -448,19 +448,19 @@ private:
             for (size_t i = 0; i < kBins; ++i) { self.transDb[i] = fin(self.transDb[i], -70.0f); self.tonalDb[i] = fin(self.tonalDb[i], -70.0f); self.combinedDb[i] = fin(self.combinedDb[i], -72.0f); }
             const bool fr = frozen.load(std::memory_order_relaxed);
             // Time-based ballistics (independent of the ~33 ms loop / throttled 90 ms): one-pole smoothing with time constants in ms,
-            // slow & rounded like Pro-Q 4. coef = 1 - exp(-dt / tau).
+            // slow & rounded like the reference. coef = 1 - exp(-dt / tau).
             const double dtMs = lastRunMs > 0.0 ? juce::jlimit(5.0, 250.0, now - lastRunMs) : 33.0; lastRunMs = now;
             auto coef = [dtMs](double tau) { return (float) (1.0 - std::exp(-dtMs / tau)); };
-            // Speed remap (music clips vs Pro-Q 4: the old Slow / Medium / Fast behaved like Pro-Q 4's Medium / Fast / Very Fast): Medium = the old Slow, Fast = the old Medium, and the new Slow is ~1.6x slower than the old Slow (Pro-Q 4 Slow).
+            // Speed remap (music clips vs the reference: the old Slow / Medium / Fast behaved like the reference's Medium / Fast / Very Fast): Medium = the old Slow, Fast = the old Medium, and the new Slow is ~1.6x slower than the old Slow (the reference Slow).
             static constexpr double kRiseTau[3] = { 480.0, 300.0, 170.0 }, kFallTau[3] = { 2400.0, 1500.0, 900.0 }, kPullTau[3] = { 4200.0, 2600.0, 1600.0 };
             const float rise = coef(kRiseTau[speed]), fall = coef(kFallTau[speed]);
             curSpeed = speed;
-            speedCompDb = speed == 2 ? 0.6f : 0.0f;   // Fast (= old Medium): pink ~0.6 dB over Pro-Q 4 (old Fast measured +1.2, old Slow 0)
-            // fine (displayed) curve only: fast attack, quicker fall so valleys between harmonics drop promptly (Pro-Q 4-like)
-            // Pro-Q 4 style ballistics: near-instant attack, then a LINEAR fall in dB per second (Slow / Medium / Fast = 10 / 20 / 40 dB/s)
-            static constexpr float kDecayDbPerSec[3] = { 11.0f, 18.5f, 34.0f };   // new Slow / Medium (= old Slow) / Fast (= old Medium); Pro-Q 4 Slow falls ~0.6x as fast as its Medium (median fall 5.9 vs 9.4-10 dB/s on the same kind of music)   // Medium = 34 dB/s: the spectrum is gone ~2 s after the signal stops (Pro-Q 4)
+            speedCompDb = speed == 2 ? 0.6f : 0.0f;   // Fast (= old Medium): pink ~0.6 dB over the reference (old Fast measured +1.2, old Slow 0)
+            // fine (displayed) curve only: fast attack, quicker fall so valleys between harmonics drop promptly (reference-like)
+            // reference style ballistics: near-instant attack, then a LINEAR fall in dB per second (Slow / Medium / Fast = 10 / 20 / 40 dB/s)
+            static constexpr float kDecayDbPerSec[3] = { 11.0f, 18.5f, 34.0f };   // new Slow / Medium (= old Slow) / Fast (= old Medium); the reference Slow falls ~0.6x as fast as its Medium (median fall 5.9 vs 9.4-10 dB/s on the same kind of music)   // Medium = 34 dB/s: the spectrum is gone ~2 s after the signal stops (the reference)
             const float dtSec = (float) (dtMs * 0.001), decDb = kDecayDbPerSec[speed] * dtSec;
-            std::array<float, kFine> riseTab{};   // attack tau per column: 34 ms from 1 kHz up, easing to 74 ms at <= 150 Hz (Pro-Q 4 does not throw thin spikes up at the lows)
+            std::array<float, kFine> riseTab{};   // attack tau per column: 34 ms from 1 kHz up, easing to 74 ms at <= 150 Hz (the reference does not throw thin spikes up at the lows)
             for (size_t i = 0; i < kFine; ++i) riseTab[i] = coef((speed == 0 ? 1.4 : 1.0) * (34.0 + kLowAttackSlow * 40.0 * (double) juce::jlimit(0.0f, 1.0f, std::log2(1000.0f / std::max(10.0f, fineF[i])) / 2.7369656f)));   // attack: one-pole, tau 30 ms (faster than the release: peaks form quickly, then fall slowly): peaks rise quickly but smoothly, no nervous per-frame jumps
             constexpr float kPeakHoldSec = 1.8f, kPeakFallDbPerSec = 20.0f;
             const float pull = coef(kPullTau[speed]);   // long, smooth fade towards the floor when the signal stops
@@ -493,7 +493,7 @@ private:
                     // always the single 8192-point Blackman-Harris analysis (no window switching); right after a gap the missing
                     // part of the window is simply zero for the first ~100 ms
                     FineArr dT{}, dN{}; fineSpectrumHi(histA, ft, self.sampleRate, &dT); fineSpectrumHi(histB, fn, self.sampleRate, &dN);
-                    // Average in the POWER domain over ~130 ms (Pro-Q style): stable harmonics are untouched, while the random bin-to-bin
+                    // Average in the POWER domain over ~130 ms (reference style): stable harmonics are untouched, while the random bin-to-bin
                     // fluctuations of noise-like regions (Rayleigh dips / spikes of a single FFT frame) collapse onto their mean level.
                     {
                         const float a = avgInit ? coef(130.0) : 1.0f; avgInit = true;
@@ -508,7 +508,7 @@ private:
                         for (size_t i = 0; i < kFine; ++i) {
                             const float t = fin(tg[i], -124.0f), cur = fin(w[i], -124.0f);
                             // Low end: besides the constant fall (dB/s) the display also falls in proportion to the distance still to cover, so a column that the signal has left (the kick sweep through 80 Hz between two
-                            // hits) drops fast at first and slows near the target, like Pro-Q 4 (clip: its valley swings 5 <-> 22 dB with the kick, ours only 7 <-> 10). Full effect up to 200 Hz, none from 600 Hz.
+                            // hits) drops fast at first and slows near the target, like the reference (clip: its valley swings 5 <-> 22 dB with the kick, ours only 7 <-> 10). Full effect up to 200 Hz, none from 600 Hz.
                             const float lwF = kLowGapFall * juce::jlimit(0.0f, 1.0f, 1.0f - std::log2(std::max(10.0f, fineF[i]) / 200.0f) / 1.5849625f);
                             const float fallStep = decDb * decayFactor(cur) + (cur > t + kLowGapDeadDb ? lwF * (cur - t - kLowGapDeadDb) * dtSec : 0.0f);
                             w[i] = juce::jlimit(-130.0f, 20.0f, t > cur ? cur + (t - cur) * riseTab[i] : std::max(t, cur - fallStep));

@@ -12,7 +12,7 @@ namespace fidiu::ui {
 
 inline Palette& pal() { static Palette p = makePalette(kDefaultThemeIndex); return p; }
 
-// ---- Knob drag feel (measured on Pro-Q 4): frequency / Q style (log) parameters move 0.035 octave per pixel, a gain knob moves (display range / 214) dB per pixel
+// ---- Knob drag feel (measured on the reference): frequency / Q style (log) parameters move 0.035 octave per pixel, a gain knob moves (display range / 214) dB per pixel
 // (0.014 dB per pixel on the 3 dB scale), every other parameter takes 285 px for its full travel; Shift = 6 x finer.
 inline std::atomic<float> gDisplayRange{ 12.0f };   // the EQ display range in dB, set by the plot on every tick (read by the gain knobs)
 constexpr float kDragOctPerPx = 0.035f, kDragNormPx = 285.0f, kDragGainPx = 214.0f, kDragFine = 1.0f / 6.0f;
@@ -479,7 +479,7 @@ public:
     void paint(juce::Graphics& g) override {
         const auto& p = pal(); auto r = getLocalBounds().toFloat().reduced(0.5f);
         g.setOpacity(alpha);
-        g.setColour(frostedBase(p.light, p.panel2).withAlpha(alpha)); g.fillRoundedRectangle(r, 8.0f);   // opaque: it covers the label under the control, like Pro-Q
+        g.setColour(frostedBase(p.light, p.panel2).withAlpha(alpha)); g.fillRoundedRectangle(r, 8.0f);   // opaque: it covers the label under the control, like the reference
         g.setColour((p.light ? juce::Colours::black : juce::Colours::white).withAlpha(0.16f * alpha)); g.drawRoundedRectangle(r, 8.0f, 1.0f);
         g.setColour(p.text.withAlpha(alpha)); g.setFont(uiBold(11.0f)); g.drawText(title, r.removeFromTop(r.getHeight() * 0.5f).withTrimmedTop(3.0f), juce::Justification::centred, false);
         g.setColour(p.amber.withAlpha(alpha)); g.setFont(mono(11.5f)); g.drawText(value, r.withTrimmedBottom(2.0f), juce::Justification::centred, false);

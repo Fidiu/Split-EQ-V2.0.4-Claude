@@ -10,7 +10,7 @@ void FidiuSplitEQAudioProcessorEditor::Meters::tick() {
     for (int i = 0; i < 4; ++i) {
         const float db = juce::Decibels::gainToDecibels(in[i], -130.0f);
         const float dt = (float) juce::jlimit(0.0, 100.0, now - lastTick) * 0.001f;   // time-based ballistics, independent of the timer rate
-        v[i] = db > v[i] ? db : juce::jmax(db, v[i] - 20.0f * dt);   // instant attack, linear 20 dB/s release (Pro-Q 4)
+        v[i] = db > v[i] ? db : juce::jmax(db, v[i] - 20.0f * dt);   // instant attack, linear 20 dB/s release (the reference)
         if (db >= hold[i]) { hold[i] = db; t[i] = now; }
         else if (now - t[i] > 1800.0) hold[i] = juce::jmax(v[i], hold[i] - 20.0f * dt);          // peak hold frozen 1.8 s, then 20 dB/s
     }
@@ -19,7 +19,7 @@ void FidiuSplitEQAudioProcessorEditor::Meters::tick() {
 }
 void FidiuSplitEQAudioProcessorEditor::Meters::paint(juce::Graphics& g) {
     fidiu::ui::pp::Scope _pp(fidiu::ui::pp::Meters);
-    // same dB axis as the analyzer (0 dB at 2% .. -120 dB at 93.6% of the plot area, like Pro-Q)
+    // same dB axis as the analyzer (0 dB at 2% .. -120 dB at 93.6% of the plot area, like the reference)
     // Same mapping as PlotComponent::yS (0 dB at 2%, 0.916 of the height per 120 dB) but the bars run on to the very bottom of the plot area
     // (~ -128 dB, a hair below -120 and the -130 floor), i.e. just above the bottom bar with the resize button.
     const auto& pl = pal(); const float w = (float) getWidth();
@@ -112,7 +112,7 @@ void FidiuSplitEQAudioProcessorEditor::updateGl() {
 namespace { std::atomic<int> sGlOwners { 0 }; }   // trivially destructible: safe at DLL unload
 
 // JUCE 8 has no JUCE_DIRECT2D switch: Component::createNewPeer() builds every Windows peer with rendering engine 1 (Direct2D / DXGI swap chain). Next to another plug-in's
-// GPU context in the same host process (FabFilter Pro-Q 4 in FL Studio) that DXGI path crashed inside dxgi.dll even in CPU mode, so the peer is switched to engine 0
+// GPU context in the same host process (the reference plugin in FL Studio) that DXGI path crashed inside dxgi.dll even in CPU mode, so the peer is switched to engine 0
 // (the classic GDI software renderer, no DXGI) as soon as it exists, and again whenever the peer is re-created.
 void FidiuSplitEQAudioProcessorEditor::forceSoftwareRenderer() {
     if (auto* pe = getPeer()) if (pe->getCurrentRenderingEngine() != 0) pe->setCurrentRenderingEngine(0);
@@ -121,7 +121,7 @@ void FidiuSplitEQAudioProcessorEditor::forceSoftwareRenderer() {
 void FidiuSplitEQAudioProcessorEditor::attachGl() {
     if (glContext.isAttached() || building || isShuttingDown.load(std::memory_order_acquire)) return;
     // Only ONE OpenGL context per plugin DLL at a time: a second editor (floating peer window) renders on the CPU, which keeps the
-    // number of GL contexts living in the host process (next to FabFilter's, the DAW's own...) to the strict minimum.
+    // number of GL contexts living in the host process (next to the reference plugin's, the DAW's own...) to the strict minimum.
     if (sGlOwners.load() > 0) return;
     sGlOwners.fetch_add(1); glToken = true;
     GlGuard::arm();
@@ -198,7 +198,7 @@ juce::String FidiuSplitEQAudioProcessorEditor::sourceLabel() const {
     return s;
 }
 juce::String FidiuSplitEQAudioProcessorEditor::analyzerLabel() const {
-    auto& pr = prefs(); juce::String s;   // active sources joined like Pro-Q 4: Pre+Post+SC
+    auto& pr = prefs(); juce::String s;   // active sources joined like the reference: Pre+Post+SC
     if (pr.anPre) s << "Pre"; if (pr.anPost) s << (s.isEmpty() ? "" : "+") << "Post"; if (pr.anSC) s << (s.isEmpty() ? "" : "+") << "SC";
     return s.isEmpty() ? tr("Off", "Oprit") : s;
 }
@@ -405,7 +405,7 @@ void FidiuSplitEQAudioProcessorEditor::resized() {
         if (std::abs(ns - scale) > 1e-4f) { scale = ns; constrainer.setMinimumSize((int) std::ceil((float) kMinW * scale), (int) std::ceil((float) kMinH * scale)); } }
     rootW = juce::jmax(1, (int) std::ceil((float) getWidth() / scale)); rootH = juce::jmax(1, (int) std::ceil((float) getHeight() / scale));
     lastResizeMs = juce::Time::getMillisecondCounterHiRes(); resizeMouse = juce::Desktop::getInstance().getMainMouseSource().getScreenPosition();
-    if (pop && popKind != 1) closePop(false);   // (the Analyzer window is only re-placed) popups keep their pixel size and are re-opened by the user (Pro-Q 4 does the same)
+    if (pop && popKind != 1) closePop(false);   // (the Analyzer window is only re-placed) popups keep their pixel size and are re-opened by the user (the reference does the same)
     if (plot) { plot->suppressHover = true; plot->suppressPos = resizeMouse; plot->exitTempGrab(); }
     root->setBounds(0, 0, rootW, rootH); root->setTransform(scale == 1.0f ? juce::AffineTransform() : juce::AffineTransform::scale(scale));
     fidiu::ui::gUiScale.store(scale, std::memory_order_relaxed);   // menus + tooltips (unscaled editor children) follow the interface scale
@@ -432,7 +432,7 @@ void FidiuSplitEQAudioProcessorEditor::layoutRoot() {
     chipsRight = x; updateSoloChip();
     // the range selector takes the place of the top gain label (+R): same row as the analyzer "0 dB" label and the +R line, in the orange label column
     { const int zeroY = pb.getY() + (int) std::round(plot->specZeroY()); bRange.setBounds(pb.getRight() - 28 - 54, zeroY - 11, 54, 22); }
-    // Sketch and Piano sit on the frequency-label row (bottom strip of the plot, label centre = bottom - 13), left of the "20" label: off the graph, Pro-Q 4 style
+    // Sketch and Piano sit on the frequency-label row (bottom strip of the plot, label centre = bottom - 13), left of the "20" label: off the graph, reference style
     { const int iy = pb.getBottom() - 13 - 11; bSketch.setBounds(pb.getX() + 4, iy - 26, 24, 22); bPiano.setBounds(pb.getX() + 4, iy, 24, 22); }   // Sketch above, Piano on the old Sketch spot, both left-aligned
     if (instOverlay) instOverlay->setBounds(pb.getX() + 14, pb.getBottom() - InstanceOverlay::kH - 12, pb.getWidth() - 28, InstanceOverlay::kH);
 }
@@ -499,7 +499,7 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
     if (tgt < 0) tgt = plot->bubbleCandidate();
     if (tgt < 0 && plot->createdBand >= 0 && now - plot->createdAt < 2000.0) tgt = plot->createdBand;
     if (tgt >= 0 && !plot->isPlaced(tgt)) tgt = -1;
-    if (bubble->band >= 0 && ! plot->isPlaced(bubble->band)) {   // band deleted: the bubble never lingers on an empty position (Pro-Q 4 closes it at once)
+    if (bubble->band >= 0 && ! plot->isPlaced(bubble->band)) {   // band deleted: the bubble never lingers on an empty position (the reference closes it at once)
         bubble->cancelInteraction(); bubble->band = -1; bubble->wantShown = false; bubbleSeen = 0.0; bubbleBandShown = -1;
         bubble->setAlpha(0.0f); bubble->setVisible(false); plot->bubbleShown = false; plot->bubbleZone = {};
         if (tgt < 0) { bubble->tick(); return; }
@@ -507,9 +507,9 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
     if (bubbleHide) { if (!fidiu::ui::isMenuOpen() && popKind != 7 && !fidiu::ui::menuClosedWithin(300.0)) bubbleHide = false; else { tgt = -1; bubbleSeen = 0.0; } }
     if (tgt >= 0) { bubble->band = tgt; bubbleSeen = now; bubble->stream = plot->bubbleStream(tgt); }   // the Gain row follows the node under the cursor (Transient / Tonal / combined)
     else if (!bubbleHide && (bubble->isMouseOver(true) || plot->inBubbleZone() || bubble->busy() || juce::Component::getCurrentlyModalComponent() != nullptr)) bubbleSeen = now;
-    // never next to the band panel for the same band (Pro-Q style: the panel replaces the bubble for the selected band)
+    // never next to the band panel for the same band (reference style: the panel replaces the bubble for the selected band)
     const bool panelCovers = false;   // the bubble shows on hover whether or not the inspector is open (the placement below keeps it off the inspector)
-    const bool plotDrag = plot->dragBand() >= 0;   // Pro-Q 4: the bubble stays and follows the node (live values) while it is dragged
+    const bool plotDrag = plot->dragBand() >= 0;   // the reference: the bubble stays and follows the node (live values) while it is dragged
     const bool grabNow = plot->grabOn();           // Spectrum Grab: the bubble fades out slowly
     bubble->wantShown = bubble->band >= 0 && !bubbleHide && (now - bubbleSeen) < 2000.0 && !pop && !panelCovers && !grabNow;
     bubble->slowFade = grabNow;
@@ -574,7 +574,7 @@ void FidiuSplitEQAudioProcessorEditor::layoutPanel() {
     if (!plot->hasSelection()) { if (panel->isVisible() && !panelFx.isClosing()) panelFx.hide(); return; }
     const int h = panel->wantedHeight(), w = panel->wantedWidth(); const auto pb = plot->getBounds();
     constexpr int kPad = BandPanel::kPad;   // the component carries a transparent margin around the silhouette (soft shadow)
-    // Like Pro-Q 4: when the plot gets too small the inspector simply disappears (and comes back when there is room again, with hysteresis)
+    // Like the reference: when the plot gets too small the inspector simply disappears (and comes back when there is room again, with hysteresis)
     const float cx = (float) pb.getX() + plot->xCentre(plot->sel);
     // The inspector is anchored under the range: the -R dB line of the vertical scale sits above it, so a node never has to enter it and the panel never jumps. Only X follows the node.
     const int sw = w - 2 * kPad - 2;   // width of the silhouette
@@ -597,9 +597,9 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
     if (pop) PopCard::paintShadow(g, pop->getBounds(), 16, pop->getAlpha(), shadowPop);   // painted, not a native shadow window
     if (popOut) PopCard::paintShadow(g, popOut->getBounds(), 16, popOut->getAlpha(), shadowOut);
     // top bar
-    // Pro-Q style floating header: no bar, controls sit directly on the page; the brand hangs from the top as a plate.
+    // reference style floating header: no bar, controls sit directly on the page; the brand hangs from the top as a plate.
     juce::ColourGradient tg(p.page.withAlpha(0.0f), 0, (float) kTop - 10, p.page.withAlpha(0.0f), 0, (float) kTop, false); juce::ignoreUnused(tg);
-    {   // Pro-Q 4 style header and footer strips: slightly lifted, with a fine edge line towards the plot
+    {   // reference style header and footer strips: slightly lifted, with a fine edge line towards the plot
         if (plot) plot->paintHeaderBackground(g, (float) kTop, (float) rootW, juce::Rectangle<float>((float) (rootW - kRail), (float) kTop, (float) kRail, (float) (rootH - kTop - kBottom)), juce::Rectangle<float>(0.0f, (float) (rootH - kBottom), (float) rootW, (float) kBottom));   // the plot's background continues up under the toolbar and to the right under the meter column (no seam)
         if (plot) plot->drawHeaderGrid(g, (float) kTop);   // graph divisions continue under the toolbar (drawn over the extended background)
         // bottom bar: the plot's background carries on underneath (painted above, no lifted strip and no edge line)
@@ -626,7 +626,7 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
     g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("by Fidiu Audio", 56, 28, 110, 14, juce::Justification::centredLeft);
     // coral dot on the Analyzer button: the GPU is wanted but not running (details in Analyzer > Render)
     if (plot && prefs().gpu && ! plot->glActive.load() && (glGaveUp || gl->failed.load())) { g.setColour(p.coral); g.fillEllipse((float) bbAn.getRight() - 9.0f, (float) bbAn.getY() + 3.0f, 6.0f, 6.0f); }
-    // bottom bar: frequency / dB under the mouse (Pro-Q 4 style), between "All bands" and the instance name
+    // bottom bar: frequency / dB under the mouse (reference style), between "All bands" and the instance name
     if (plot && ! hoverTxt.isEmpty()) { const int x0 = bbBands.getRight() + 12, x1 = bbInst.getX() - 12; if (x1 > x0 + 80) { g.setColour(p.text); g.setFont(mono(11.5f)); g.drawText(hoverTxt, x0, bbBands.getY(), x1 - x0, 30, juce::Justification::centredLeft); } }
     // A/B highlight handled by the buttons; hint line over the plot
     if (plot) {
@@ -690,7 +690,7 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
 }
 
 // ------------------------------------------------------------------------------------------------ popovers
-// Several plugins (ours, FabFilter Pro-Q / Pro-C / Pro-L / Pro-MB...) share one host process but not one JUCE instance, so JUCE cannot tell us that
+// Several plugins (ours, the reference plugin / Pro-C / Pro-L / Pro-MB...) share one host process but not one JUCE instance, so JUCE cannot tell us that
 // a foreign window took the focus. We watch our own peers instead: if none of them owns the keyboard focus for >300 ms after one did,
 // someone else has it and every transient UI (menus, popovers, drags, host change-gestures) is cancelled cleanly.
 void FidiuSplitEQAudioProcessorEditor::watchFocus(double now) {
@@ -710,7 +710,7 @@ void FidiuSplitEQAudioProcessorEditor::cancelTransientUi() {
     const juce::ScopedValueSetter<bool> guard(building, true);     // nothing below may re-enter timers / commits
     juce::PopupMenu::dismissAllActiveMenus();
     if (popKind != 1 && !(popKind == 5 && proc.profOn.load())) closePop();   // the Analyzer window also survives a focus change (clicks in the DAW or in other windows); so does Help > About (diagnostics), to measure the unfocused state
-    if (glContext.isAttached()) { glSuspended = true; detachGl(); }   // leave the GPU to the window that has the focus (e.g. Pro-Q 4)
+    if (glContext.isAttached()) { glSuspended = true; detachGl(); }   // leave the GPU to the window that has the focus (e.g. the reference)
     if (plot) plot->cancelInteraction();
     if (bubble) bubble->cancelInteraction();
     if (panel) panel->cancelInteraction();

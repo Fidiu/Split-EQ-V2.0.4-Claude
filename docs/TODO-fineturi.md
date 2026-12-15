@@ -3,10 +3,10 @@
 
 ## 1. Analyzer — fineturi vizuale (doar `SpectrumAnalyzer.h`, constantele sunt în clasă)
 - [ ] Verificat în FL: acul de 1 kHz fără „piciorușe" la −100…−120 dB după mutarea porții de scurgere (`kLeakDb` 85; dacă rămân urme → 80).
-- [ ] Zgomot roz vs Pro-Q 4: netezire acum `kNoiseSmoothHalf=9`, `kNoiseSmooth=0.95` (prea lin → 7; mai lin → 12).
+- [ ] Zgomot roz vs referința: netezire acum `kNoiseSmoothHalf=9`, `kNoiseSmooth=0.95` (prea lin → 7; mai lin → 12).
 - [ ] Nivel zgomot la înalte: `kNoiseCompHiDb=-4` (prea sus → −2). Compară la 5k / 10k / 20k.
 - [ ] Salt/vârf la marginea dreaptă (20 kHz) pe curba de zgomot — de verificat dacă mai apare.
-- [ ] Comparație cu Speed = Slow la ambele (Pro-Q 4 era pe Slow în teste; decay `{20,34,70}` dB/s).
+- [ ] Comparație cu Speed = Slow la ambele (referința era pe Slow în teste; decay `{20,34,70}` dB/s).
 - [ ] Opțional: `kBridgeOnHz` / pantă mai abruptă pentru valea dintre armonici fără a lărgi acele.
 - [ ] Opțional: Pre/Post EMA mai lung (încetinește atacul de 50 ms).
 
@@ -24,10 +24,10 @@
 - [ ] **Masking**: afișare și comportament cu sursă SC; coerență cu curba Pre/Post.
 - [ ] **Freeze** și **Peak hold**: oprirea/reluarea corectă, interacțiunea cu Speed.
 - [ ] **Spectrum Grab**: hold ~420 ms, deformarea live, fără activare accidentală lângă meniuri.
-- [ ] **Tilt** (reglaj 0…): corespondența cu Pro-Q 4 la valori ≠ 4,5 dB/oct.
+- [ ] **Tilt** (reglaj 0…): corespondența cu referință la valori ≠ 4,5 dB/oct.
 - [ ] **Transient / Tonal split** cu Linear / Natural / Zero latency: curbe T/N în analyzer.
 - [ ] Salvare/încărcare proiect cu analyzer setat (Speed, Tilt, Pre/Post) — se restaurează?
-- [ ] Stabilitate: două instanțe + Pro-Q 4, schimbare rată de eșantionare, închidere/deschidere editor repetată.
+- [ ] Stabilitate: două instanțe + referința, schimbare rată de eșantionare, închidere/deschidere editor repetată.
 
 ## 3b. Help (pop-up „Help" din bara de sus) — de actualizat la fiecare schimbare
 Pop-up-ul se deschide din `PluginEditor.cpp` (`bHelp` → `showPop(5)` → `HelpPop`); conținutul e în definiția `HelpPop` (regăsește-o cu `grep -rn "struct HelpPop" Source`). Textele sunt bilingve (`tr("EN", "RO")`) — ține ambele limbi la zi.
@@ -53,45 +53,45 @@ După fiecare lot de modificări, verifică și actualizează:
 - [x] Analyzer: `kNoiseSmooth` 0.95→0.8, prag ton `dev-8/8` (≥16 dB = ton), fereastră joase `3000/f` (max ±40) pentru adânciturile de ~200 Hz.
 - [x] Sinus: flancurile acului ajung acum până la podea (continuare a flancului cu 16 dB/coloană în loc de tăiere la −130), `kLeakSkirtDbPerCol`. GPU: punctele plotate sunt limitate la baseline (nicio umplere sub grafic).
 - NOTĂ DEPLOY: modificările GPU sunt în `PlotComponent.h`; dacă pe GitHub se urcă doar `SpectrumAnalyzer.h`, linia de jos pe GPU rămâne. Urcă ambele fișiere (sau tot zip-ul).
-- [x] Aspect Pro-Q 4 „bule care împing linia în sus": netezire asimetrică (`kNoiseSmoothValley` 0.95 / `kNoiseSmoothPeak` 0.5) + atac afișaj 50→30 ms (`riseI`). Release neschimbat. Dacă vârfurile par prea nervoase: `riseI` înapoi la 40–50.
+- [x] Aspect referința „bule care împing linia în sus": netezire asimetrică (`kNoiseSmoothValley` 0.95 / `kNoiseSmoothPeak` 0.5) + atac afișaj 50→30 ms (`riseI`). Release neschimbat. Dacă vârfurile par prea nervoase: `riseI` înapoi la 40–50.
 - [x] Detaliu la joase / joase-medii: fereastră de netezire `1500/f` (min 6 coloane la ≤300 Hz → 9 la ≥800 Hz, max 40) și intensitate 80 % sub 300 Hz. Dacă 200–500 Hz mai are nevoie de detaliu: coboară `6.0f` din `6.0f + 3.0f * fh`; dacă sub 200 Hz e prea zimțat: urcă `1500.0f`.
 - [x] Înalte (≥10–16 kHz) pe muzică: agregarea coloanelor multi-bin trece treptat de la RMS pur la 35 % RMS + 65 % maxim (`kAggRmsWeightHi`, `aggRmsWeight`), cu compensarea zgomotului (`aggBias`) ca pink noise să rămână neschimbat. Dacă muzica la HF e prea sus: urcă `kAggRmsWeightHi` (spre 0.6); prea jos: coboară-l (spre 0.2). Dacă pink noise la HF s-a mișcat: ajustează ancorele `ay[]` (5k–20k).
 - [x] Joase (<200 Hz): fereastră `700/f` (max 24), intensitate 55 % sub 150 Hz → 80 % la 300 Hz → 100 % de la 800 Hz, ca să se distingă fundamentala unui kick de a unui bas. Mai mult detaliu: coboară `700.0f`; mai rotund: urcă-l.
 - [x] Runda 15:09: baza acului (skirt 16→6 dB/coloană, `kLeakSkirtDbPerCol`); joase: bridging blând sub 100 Hz (`kBridgeLoDbPerCol` 1.6 dB/col, dispare spre 300 Hz); atac mai lent la joase (30 ms ≥1 kHz → 70 ms ≤150 Hz, `riseTab`); înalte: `kAggRmsWeightHi` 0.35→0.2 + puțin mai puțină netezire peste 6–12 kHz. Dacă joasele sunt prea „umflate": `kBridgeLoDbPerCol` spre 2.5; prea zimțate: spre 1.0.
-- [x] Runda video (4 clipuri, 15:31): măsurat pe cadre — Pro-Q 4 are linie de bază mai netedă și vârfuri mai înalte (p95 +2.6 dB vs +1.7 la noi), noi aveam zgomot fin pe tot spectrul (|d2| 0.19 vs 0.14 dB/col pe pink noise); atac Pro-Q ~2.1 dB/cadru vs 2.4 la noi, release median Pro-Q 0.70 vs 0.88 la noi. Aplicat: netezire în funcție de mărimea abaterii (zgomot fin <2 dB eliminat aproape complet, „bule" ≥5 dB păstrate 65 %; `kNoiseSmoothGrain/Peak/Valley/ValleyBig`), baza acului: `kLeakDb` 85→76. De decis după test: release ceva mai lent (Pro-Q ~20 % mai lent) și atac ~15 % mai lent.
+- [x] Runda video (4 clipuri, 15:31): măsurat pe cadre — referința are linie de bază mai netedă și vârfuri mai înalte (p95 +2.6 dB vs +1.7 la noi), noi aveam zgomot fin pe tot spectrul (|d2| 0.19 vs 0.14 dB/col pe pink noise); atac referința ~2.1 dB/cadru vs 2.4 la noi, release median referința 0.70 vs 0.88 la noi. Aplicat: netezire în funcție de mărimea abaterii (zgomot fin <2 dB eliminat aproape complet, „bule" ≥5 dB păstrate 65 %; `kNoiseSmoothGrain/Peak/Valley/ValleyBig`), baza acului: `kLeakDb` 85→76. De decis după test: release ceva mai lent (referința ~20 % mai lent) și atac ~15 % mai lent.
 - [x] Dinamică (ambele pe Slow, măsurat din clipuri): release Slow 20→18.5 dB/s, atac 30→34 ms (HF) / 74 ms (LF). Diferențele măsurate au fost mici (release ~9 %, atac ~15 %), în marja de eroare a măsurătorii din video.
 - 2026-12-08 UI: tab 'Analyzer Pre+Post+SC' (label include SC, latime fixa pt cel mai lung text); fereastra Analyzer se inchide doar cu tabul Analyzer sau tabul instanta din stanga. Help EN+RO actualizat. (PluginEditor.cpp, Popovers2.h editate la cererea explicita a utilizatorului)
 
 ## Log 2026-12-08 (măsurători pe 3 clipuri: muzică / pink / sinus 1 kHz, Slow, Pre+Post+SC)
-- Sinus 1 kHz (-16.4 dBFS): Pro-Q 4 vârf -16.7 dB, al nostru -8.7 -> `kPureToneDb=8` (coboară ac izolat, dev48 ramp 28->40 dB; muzica are dev48 p99 ~7, max ~18).
-- Corp ac: Pro-Q ~1.2 coloane mai lat (-5..-70 dB sub vârf) -> `kNeedleFatDb=10` (vecinii acului ridicați la flanc-10 dB, 200 Hz..3.5 kHz).
-- Bază ac: a noastră se evazează la 141 Hz lățime la -99 dB sub vârf vs 82 Hz la Pro-Q -> `kLeakSkirtDbPerCol` 6 -> 12.
-- Zimțare HF pink (12-19 kHz): 0.13 vs 0.29 Pro-Q -> `kHfSmoothRelax=0.35` (netezirea scade de la 4 kHz la 65% la 10 kHz+).
-- NEREZOLVAT (de decis): muzica e cu ~4.5 dB mai jos decât Pro-Q pe tot spectrul (pink e egal în mijloc, LF -3 dB) și cu ~-10..-13 dB peste 12 kHz (floor HF al Pro-Q ~ -45 dB la 19 kHz vs -59 la noi). Posibil `kNoiseCompDb` mai mic pentru conținut non-zgomot.
+- Sinus 1 kHz (-16.4 dBFS): referința vârf -16.7 dB, al nostru -8.7 -> `kPureToneDb=8` (coboară ac izolat, dev48 ramp 28->40 dB; muzica are dev48 p99 ~7, max ~18).
+- Corp ac: referința ~1.2 coloane mai lat (-5..-70 dB sub vârf) -> `kNeedleFatDb=10` (vecinii acului ridicați la flanc-10 dB, 200 Hz..3.5 kHz).
+- Bază ac: a noastră se evazează la 141 Hz lățime la -99 dB sub vârf vs 82 Hz la referința -> `kLeakSkirtDbPerCol` 6 -> 12.
+- Zimțare HF pink (12-19 kHz): 0.13 vs 0.29 referința -> `kHfSmoothRelax=0.35` (netezirea scade de la 4 kHz la 65% la 10 kHz+).
+- NEREZOLVAT (de decis): muzica e cu ~4.5 dB mai jos decât referința pe tot spectrul (pink e egal în mijloc, LF -3 dB) și cu ~-10..-13 dB peste 12 kHz (floor HF al referinței ~ -45 dB la 19 kHz vs -59 la noi). Posibil `kNoiseCompDb` mai mic pentru conținut non-zgomot.
 - 2026-12-08 (cerut de utilizator, risc acceptat): "music lift" – nivel ridicat doar pentru conținut ne-zgomot. Discriminator: std lent (tau 2 s) al nivelului broadband (pink ~0.2 dB, muzică 2-4 dB), `musF` = smoothstep((std-0.8)/2.5), profil dB `musicLiftDb()` (2.8..4 în mijloc, 5.8 la 8k, până la 12 la 20k) adăugat coloanelor non-floor. Limitări: un pad/drone staționar e tratat ca zgomot (fără lift); 2 s tranziție la start/stop. Reglaj: `kMusicModStartDb/RangeDb`, tabelul `my[]`.
-- 2026-12-08 (video 3: muzică / pink / sinus, cadru cu cadru, ~10 fps): muzică & sinus ~aceleași (metre egale; vârf sinus -16.5 vs -17.4). Găsit: (1) pink: primele ~8 s ours +3 dB (mijloc) / +5 (5-12k) / +9 (12-19k) peste Pro-Q = music lift declanșat fals de salt de nivel la start (varianță EMA 2 s) -> resetare la salt >6 dB + praguri 0.35/0.6; (2) pink stabil: ours -3 dB sub 400 Hz, ~-1 dB peste -> ancore `ax/ay` rectificate (9 ancore); (3) ac sinus la același nivel relativ: ours 1-2 coloane mai îngust (vârf 12 Hz vs 29 Hz la -3 dB) -> `kNeedleFatDb` 10 -> 0.6 (dilatare 1 coloană); (4) bază ac OK (92 vs 95 Hz la -110 dB); (5) release sinus după oprire: ours ~-35..-43 dB/s, Pro-Q ~-50..-65 dB/s (mai rapid; la muzică și pink release-ul e egal) – neschimbat; profil music lift redus (0.5..6 dB).
+- 2026-12-08 (video 3: muzică / pink / sinus, cadru cu cadru, ~10 fps): muzică & sinus ~aceleași (metre egale; vârf sinus -16.5 vs -17.4). Găsit: (1) pink: primele ~8 s ours +3 dB (mijloc) / +5 (5-12k) / +9 (12-19k) peste referința = music lift declanșat fals de salt de nivel la start (varianță EMA 2 s) -> resetare la salt >6 dB + praguri 0.35/0.6; (2) pink stabil: ours -3 dB sub 400 Hz, ~-1 dB peste -> ancore `ax/ay` rectificate (9 ancore); (3) ac sinus la același nivel relativ: ours 1-2 coloane mai îngust (vârf 12 Hz vs 29 Hz la -3 dB) -> `kNeedleFatDb` 10 -> 0.6 (dilatare 1 coloană); (4) bază ac OK (92 vs 95 Hz la -110 dB); (5) release sinus după oprire: ours ~-35..-43 dB/s, referința ~-50..-65 dB/s (mai rapid; la muzică și pink release-ul e egal) – neschimbat; profil music lift redus (0.5..6 dB).
 - 2026-12-08 17:10: la cererea utilizatorului (muzicalitate > pink noise) revenit la calibrarea testată; păstrat DOAR resetul music-lift la salt de nivel >6 dB. Varianta cu recalibrare pink/ac mai lat/praguri noi salvată ca idee: ay={3,2.5,2.2,.6,.4,-.5,-2.1,-2.1,-1.5}, kNeedleFatDb=0.6, lift my redus, praguri 0.35/0.6.
-- 2026-12-08 17:50 (clip cu fereastra Pro-Q 4 redimensionată, 33 s): px/dB real al Pro-Q 4 măsurat pe fiecare cadru din etichetele dB (2.4 ... 8.2 px/dB în clip; scara verticală e independentă de cea EQ, deci panta VIZUALĂ se schimbă cu mărimea ferestrei). Cu scara reală, L(1 kHz) Pro-Q = -54 dB constant la toate mărimile (ours -54.7). Verificat: în clipurile v3/v4 anterioare Pro-Q avea 5.75-5.78 px/dB = scara folosită -> măsurătorile vechi rămân valide. Diferențe pink (92 cadre stabile, ours-proq): -3 dB sub 300 Hz, -1.8 la 500, ~0 la 2k, -1.3 la 5k, -1 la 8-11k, -1.3 la 14k, -2 la 17-19k; rugozitate 12-18k 0.09 vs 0.29 -> ay[] rectificat (10 ancore), kHfSmoothRelax 0.35->0.55.
-- Reguli de măsurat ulterior: ferestrele Pro-Q și ale noastre trebuie comparate în dB, cu px/dB citit din etichetele dB ale ferestrei (nu din px).
+- 2026-12-08 17:50 (clip cu fereastra referința redimensionată, 33 s): px/dB real al referinței măsurat pe fiecare cadru din etichetele dB (2.4 ... 8.2 px/dB în clip; scara verticală e independentă de cea EQ, deci panta VIZUALĂ se schimbă cu mărimea ferestrei). Cu scara reală, L(1 kHz) referința = -54 dB constant la toate mărimile (ours -54.7). Verificat: în clipurile v3/v4 anterioare referința avea 5.75-5.78 px/dB = scara folosită -> măsurătorile vechi rămân valide. Diferențe pink (92 cadre stabile, ours-ref): -3 dB sub 300 Hz, -1.8 la 500, ~0 la 2k, -1.3 la 5k, -1 la 8-11k, -1.3 la 14k, -2 la 17-19k; rugozitate 12-18k 0.09 vs 0.29 -> ay[] rectificat (10 ancore), kHfSmoothRelax 0.35->0.55.
+- Reguli de măsurat ulterior: ferestrele referința și ale noastre trebuie comparate în dB, cu px/dB citit din etichetele dB ale ferestrei (nu din px).
 - 2026-12-08 18:30 (6 clipuri: pink/sinus/muzică × Slow/Fast, scara px/dB reală din etichete): 
-  * Pink Slow: diferență ours-proq ±0.5 dB pe 20 Hz-5 kHz, +0.5..1.3 la HF în primele ~8 s, apoi ~0. Pink Fast: ours +1.2 dB peste Pro-Q (mijloc), +1.7 HF, converge spre +0.5 după ~9 s.
+  * Pink Slow: diferență ours-ref ±0.5 dB pe 20 Hz-5 kHz, +0.5..1.3 la HF în primele ~8 s, apoi ~0. Pink Fast: ours +1.2 dB peste referința (mijloc), +1.7 HF, converge spre +0.5 după ~9 s.
   * Sinus: vârf -16.7 vs -16.6 (Slow), -16.8 vs -16.9 (Fast): identic.
-  * Muzică: ours sub Pro-Q cu 4-6 dB în mijloc, 2-5 dB LF, 5.7 dB la 8k, 8 la 11k, 12-14 dB peste 14 kHz (Slow și Fast la fel) -> music lift activat (praguri 0.35/0.6, profil `my[]` = deficitul măsurat).
-  * Release după oprire: Slow ours ~34 dB/s constant vs Pro-Q 60 dB/s sus -> ~24 jos; Fast: ours TOT 34 dB/s (PlotComponent::updateSpectra folosea 34 dB/s fix, indiferent de Speed) vs Pro-Q ~170 dB/s -> rată pe Speed (Slow 24..60, Medium 46..100 (nemăsurat), Fast 90..170 dB/s).
+  * Muzică: ours sub referința cu 4-6 dB în mijloc, 2-5 dB LF, 5.7 dB la 8k, 8 la 11k, 12-14 dB peste 14 kHz (Slow și Fast la fel) -> music lift activat (praguri 0.35/0.6, profil `my[]` = deficitul măsurat).
+  * Release după oprire: Slow ours ~34 dB/s constant vs referința 60 dB/s sus -> ~24 jos; Fast: ours TOT 34 dB/s (PlotComponent::updateSpectra folosea 34 dB/s fix, indiferent de Speed) vs referința ~170 dB/s -> rată pe Speed (Slow 24..60, Medium 46..100 (nemăsurat), Fast 90..170 dB/s).
   * Pink Fast: `speedCompDb` (+1.2 dB comp la Fast, +0.6 Medium).
   * Nemăsurat: Speed Medium (toate valorile sunt interpolări).
-- 2026-12-08 19:10 REMAP VITEZE (cerut): old Slow/Medium/Fast ≈ Pro-Q 4 Medium/Fast/Very Fast (verificat: clip 1 Split Slow vs P-Medium; clip 2 Fast~VeryFast (0-10.7 s), Medium~Fast (12.5-27 s), Slow~Medium (28-35 s), OCR din popup). Nou: Medium = old Slow, Fast = old Medium, Slow = ~1.6x mai lent (Pro-Q Slow vs Medium pe muzică: cădere mediană 0.6x, atac 0.72x, activitate 0.57x). kDecayDbPerSec {11,18.5,34}; kRiseTau {480,300,170}; kFallTau {2400,1500,900}; kPullTau {4200,2600,1600}; atac main curve x1.4 la Slow; speedCompDb Fast 0.6. Old Fast (≈ Very Fast) nu mai există (param analyzerSpeed are 3 valori; al 4-lea ar schimba parametrul).
-  * Muzică ours-proq (median dB): Slow~PMedium: LF ±2, 1-2k -2, 8-13k -2.7, >=14k -5..-6.5 (treaptă ~3 dB la 13.5-14k); Fast~PVeryFast și Medium~PFast: mijloc -3..-4.7, >=14k -6..-8 -> music lift pe viteză `musicLiftDb(f,speed)`.
-  * Atenție: deficitul pe muzică diferă de la melodie la melodie (clip v6: -4 mijloc/-13 HF; v7: -1.5/-6): profilul e calibrat pe clipurile v7. Nemăsurat: noul Slow (estimat din rapoarte Pro-Q), Pro-Q Very Slow.
+- 2026-12-08 19:10 REMAP VITEZE (cerut): old Slow/Medium/Fast ≈ referința Medium/Fast/Very Fast (verificat: clip 1 Split Slow vs P-Medium; clip 2 Fast~VeryFast (0-10.7 s), Medium~Fast (12.5-27 s), Slow~Medium (28-35 s), OCR din popup). Nou: Medium = old Slow, Fast = old Medium, Slow = ~1.6x mai lent (referința Slow vs Medium pe muzică: cădere mediană 0.6x, atac 0.72x, activitate 0.57x). kDecayDbPerSec {11,18.5,34}; kRiseTau {480,300,170}; kFallTau {2400,1500,900}; kPullTau {4200,2600,1600}; atac main curve x1.4 la Slow; speedCompDb Fast 0.6. Old Fast (≈ Very Fast) nu mai există (param analyzerSpeed are 3 valori; al 4-lea ar schimba parametrul).
+  * Muzică ours-ref (median dB): Slow~PMedium: LF ±2, 1-2k -2, 8-13k -2.7, >=14k -5..-6.5 (treaptă ~3 dB la 13.5-14k); Fast~PVeryFast și Medium~PFast: mijloc -3..-4.7, >=14k -6..-8 -> music lift pe viteză `musicLiftDb(f,speed)`.
+  * Atenție: deficitul pe muzică diferă de la melodie la melodie (clip v6: -4 mijloc/-13 HF; v7: -1.5/-6): profilul e calibrat pe clipurile v7. Nemăsurat: noul Slow (estimat din rapoarte referința), referința Very Slow.
 
 ## Plan după modificările de interfață (19:34)
 - Păstrăm calibrarea sinusului neschimbată (vârf -16.7 dB, ac, bază).
-- Reluăm: pink noise (nivel/pantă/zimțare pe Slow/Medium/Fast) și test cu SAW (armonice, comportament la frecvențe înalte), totul comparat cu Pro-Q 4 în dB reali (scara px/dB citită din etichetele ferestrei).
+- Reluăm: pink noise (nivel/pantă/zimțare pe Slow/Medium/Fast) și test cu SAW (armonice, comportament la frecvențe înalte), totul comparat cu referință în dB reali (scara px/dB citită din etichetele ferestrei).
 - De verificat atunci: noul Slow (estimat), Medium=vechiul Slow, Fast=vechiul Medium; music lift per melodie.
 
 ## Probleme/idei de interfață (colectate, 19:42) — de analizat DOAR când utilizatorul spune "analizează și generează zip"
-- BUG: când Pro-Q 4 e deschis lângă Split EQ și se face resize (probabil al ferestrei Pro-Q), se activează hover și Spectrum Grab în Split EQ. Clip atașat (uploads/20261208-1741-13_0969242.mp4) – neanalizat încă. Ipoteze de verificat: mouse-ul rămâne "nemișcat" deasupra spectrului (Grab pornește la hold-still), mouseExit nu e trimis când altă fereastră preia resize-ul; hover state rămas blocat.
-- UI (19:47, clip 41de0445-...1746-23.mp4, neanalizat): la resize, Pro-Q 4 NU scalează textul/meniurile/popup-urile (rămân la mărime fixă în px, doar zona de grafic crește/scade). La Split EQ se scalează TOT (text inclus) -> text foarte mic, ilizibil la ferestre mici. De făcut (când se cere): UI cu dimensiuni fixe în px pentru text, bară, popup-uri; doar plot-ul se redimensionează; eventual dimensiune minimă a ferestrei.
+- BUG: când referința e deschis lângă Split EQ și se face resize (probabil al ferestrei referința), se activează hover și Spectrum Grab în Split EQ. Clip atașat (uploads/20261208-1741-13_0969242.mp4) – neanalizat încă. Ipoteze de verificat: mouse-ul rămâne "nemișcat" deasupra spectrului (Grab pornește la hold-still), mouseExit nu e trimis când altă fereastră preia resize-ul; hover state rămas blocat.
+- UI (19:47, clip 41de0445-...1746-23.mp4, neanalizat): la resize, referința NU scalează textul/meniurile/popup-urile (rămân la mărime fixă în px, doar zona de grafic crește/scade). La Split EQ se scalează TOT (text inclus) -> text foarte mic, ilizibil la ferestre mici. De făcut (când se cere): UI cu dimensiuni fixe în px pentru text, bară, popup-uri; doar plot-ul se redimensionează; eventual dimensiune minimă a ferestrei.
 - BUG (19:50, clip fb2fc918-...1749-13.mp4, neanalizat): după ștergerea unei benzi apar ferestre (probabil popover/panou de bandă/meniu care rămâne sau se redeschide după delete). De investigat: closePop()/showPop la ștergere, BandPanel/hover după remove, timer care redeschide popup-ul pentru banda ștearsă.
 
 ## UI: resize / hover / delete (clipurile 19:42–19:50)
@@ -102,7 +102,7 @@ După fiecare lot de modificări, verifică și actualizează:
 
 ## Topic colectat (20:36): vizualizarea split-ului Transient / Tonal (referinta: Eventide SplitEQ 2, clip 46a357d9…1817-18)
 - Clip = Eventide SplitEQ 2: curba neutra (alb/gri), nodul are 2 culori (transient verde / tonal turcoaz), banda selectata = coloana verticala umbrita pe domeniul ei.
-- Cerinte user (fara schimbarea temei/culorilor generale): (1) nod Transient = ROMB, Tonal = BULINA (si in toate meniurile/etichetele unde apar T/N); (2) fara linia care uneste nodurile T si N; (3) culoare Transient diferita de galbenul curbei totale; (4) liniile T/N mai subtiri, eventual cu glow slab ca la linia galbena; (5) curba totala mai bine definita ca Pro-Q 4 (mai putin glow, nu mai groasa); (6) curba nu mai urmareste Transient-ul.
+- Cerinte user (fara schimbarea temei/culorilor generale): (1) nod Transient = ROMB, Tonal = BULINA (si in toate meniurile/etichetele unde apar T/N); (2) fara linia care uneste nodurile T si N; (3) culoare Transient diferita de galbenul curbei totale; (4) liniile T/N mai subtiri, eventual cu glow slab ca la linia galbena; (5) curba totala mai bine definita ca referința (mai putin glow, nu mai groasa); (6) curba nu mai urmareste Transient-ul.
 - Stare: doar colectat, neimplementat (asteapta "implementeaza").
 - Punct 6 precizat (20:42): ca la Eventide — curba principala se desparte in doua curbe (Transient si Tonal) exact de unde incepe shape-ul (ex. Bell) si se reuneste unde se termina; in afara shape-ului ramane o singura curba. Coloana umbrita a benzii: raspuns user inca nelamurit.
 - Coloana umbrita a benzii: NU (20:44, user: aglomereaza graficul).
@@ -214,7 +214,7 @@ După fiecare lot de modificări, verifică și actualizează:
 - Banda de jos (200 px panou + marja de jos + pian) e rezervată permanent, nu doar când panoul e deschis (altfel graficul ar sări la fiecare selecție).
 - Spectrul se desenează în continuare pe toată înălțimea, în spatele panoului; doar grila/curba EQ/etichetele dB sunt mapate deasupra panoului (curbele HP/LP pot coborî sub -30 în spatele lui).
 - Valabil pentru toate range-urile (±3/6/12/30): minimul display-ului e mereu deasupra panoului.
-- Fallback ca în Pro-Q 4: sub un prag de înălțime a graficului (~250 px utili pentru EQ deasupra panoului) panoul dispare, banda rezervată se eliberează, graficul ia toată înălțimea; histerezis de câțiva px la prag; rescalare eventual animată ~150 ms. Nodurile se editează din meniul lor / meniul host-ului.
+- Fallback ca în referința: sub un prag de înălțime a graficului (~250 px utili pentru EQ deasupra panoului) panoul dispare, banda rezervată se eliberează, graficul ia toată înălțimea; histerezis de câțiva px la prag; rescalare eventual animată ~150 ms. Nodurile se editează din meniul lor / meniul host-ului.
 - Mockup: /tmp/mock5/range1.png (schematic).
 
 ### B. Forma inspectorului: varianta 4 (sertar + contur în culoarea benzii), cu TOATE colțurile rotunjite
@@ -247,10 +247,10 @@ După fiecare lot de modificări, verifică și actualizează:
   - Mockup: /tmp/mock5/glass1.png.
 - (actualizare D, rim) Rim-ul preia foarte puțin din culoarea benzii selectate: alb amestecat cu ~20% culoarea benzii (tint = mix(alb, culoare_bandă, 0.2)); opacitățile rămân 0.42/0.06/0.12. Inner highlight rămâne alb. Mockup: /tmp/mock5/glass2.png (amber, albastru, coral, verde).
 - (actualizare D, rim – FINAL) Amestec culoare bandă în rim = 35% (tint = mix(alb, culoare_bandă, 0.35)); comparat cu 22% și 50% în glass3.png / glass4.png. Opacități rim 0.42/0.06/0.12; constanta de amestec trebuie să fie ușor de reglat.
-- (actualizare D, banda split) Alegere: varianta 1 – cele două GAIN alăturate în centru: FREQ · TRANS · TONAL · Q; panou ~712 px (față de 640 combinat), nodul deasupra spațiului dintre cele două GAIN. Etichete "TRANS"/"TONAL" (ca la Pro-Q), față ◆ roz (Transient) și ● albastru (Tonal). Powerul Dynamics Transient sus-stânga primului GAIN, Tonal sus-dreapta celui de-al doilea; de verificat să nu atingă "0.0 dB". Silueta A cu W=712 (c=356). Mockup: /tmp/mock5/split1.png.
+- (actualizare D, banda split) Alegere: varianta 1 – cele două GAIN alăturate în centru: FREQ · TRANS · TONAL · Q; panou ~712 px (față de 640 combinat), nodul deasupra spațiului dintre cele două GAIN. Etichete "TRANS"/"TONAL" (ca la referința), față ◆ roz (Transient) și ● albastru (Tonal). Powerul Dynamics Transient sus-stânga primului GAIN, Tonal sus-dreapta celui de-al doilea; de verificat să nu atingă "0.0 dB". Silueta A cu W=712 (c=356). Mockup: /tmp/mock5/split1.png.
 
-### E. Dynamics ca la Pro-Q 4 (notat, nimplementat) – 2026-12-10
-- Referință: clipul utilizatorului cu Pro-Q 4 (27cddcf-...mp4). Butonul cu săgeți duble (» închis, « amber deschis; textul "Dynamics" doar în tooltip) stă sus-dreapta lui GAIN, pe "umărul" panoului, între GAIN și Q (la banda split: între TRANS și TONAL).
+### E. Dynamics ca la referința (notat, nimplementat) – 2026-12-10
+- Referință: clipul utilizatorului cu referință (27cddcf-...mp4). Butonul cu săgeți duble (» închis, « amber deschis; textul "Dynamics" doar în tooltip) stă sus-dreapta lui GAIN, pe "umărul" panoului, între GAIN și Q (la banda split: între TRANS și TONAL).
 - La click, secțiunea Dynamics (Threshold, Sidechain, ATTACK/RELEASE, RATIO) se INSEREAZĂ între GAIN și Q: Q și aripa dreaptă (navigare, Solo) glisează ~320 px spre dreapta. Secțiunea e o "plăcuță" cu fundal ușor diferit, margine în unghi spre GAIN și margine ondulată (S) spre Q.
 - Nuanța plăcuței împrumută foarte discret culoarea benzii (alpha ~10%); mockup: /tmp/mock5/plate1.png (amber, albastru, coral, verde). Silueta: arc convex centrat deasupra GAIN, cu platou peste secțiunea deschisă (u = 0 între GAIN și capătul plăcuței).
 - Aripile: stânga = power, tip, Stereo, slope; dreapta = nav ‹ n ›, ✕, Solo (rândul 2).
@@ -283,13 +283,13 @@ După fiecare lot de modificări, verifică și actualizează:
 - Rămas: chevron mai pronunțat, centrare arc în starea deschisă, blur real al sticlei (etapă ulterioară), selectarea benzilor suprapuse etc. (restanțele vechi).
 - Meniu tip filtru: simbolurile mărite ~2x (52x32 px în loc de 26x16), Inspector 4 (netestat în FL).
 - Corecții după clipurile 20261210-1714/1719 (implementate, doar sintaxă): etichete TRANS / TONAL la split (FGainKnob `labelFn`); plăcuța Dynamics cu marginea stângă la x0p−12 și Threshold mutat +6 px (handle-ul „A” nu mai atinge chevron-ul); butoanele de power Dynamics 20 px, puțin mai sus/în afară; „External: no input” și slider Ratio separate (Ratio coborât 4 px); inelul Dynamic Range ușor mai calm (alpha 0.85 / 0.40). De verificat în FL.
-- URMĂTORUL SUBIECT: revenim la spectru (calibrare/aspect vs Pro-Q 4; la Pro-Q spectrul e umplut, la noi doar linie).
+- URMĂTORUL SUBIECT: revenim la spectru (calibrare/aspect vs referința; la referința spectrul e umplut, la noi doar linie).
 
 ## Spectru pe înalte – saw 220 Hz / 1 kHz (implementat 2026-12-10, doar sintaxă, NERULAT în FL)
-- Clipuri: 20261210-1801-34 (saw 220 Hz) și 20261210-1802-37 (saw 1 kHz), Split EQ vs Pro-Q 4. Am portat în Python (`/tmp/spx/port.py`) lanțul FFT → coloane → noiseComp → bridgeValleys: modelul reproduce exact defectele (salt de la ~3.5 kHz, platou −7 dB, vale la 8–10 kHz, văi umplute pe saw 1 kHz).
+- Clipuri: 20261210-1801-34 (saw 220 Hz) și 20261210-1802-37 (saw 1 kHz), Split EQ vs referința. Am portat în Python (`/tmp/spx/port.py`) lanțul FFT → coloane → noiseComp → bridgeValleys: modelul reproduce exact defectele (salt de la ~3.5 kHz, platou −7 dB, vale la 8–10 kHz, văi umplute pe saw 1 kHz).
 - Cauze: (1) `kBridgeOnHz` 3500 cu pantă 4.5 dB/coloană lega văile chiar și între armonici rezolvate; (2) peste ~3 kHz coloana (10–25 binuri) e medie de putere → o armonică izolată pierde 5–8 dB.
-- Fix (SpectrumAnalyzer.h): `tonePeakBlend` ridică coloanele „ton" (>16 dB peste media dB locală) spre valoarea de vârf a coloanei (2.5 kHz → 5 kHz, plin de la 5 kHz) + `bridgeValleys` cu surse tonale: pantă 30 dB/coloană și platou de ±1 coloană (armonici la ≤4 coloane se contopesc într-un platou ca la Pro-Q, cele mai late păstrează văi adânci). Totul scalat cu (1 − musF): muzica rămâne ca înainte (calibrată separat). Verificat offline: zgomot roz neschimbat (0.00 dB), sinus 1 kHz neschimbat.
-- De verificat în FL: saw 220 Hz și 1 kHz vs Pro-Q; muzică (nu trebuie să se schimbe); sinus la 5 și 10 kHz; zgomot roz.
+- Fix (SpectrumAnalyzer.h): `tonePeakBlend` ridică coloanele „ton" (>16 dB peste media dB locală) spre valoarea de vârf a coloanei (2.5 kHz → 5 kHz, plin de la 5 kHz) + `bridgeValleys` cu surse tonale: pantă 30 dB/coloană și platou de ±1 coloană (armonici la ≤4 coloane se contopesc într-un platou ca la referința, cele mai late păstrează văi adânci). Totul scalat cu (1 − musF): muzica rămâne ca înainte (calibrată separat). Verificat offline: zgomot roz neschimbat (0.00 dB), sinus 1 kHz neschimbat.
+- De verificat în FL: saw 220 Hz și 1 kHz vs referința; muzică (nu trebuie să se schimbe); sinus la 5 și 10 kHz; zgomot roz.
 
 ## Spectru pe înalte – a doua rundă (5 clipuri: saw 220/1k, sinus 5k/10k, zgomot roz)
 - Scădere ton izolat în funcție de frecvență (`pureToneDbAt`: 8 dB ≤2k, 5 dB la 5k, 13.5 la 10k, 13 la 20k).
@@ -298,16 +298,16 @@ După fiecare lot de modificări, verifică și actualizează:
 - Model offline vs build anterior: sinus 5k +3.0 dB, 10k ≈−5, 19k ≈−8; 1k/2k neschimbat. Lățimea bazei sinusurilor neschimbată în model (de verificat în FL). Zgomotul roz și muzica nu trebuie să se schimbe.
 
 ## Spectru pe înalte – verificare în FL (Post only, 3 clipuri, 19:24–19:26 UTC)
-- Sinus 10 kHz: vârf −6.3 vs Pro-Q −7.4; armonica 2 la 20 kHz −15.4 vs −15.3 → OK. Baza acului încă lată (~7.5–11 kHz) vs ac subțire în Pro-Q (de rezolvat).
+- Sinus 10 kHz: vârf −6.3 vs referința −7.4; armonica 2 la 20 kHz −15.4 vs −15.3 → OK. Baza acului încă lată (~7.5–11 kHz) vs ac subțire în referința (de rezolvat).
 - Zgomot roz: la paritate (1k ≈ −43/−45, 20k ≈ −34).
-- Saw 220: platou 4–7 kHz ≈ −34 = Pro-Q, dar dip la 10–12 kHz ≈ −45 (Pro-Q ≈ −35) și fundamentala cu ~4 dB mai jos; cauza: armonicile din pieptene dens erau marcate „ton pur”. Fix: gardă `iso` (peste 3.5 kHz scăderea de ton pur se estompează pentru armonici cu vecini apropiați ca nivel). De verificat în FL.
+- Saw 220: platou 4–7 kHz ≈ −34 = referința, dar dip la 10–12 kHz ≈ −45 (referința ≈ −35) și fundamentala cu ~4 dB mai jos; cauza: armonicile din pieptene dens erau marcate „ton pur”. Fix: gardă `iso` (peste 3.5 kHz scăderea de ton pur se estompează pentru armonici cu vecini apropiați ca nivel). De verificat în FL.
 
-## Axa de frecvență ca la Pro-Q 4
+## Axa de frecvență ca la referința
 - Graficul se întinde până la 30 kHz (`kViewMaxHz`), fără etichete/divizări/spectru peste 20 kHz; spectrul se oprește la 20 kHz. Noduri și parametri rămân 10 Hz–20 kHz (crearea de bandă la dreapta e limitată la 20 kHz).
 - Divizare nouă la 15 Hz; etichetele 10 Hz și 15 Hz sunt ascunse (prima etichetă: 20).
 - De verificat în FL: zoom/pan la margini, creare High Cut/Shelf în zona 20–30 kHz, hover.
 
-## Bubble nod în stil Pro-Q 4 + inspector opac la drag
+## Bubble nod în stil referința + inspector opac la drag
 - Bubble nou (152×80 + săgeată 7 px): rând 1 power · frecvență · căști (mici, discrete) · ✕ șterge banda; rând 2 „Q: 0.995” (drag/dublu click); rând 3 pictogramă formă · pantă „12 dB/oct” (sau numele tipului) · săgeți pas pantă (doar Low/High Cut) · ˅ meniu tip (cu pictograme mari). Culoare tentată cu culoarea benzii; săgeata arată spre nod.
 - Apare la hover indiferent dacă inspectorul e deschis (`panelCovers = false`); plasarea evită inspectorul.
 - Inspectorul nu mai devine transparent la tragerea unui nod.
@@ -325,20 +325,20 @@ După fiecare lot de modificări, verifică și actualizează:
 - Rânduri cu simbol SVG colorat (Bell galben, Low Shelf cer, High Shelf violet, Low/High Cut verde, Notch coral) + ✓ la tipul activ; pentru Low/High Cut apar butoanele 12 / 24 / 48 dB/oct (panta activă evidențiată), aplicate pe selecția multiplă. Meniul se poziționează în interiorul plotului, fără să iasă din fereastră.
 - Doar în preview; în pluginul JUCE meniul de tip are pictogramele, dar nu are încă butoanele rapide de pantă (în bubble există săgeata de pas).
 
-## Preview HTML: Low Cut / High Cut ca în Pro-Q 4
+## Preview HTML: Low Cut / High Cut ca în referința
 - `cutMagDb(isHigh,x,q,slope)`: cascadă Butterworth cu n = POLES[slope] poli, din secțiuni de ordin 2 (+ una de ordin 1 la n impar); panta asimptotică rămâne 6 dB/oct pe pol. Q acționează doar pe cea mai ascuțită secțiune, ca raport față de 0.7071: Q=0.7071 → maxim plat (−3 dB la colț), Q mare → bump de rezonanță înainte de colț, Q mic → genunchi rotunjit. La 6 dB/oct nu există secțiune pentru Q. Fără NaN/valori extreme (limitat la −240…+24 dB).
 - Drag nod: frecvența fără rotunjire în timpul mișcării + `invalidate(120)`; cheia bulei include `b.slope`, iar bula arată panta (`12 dB/oct`) la Low/High Cut.
 - Panoul: knobul Q rămâne activ la Low/High Cut, alături de PANTĂ; schimbarea pantei (knob, `#bSlope`, meniul bulei) se aplică tuturor benzilor Low/High Cut din selecție.
 - Doar în preview; în pluginul JUCE filtrele cut păstrează calculul actual (de portat dacă vrei).
 
-- Pantele: lista exactă din Pro-Q 4 (6, 12, 18, 24, 30, 36, 48, 72, 96 dB/oct) și în preview (SLOPES + POLES = dB/6); pluginul JUCE o avea deja.
+- Pantele: lista exactă din referință (6, 12, 18, 24, 30, 36, 48, 72, 96 dB/oct) și în preview (SLOPES + POLES = dB/6); pluginul JUCE o avea deja.
 
 ## Portat în JUCE (din preview)
 - Bubble: meniul de tip (cu pictogramele mari) are la Low/High Cut și pantele rapide 12 / 24 / 48 dB/oct (aplicate pe selecția multiplă, doar pe benzile cut).
-- Q rămâne activ la Low/High Cut în panou (DSP-ul și afișajul foloseau deja Q la cut; 1.00 = Butterworth plat). Lista de pante era deja cea din Pro-Q 4 (6…96).
+- Q rămâne activ la Low/High Cut în panou (DSP-ul și afișajul foloseau deja Q la cut; 1.00 = Butterworth plat). Lista de pante era deja cea din referință (6…96).
 - Schimbarea pantei (panou, meniul nodului, bubble) afectează doar benzile Low/High Cut din selecție.
 - Drag nod: frecvența fără rotunjire la 0.1 Hz în timpul tragerii.
-- Include și tot ce era notat mai sus: bubble Pro-Q, inspector opac la drag, tipografie DM Sans, spectru înalte (runda 2 + garda `iso`), axă 30 kHz.
+- Include și tot ce era notat mai sus: bubble referința, inspector opac la drag, tipografie DM Sans, spectru înalte (runda 2 + garda `iso`), axă 30 kHz.
 
 ## Crash FL 2026-12-11 09:25:59 UTC (Access violation scriere la 0x110, `Fidiu Split EQ.vst3` + 0x5149B1, thread UI)
 - Cauză neidentificată (fără PDB nu se poate simboliza offset-ul). Întărit, fără să fie dovedit că era cauza: fonturile nu mai pot rămâne null (fallback), ✕ din bubble șterge banda asincron (după întoarcerea din evenimentul mouse).
@@ -361,9 +361,9 @@ După fiecare lot de modificări, verifică și actualizează:
 - Fonturile / proba SEH / trace.log rămân (inofensive), pot fi scoase mai târziu.
 
 ## 2026-12-11 (4) – discuție: spectru până la Nyquist + iconițe (NEIMPLEMENTAT, doar decizii)
-- Clip FL 11:47 (53 cadre): la noi spectrul e tăiat vertical la 20 kHz (forțat −130 peste 20k); Pro-Q continuă până la Nyquist (~24 kHz la 48k) și abia acolo are muchia verticală (slightly slanted ~2 px). Fără etichete/grilă peste 20k rămâne.
+- Clip FL 11:47 (53 cadre): la noi spectrul e tăiat vertical la 20 kHz (forțat −130 peste 20k); referința continuă până la Nyquist (~24 kHz la 48k) și abia acolo are muchia verticală (slightly slanted ~2 px). Fără etichete/grilă peste 20k rămâne.
 - Plan: coloanele „fine" să acopere 10 Hz–30 kHz; date reale până la min(sr/2, 30k), podea dincolo; tilt/calibrări (pureToneDbAt, skirtDbAt, tonePeakBlend) se prelungesc constant de la 20k; muchia Nyquist ușor înclinată; sample rate din prepareToPlay.
-- Măsurat (mediană pe cadre, ±2 dB): noi sub Pro-Q cu 3–5 dB la 3–8k, ~7 dB la 11–12k, ~10 dB la 13–19k pe muzică → suspect: pureToneDbAt (13 dB la 10–20k) + −3 dB peste 12k din v3 aplicate și pe conținut care nu e ton pur. De verificat cu audio din clip (are flux audio) înainte de a atinge.
+- Măsurat (mediană pe cadre, ±2 dB): noi sub referința cu 3–5 dB la 3–8k, ~7 dB la 11–12k, ~10 dB la 13–19k pe muzică → suspect: pureToneDbAt (13 dB la 10–20k) + −3 dB peste 12k din v3 aplicate și pe conținut care nu e ton pur. De verificat cu audio din clip (are flux audio) înainte de a atinge.
 - DECIS (utilizator): iconițele creion + pian se mută pe rândul etichetelor de frecvență, în stânga lui „20" (varianta a). De implementat la cerere.
 
 ## 2026-12-11 (5) – IMPLEMENTAT: spectru până la Nyquist + iconițe pe rândul etichetelor
@@ -371,19 +371,19 @@ După fiecare lot de modificări, verifică și actualizează:
 - `nyquistCut(FineArr&, sr)`: aplicat doar pe copiile publicate în snapshot (fTrans/fTonal/fPre/fPost/fPeak): peste sr/2 curba coboară ~95 dB pe 3,5 % din frecvență (~5 coloane ≈ 2 px), apoi −150. 48 kHz → muchie la 24 kHz, 44,1 → 22,05, 96 → nicio muchie (vedere până la 30 kHz).
 - `PlotComponent.h`: `sampleFine`/`sampleFineMax` folosesc `kFineStepLn` (nu ln(2000) fix); scoasă forțarea la −130 peste 20 kHz (rămâne doar pentru `specP`, curba grosieră). Peste 20 kHz tot fără etichete/grilă.
 - `PluginEditor.cpp`: creion + pian mutate pe rândul etichetelor (centru = marginea de jos a plotului − 13), la stânga lui „20", 24×22 px.
-- NEFĂCUT (separat): diferența de nivel pe înalte pe muzică (~10 dB sub Pro-Q la 13–19 kHz).
+- NEFĂCUT (separat): diferența de nivel pe înalte pe muzică (~10 dB sub referința la 13–19 kHz).
 
 ## 2026-12-11 (6) – feedback după test: muchia OK; spațiu dreapta + linia de la bază
-- Măsurat pe captură: gridline-uri ours 299,5 px/decadă (10k=928, 20k=1018), Pro-Q 314 px/dec (10k=2164, 20k=2259); muchia Pro-Q la ~24,4 kHz ✓ (a noastră ~23,4–24 kHz). Pro-Q: linia EQ galbenă merge până la 16 px de rail (2319 vs meter 2335); la noi era un gutter de 64 px pentru etichetele dB.
-- `PlotComponent.h`: `kRightPad = 16` (în loc de 64): graficul ajunge până la rail, etichetele de câștig/dB se desenează PESTE capătul din dreapta (x = W−56 / W−40..W−6), ca la Pro-Q. Domeniul rămâne 10 Hz–30 kHz.
+- Măsurat pe captură: gridline-uri ours 299,5 px/decadă (10k=928, 20k=1018), referința 314 px/dec (10k=2164, 20k=2259); muchia referința la ~24,4 kHz ✓ (a noastră ~23,4–24 kHz). referința: linia EQ galbenă merge până la 16 px de rail (2319 vs meter 2335); la noi era un gutter de 64 px pentru etichetele dB.
+- `PlotComponent.h`: `kRightPad = 16` (în loc de 64): graficul ajunge până la rail, etichetele de câștig/dB se desenează PESTE capătul din dreapta (x = W−56 / W−40..W−6), ca la referința. Domeniul rămâne 10 Hz–30 kHz.
 - Linia de pe fundul graficului (după muchie): axa analizorului limitează valorile de podea la `bottom − kSpecEndPx(2)`, dar pragul de „podea" era `bottom − 1` → conturul nu se tăia niciodată. Acum prag = `bottom − kSpecEndPx − 0.05` (CPU `fillSpectrum` + GL runs). Rulările păstrează UN punct de podea la fiecare capăt, deci muchia / acul coboară tot până jos, dar fără linie orizontală pe fund.
 
-## Comparatie High/Low Cut vs Pro-Q 4 (analiza, neimplementat)
-- Pro-Q: tragere verticala a nodului de cut schimba Q (nod ~ 20*log10(Qdisp) dB); Q observat 0.10..2.07; domeniul afisat se extinde 12->30 dB. La noi: dragBand muta doar frecventa pentru cut (fara gain), Q doar din knob/bubble/scroll; Q param 0.2..18.
-- Pro-Q: noduri cut pana la 10 Hz si 30000 Hz. La noi: clamp 10..20000.
-- Curba Pro-Q = analog 2nd-order exact (rms 0.03-0.4 dB), chiar si langa Nyquist. La noi LP 12.1k seamana cu biquad digital (bilinear), HP 9.2k cu analog (neconcludent, ±2 dB).
-- Coada plata la dreapta in curba noastra (~22.6 kHz+): clamp de frecventa/dB in evaluare; Pro-Q continua sa cada.
-- Umplere: Pro-Q umple de sub curba pana jos (gradient); noi umplem intre 0 dB si curba.
+## Comparatie High/Low Cut vs referința (analiza, neimplementat)
+- referința: tragere verticala a nodului de cut schimba Q (nod ~ 20*log10(Qdisp) dB); Q observat 0.10..2.07; domeniul afisat se extinde 12->30 dB. La noi: dragBand muta doar frecventa pentru cut (fara gain), Q doar din knob/bubble/scroll; Q param 0.2..18.
+- referința: noduri cut pana la 10 Hz si 30000 Hz. La noi: clamp 10..20000.
+- Curba referința = analog 2nd-order exact (rms 0.03-0.4 dB), chiar si langa Nyquist. La noi LP 12.1k seamana cu biquad digital (bilinear), HP 9.2k cu analog (neconcludent, ±2 dB).
+- Coada plata la dreapta in curba noastra (~22.6 kHz+): clamp de frecventa/dB in evaluare; referința continua sa cada.
+- Umplere: referința umple de sub curba pana jos (gradient); noi umplem intre 0 dB si curba.
 - Optiuni: Q prin drag vertical, extindere 10..30k, analog-matched biquad, fill sub curba, Q min 0.1.
 
 ## Implementat A-E (cut-uri)
@@ -403,7 +403,7 @@ După fiecare lot de modificări, verifică și actualizează:
 - Cut: extensia peste Nyquist foloseste f0 efectiv (min(f0,0.485*sr)) -> fara cot ciudat la High Cut >20k.
 
 ## 17:10 - clip comparativ cut/shelf (rezolvat)
-- Q param 0.0316..31.6 (nod cut -30..+30 dB ca Pro-Q); DSP clamp Q 0.02..40.
+- Q param 0.0316..31.6 (nod cut -30..+30 dB ca referința); DSP clamp Q 0.02..40.
 - High Shelf analog-matched pe tot domeniul, inclusiv colt > Nyquist (pana la 30k): boost = inversul cut-ului (acelasi f0/Q); testat nativ: eroare < 0.9 dB fata de analog.
 - Low Shelf: |LS(g)| = g + |HS(-g)| -> acelasi design matched (inainte: legacy cu erori 3-20 dB peste 8 kHz).
 - Cut-uri: fallback numeric (Nelder-Mead + LS numerator) cand designul inchis e slab (colt aproape/peste Nyquist, Q mic); colt real pana la 30k; HC eroare < 1.2 dB, LC < 3.4 dB (>-60 dB).
@@ -500,7 +500,7 @@ După fiecare lot de modificări, verifică și actualizează:
 - Cauza: iconita era micsorata de doua ori (drawWithin in zona 26x16 + transformul 0.5 al DrawableImage) => ~8x5 px.
 - Acum: imagine 136x80 px fara transform (34x20 px in meniu), rand 28 px, text 13 px; latimea meniului creste cu gutter-ul iconitei. Rand-iconita recunoscut prin marker '\x01' in text (LookAndFeel), functie comuna icons::setShapeMenuItem folosita de inspector, bubble si submeniul Shape din click dreapta.
 
-## 2026-12-12 14:20 - Curbe analogice ca la Pro-Q 4 (High Cut bump, Low Cut cot, Bell/Notch/Shelf aproape de Nyquist)
+## 2026-12-12 14:20 - Curbe analogice ca la referința (High Cut bump, Low Cut cot, Bell/Notch/Shelf aproape de Nyquist)
 - DSP (DynamicSplitBand.h, Biquad64::update): fit numeric al curbei analogice (Nelder-Mead pe pol + numarator prin cele mai mici patrate) cand coltul trece de: High Cut 0.25*sr, Low Cut 0.30*sr, Bell/Shelf/Notch 0.12*sr (12 / 14.4 / 5.8 kHz la 48 kHz). Noua fitGeneral() (Bell, Notch, Low/High Shelf) langa fitCut(); acceptata doar daca e sub 3 dB de ideal, altfel ramane designul vechi.
 - Cache de fit: aceiasi parametri => aceiasi coeficienti (cache per filtru + memo per thread pentru L/R si T/N); fitGeneral porneste "cald" din solutia anterioara. Actualizarea coeficientilor pentru benzi cu colt > 0.12*sr se face la 64 de esantioane (in loc de 8). ~31 us/fit.
 - Masurat (48 kHz, Q 1-4, +-6/12 dB): High Cut 18-20 kHz de la +1.2 dB bump la <0.25 dB; Low Cut 22-23 kHz de la 1 dB la <0.25 dB; Bell colt 10-14 kHz de la 3-5 dB la <0.7 dB (17-19 kHz Q4 ramane ~2.4 dB); Notch colt 14-21 kHz de la 5-13 dB la <2.1 dB (de regula <0.5); Low/High Shelf colt 10-14 kHz Q4 de la 5-8 dB la <1.3 dB. Ramas: Low Shelf Q4 -12 dB cu colt 26 kHz ~6 dB (colt peste Nyquist, rezonant).
@@ -510,19 +510,19 @@ După fiecare lot de modificări, verifică și actualizează:
 - Cauza: meniurile sunt copii ai editorului (pentru GL), dar LookAndFeel-ul era setat doar pe root => meniurile cadeau pe LookAndFeel-ul implicit JUCE (randuri gri, iconita mica, caracterul-marker \x01 desenat ca patratel).
 - Fix: editorul isi seteaza propriul LookAndFeel (anulat in destructor) si showMenuIn() il da fiecarui meniu (PopupMenu::setLookAndFeel dupa parintele din Options). Toate meniurile au acum stilul propriu (frosted, randuri compacte); meniurile de tip filtru: iconita 34x20, rand 28, text 13, fara patratel.
 
-## 2026-12-12 15:40 — Q Pro-Q (0.707 pe toate), bubble nod, font meniuri
+## 2026-12-12 15:40 — Q referința (0.707 pe toate), bubble nod, font meniuri
 - Q afișat 1.00 = Q real 0.7071 la TOATE tipurile (Bell, shelf-uri, Notch; cut-urile aveau deja). Procesor + EqMath (inclusiv extensia High Shelf). Preseturi din fabrică, plan analizor și Spectrum Grab convertite (Q×√2) ca sunetul să rămână identic; stări/preseturi utilizator vechi migrate o dată (atribut `qHalf`, funcția migrateQHalf).
-- Bubble nod: dimensiune Pro-Q 4 (124×54), culoare = meniul click dreapta (#121317 89 %), fără tentă de bandă; pointer doar când e deasupra nodului (dedesubt fără pointer, gap 21 px); rămâne vizibil și urmărește nodul în timpul drag-ului (click-through).
+- Bubble nod: dimensiune referința (124×54), culoare = meniul click dreapta (#121317 89 %), fără tentă de bandă; pointer doar când e deasupra nodului (dedesubt fără pointer, gap 21 px); rămâne vizibil și urmărește nodul în timpul drag-ului (click-through).
 - Font meniuri 12 → 13.5 (rânduri 22 → 24; rânduri cu icon 13 → 14, 28 → 30). Se aplică meniurilor click dreapta, dropdown-urilor din inspector și bubble-ului.
 - Ajutor EN+RO actualizat (secțiune nouă „Scara Q", bubble).
-- De testat în FL: sunetul presetelor vechi identic, Q 1.00 la shelf = curbă ca Pro-Q, bubble în timpul drag-ului, mărimea fontului.
+- De testat în FL: sunetul presetelor vechi identic, Q 1.00 la shelf = curbă ca referința, bubble în timpul drag-ului, mărimea fontului.
 
 ## 2026-12-12 15:50 — Help: zoom text
 - Ctrl/Cmd + roata mouse-ului în Help schimbă mărimea textului (70–180 %, pas 8 %), poziția de citire se păstrează; valoarea rămâne cât timp pluginul e încărcat. Adăugat și în tab-ul Scurtături (EN+RO).
 
 ## 2026-12-12 16:20 — Curbe continuate dincolo de Nyquist (Bell, Notch, Low/High Shelf)
 - Afișaj: sub 0,30·sr = răspunsul real al filtrului audio; între 0,30 și 0,45·sr trecere (smootherstep gradul 5, axă log, în dB, floor −96 dB); peste 0,45·sr = prototipul analogic cu același aranjament de trepte ca CascadedFilter64 (`stackAnalyticDb`). Dispare platoul 24–30 kHz. Doar afișajul; sunetul neschimbat.
-- Măsurat (sr 48 kHz): Bell +30 dB @13,47 kHz Q 1.00: 19,44 / 16,20 / 13,14 dB la 20 / 24 / 30 kHz (Pro-Q 4: 19,6 / 16,3 / 13,2). Notch 15/18/21 kHz: fără NaN, fără salt, diferența față de analog <0,6 dB la 14–16 kHz. Shelf-uri și Bell pante mari: pas max <0,5 dB / 1 %.
+- Măsurat (sr 48 kHz): Bell +30 dB @13,47 kHz Q 1.00: 19,44 / 16,20 / 13,14 dB la 20 / 24 / 30 kHz (referința: 19,6 / 16,3 / 13,2). Notch 15/18/21 kHz: fără NaN, fără salt, diferența față de analog <0,6 dB la 14–16 kHz. Shelf-uri și Bell pante mari: pas max <0,5 dB / 1 %.
 - Ajutorul EN actualizat (propoziție la Noduri Low/High Cut). Vicanek: nu aplicat (de testat separat).
 
 ## 2026-12-12 16:55 — Fit numeric pentru tăieturi adânci (Bell −30 dB cu colț înalt)
@@ -534,11 +534,11 @@ După fiecare lot de modificări, verifică și actualizează:
 - Din capturile mari: pe Bell cu f0 sub 5,76 kHz (ex. −30 dB @4 kHz, +30 dB @2,3 / 4,9 kHz) apărea un umăr la 15–20 kHz, pentru că filtrul audio folosea forma închisă (abatere față de analog până la 5–11 dB la ±30 dB), iar afișajul trecea de la el la curba analogică.
 - Acum fit-ul numeric se folosește de la 0,02·sr (≈960 Hz) pentru Bell / shelf-uri / Notch (era 0,12·sr). Abaterea maximă față de analog (8–23 kHz, Q 0,5–4, ±3..30 dB): Bell 0,6 / 0,6 / 1,6 / 2,2 / 2,3 dB la f0 800 / 1500 / 2300 / 3500 / 5000 Hz (înainte 0,6 / 3,2 / 5,4 / 8,1 / 10,3); shelf-uri ≤0,7 dB (înainte 4,9); Notch ≤0,3 dB (înainte 2,1).
 - Cost CPU: coeficienții benzilor cu colț 0,02–0,12·sr se actualizează la 16 eșantioane (nu 8); fit mediu 31 µs / apel, max 387 µs în sweep.
-- De verificat în FL: sunetul benzilor 1–5 kHz cu gain mare (curbă mai aproape de Pro-Q), consum CPU la mișcarea nodurilor.
+- De verificat în FL: sunetul benzilor 1–5 kHz cu gain mare (curbă mai aproape de referință), consum CPU la mișcarea nodurilor.
 
 ## 2026-12-12 17:35 — Afișaj: curba analogică pură de la ~12 kHz (Bell, Notch, shelf-uri)
-- Trecerea de la răspunsul filtrului audio la prototipul analogic se face acum între 0,18 și 0,25·sr (8,6–12 kHz la 48 kHz), nu între 0,30 și 0,45·sr. Dispare cotitura de la 14–18 kHz la Bell +30 dB cu frecvența peste ~5 kHz. Peste 12 kHz afișajul este curba ideală (ca în Pro-Q); în sunet diferența față de ea rămâne ≤ ~2,3 dB la ±30 dB.
-- Măsurat: Bell +30 dB @13,47 kHz: 19,47 / 16,20 / 13,14 dB la 20 / 24 / 30 kHz (Pro-Q 19,6 / 16,3 / 13,2); a doua diferență maximă pe 216 cazuri (Bell, shelf-uri, f0 1–23,5 kHz, ±12/30 dB, Q 0,7–2) = 0,18 dB / pas de 0,4 %.
+- Trecerea de la răspunsul filtrului audio la prototipul analogic se face acum între 0,18 și 0,25·sr (8,6–12 kHz la 48 kHz), nu între 0,30 și 0,45·sr. Dispare cotitura de la 14–18 kHz la Bell +30 dB cu frecvența peste ~5 kHz. Peste 12 kHz afișajul este curba ideală (ca în referința); în sunet diferența față de ea rămâne ≤ ~2,3 dB la ±30 dB.
+- Măsurat: Bell +30 dB @13,47 kHz: 19,47 / 16,20 / 13,14 dB la 20 / 24 / 30 kHz (referința 19,6 / 16,3 / 13,2); a doua diferență maximă pe 216 cazuri (Bell, shelf-uri, f0 1–23,5 kHz, ±12/30 dB, Q 0,7–2) = 0,18 dB / pas de 0,4 %.
 
 ## 17:50 - NOTAT (neimplementat): meniul de tip filtru din fereastra plutitoare a nodului
 - Dropdown-ul de tip din bubble (cel cu pătrățele/checkbox lângă nume) să arate ca meniul de tip din Inspector: iconiță de formă + nume, bifă ✓ doar la tipul curent, fără pătrățele, aceeași dimensiune/spațiere a rândurilor.
@@ -562,17 +562,17 @@ După fiecare lot de modificări, verifică și actualizează:
 ## 18:20 - Text meniuri mai mare
 - Font meniuri 13.5 → 15 (rânduri cu iconiță 14 → 15.5), rânduri 24 → 27 px (cu iconiță 30 → 32), shortcut 10.5 → 11.5.
 
-## 18:20 - NOTAT (neimplementat): scara EQ ca în Pro-Q 4 (măsurat din filmarea utilizatorului)
-- Pro-Q 4 (scara de 3 dB, nod tras): crește la 6 dB la ≈ +3,24 dB (scara × 1,08; la +3,22 încă 3 dB), revine la 3 dB la ≈ +3,0 dB (la +3,02 încă 6 dB, la +2,96 deja 3 dB). Între 3,0 și 3,24 rămâne scara curentă (histerezis mic).
+## 18:20 - NOTAT (neimplementat): scara EQ ca în referința (măsurat din filmarea utilizatorului)
+- referința (scara de 3 dB, nod tras): crește la 6 dB la ≈ +3,24 dB (scara × 1,08; la +3,22 încă 3 dB), revine la 3 dB la ≈ +3,0 dB (la +3,02 încă 6 dB, la +2,96 deja 3 dB). Între 3,0 și 3,24 rămâne scara curentă (histerezis mic).
 - La noi (PlotComponent::targetRange): alege cea mai mică scară R cu R ≥ 1,08 × max, deci crește de la +2,78 dB pentru 3 dB: prea devreme.
-- De făcut: prag de creștere = scara curentă × 1,08; prag de revenire = scara inferioară (exact); stare/histerezis între ele; valabil la 3, 6, 12, 30 dB; simetric pe valori negative (valoare absolută; partea negativă neverificată în Pro-Q).
-- Opțional: opțiune "Auto-Adjust Display Range" on/off ca în meniul Help din Pro-Q.
+- De făcut: prag de creștere = scara curentă × 1,08; prag de revenire = scara inferioară (exact); stare/histerezis între ele; valabil la 3, 6, 12, 30 dB; simetric pe valori negative (valoare absolută; partea negativă neverificată în referința).
+- Opțional: opțiune "Auto-Adjust Display Range" on/off ca în meniul Help din referință.
 
-## 18:35 - NOTAT (neimplementat): sensibilitatea tragerii pe knob-uri ca în Pro-Q 4 (măsurat din 2 filmări)
-- Pro-Q 4 normal: FREQ ≈ 0,035 octave/px (20 Hz-20 kHz ≈ 285 px); GAIN ≈ 0,014 dB/px (scara de 3 dB; posibil dependent de scara afișată, neconfirmat).
-- Pro-Q 4 cu Shift: FREQ ≈ 0,006 oct/px, GAIN ≈ 0,0023 dB/px, adică ≈ 1:6 față de normal.
+## 18:35 - NOTAT (neimplementat): sensibilitatea tragerii pe knob-uri ca în referința (măsurat din 2 filmări)
+- referința normal: FREQ ≈ 0,035 octave/px (20 Hz-20 kHz ≈ 285 px); GAIN ≈ 0,014 dB/px (scara de 3 dB; posibil dependent de scara afișată, neconfirmat).
+- referința cu Shift: FREQ ≈ 0,006 oct/px, GAIN ≈ 0,0023 dB/px, adică ≈ 1:6 față de normal.
 - La noi: FKnob/FGainKnob sens = 170 px pe tot intervalul (Shift 700, doar ÷4,1), pe norm, cu curba skew la frecvență. Gain ≈ 0,35 dB/px (~25× prea mare).
-- De făcut: reglaj pe pixel (frecvență în octave/px, gain în dB/px), Shift ÷6; și Q și celelalte knob-uri (dinamică: Threshold, Ratio, Range, Attack, Release etc.) aduse la aceeași sensibilitate relativă ca în Pro-Q (Q, Attack, Release, Threshold nemăsurate încă, de calibrat față de Pro-Q).
+- De făcut: reglaj pe pixel (frecvență în octave/px, gain în dB/px), Shift ÷6; și Q și celelalte knob-uri (dinamică: Threshold, Ratio, Range, Attack, Release etc.) aduse la aceeași sensibilitate relativă ca în referința (Q, Attack, Release, Threshold nemăsurate încă, de calibrat față de referință).
 - Gain legat de scara afișată: doar dacă se confirmă.
 
 ## 18:50 - IMPLEMENTAT: categoria Templates (Flat 5 / 6 / 7)
@@ -581,22 +581,22 @@ După fiecare lot de modificări, verifică și actualizează:
 - Total 304 presete (tooltip actualizat), Help (EN+RO) actualizat. Verificat în harness: 304 intrări, tipuri/frecvențe corecte.
 
 ## 19:00 - IMPLEMENTAT (tot ce era notat)
-- Scara EQ ca în Pro-Q 4 (PlotComponent::targetRange): treapta crește când valoarea depășește treapta curentă × 1,08 (3 dB → la +3,24), revine exact la treapta inferioară (+3,0); histerezis cu `rangeTier`; simetric (valoare absolută). Opțiune nouă "Ajustare automată a scalei" (Auto-Adjust Display Range) în meniul de plajă: oprită, plajele fixe nu se mai extind. Salvată în ui_v204.xml (`autoRange`).
+- Scara EQ ca în referința (PlotComponent::targetRange): treapta crește când valoarea depășește treapta curentă × 1,08 (3 dB → la +3,24), revine exact la treapta inferioară (+3,0); histerezis cu `rangeTier`; simetric (valoare absolută). Opțiune nouă "Ajustare automată a scalei" (Auto-Adjust Display Range) în meniul de plajă: oprită, plajele fixe nu se mai extind. Salvată în ui_v204.xml (`autoRange`).
 - Sensibilitate knob-uri (Widgets.h: kDragOctPerPx 0,035 / kDragNormPx 285 / kDragGainPx 214 / kDragFine 1/6): FKnob = log 0,035 oct/px pentru parametri cu raport ≥100 (Freq, Q, Attack, Release), altfel 285 px pe tot parcursul; FGainKnob: gain = plajă afișată / 214 dB/px (gDisplayRange setat din tick), inelul dinamic 285 px; Shift ÷6 peste tot. Reglaj incremental (fără salt la apăsarea/eliberarea Shift).
 - Meniu preseturi: "Salvează" (suprascrie presetul de utilizator activ; activ doar dacă există) și "Salvează ca..." (fereastra de nume, cu LnF-ul pluginului).
-- Help actualizat (EN+RO): scala, preseturi/Save, noua intrare "Sensibilitatea knob-urilor". Neimplementat: Threshold/Ratio (slidere absolute, neschimbate), Q/Attack/Release calibrate prin regula generală, nu măsurate în Pro-Q.
+- Help actualizat (EN+RO): scala, preseturi/Save, noua intrare "Sensibilitatea knob-urilor". Neimplementat: Threshold/Ratio (slidere absolute, neschimbate), Q/Attack/Release calibrate prin regula generală, nu măsurate în referința.
 
-## 19:15 - NOTAT (neimplementat): scara EQ / chip / metre ca în Pro-Q 4 (comparat din filmarea utilizatorului)
-Măsurat (ferestre de 1390 px): Pro-Q: 0 dB al scalei gri la y=82, -120 la 1262, ~98 px/10 dB, barele de la ~88 până la ~1355 (≈ -129 dB), 2 bare subțiri (~8 px). EQ ±12: +12 la y=82 (aliniat cu "0 dB" al analizorului), 0 la 623, -12 la 1163 (45 px/dB), ≈190 px sub -12 pentru panou; chip-ul de plajă lângă scară, pe rândul lui +12. La noi: 0 dB gri la 135, -120 la 1332, ~100 px/10 dB, bare până la ≈ -121; +12 la 150, 0 la 570, -12 la 990 (35 px/dB), ≈355 px liberi sub -12 (kGainTop 0,03, fund 0,71).
+## 19:15 - NOTAT (neimplementat): scara EQ / chip / metre ca în referința (comparat din filmarea utilizatorului)
+Măsurat (ferestre de 1390 px): referința: 0 dB al scalei gri la y=82, -120 la 1262, ~98 px/10 dB, barele de la ~88 până la ~1355 (≈ -129 dB), 2 bare subțiri (~8 px). EQ ±12: +12 la y=82 (aliniat cu "0 dB" al analizorului), 0 la 623, -12 la 1163 (45 px/dB), ≈190 px sub -12 pentru panou; chip-ul de plajă lângă scară, pe rândul lui +12. La noi: 0 dB gri la 135, -120 la 1332, ~100 px/10 dB, bare până la ≈ -121; +12 la 150, 0 la 570, -12 la 990 (35 px/dB), ≈355 px liberi sub -12 (kGainTop 0,03, fund 0,71).
 Decizii:
 1. DA: scara EQ mărită: +R aproape de "0 dB" al scalei gri, -R la ~85% din înălțime (≈45 px/dB la 12 dB), panoul benzii rămâne sub linia -R.
 2. DA: chip-ul "12 dB" lângă scară, aliniat cu linia +R.
-3. Metrele coboară până jos (≈ -129 dB ca la Pro-Q), 4 bare (IN și OUT stânga/dreapta) ceva mai subțiri, gradientul actual păstrat (verde → galben → portocaliu → coral).
+3. Metrele coboară până jos (≈ -129 dB ca la referința), 4 bare (IN și OUT stânga/dreapta) ceva mai subțiri, gradientul actual păstrat (verde → galben → portocaliu → coral).
 4. NU acum: toolbar-ul peste grafic (de reevaluat mai târziu).
-- Completare 19:16 (notat): chip-ul de plajă ("12 dB") ÎNLOCUIEȘTE eticheta +R din vârful scalei (exact ca în Pro-Q: acolo nu mai apare "+12", ci chip-ul, pe linia +R, lângă scară). Metrele prelungite exact ca la Pro-Q 4: de la "0 dB" (y≈88 față de eticheta 0 la 82) până jos la marginea graficului (≈ -129 dB), 4 bare ceva mai subțiri, gradient păstrat.
-- Completare 19:18 (notat): chip-ul "12 dB", eticheta "0" a scalei gri (analizor) și linia +R a scalei EQ stau pe ACELAȘI rând, la același y (ca în Pro-Q 4: y≈82 pentru toate trei).
+- Completare 19:16 (notat): chip-ul de plajă ("12 dB") ÎNLOCUIEȘTE eticheta +R din vârful scalei (exact ca în referința: acolo nu mai apare "+12", ci chip-ul, pe linia +R, lângă scară). Metrele prelungite exact ca la referința: de la "0 dB" (y≈88 față de eticheta 0 la 82) până jos la marginea graficului (≈ -129 dB), 4 bare ceva mai subțiri, gradient păstrat.
+- Completare 19:18 (notat): chip-ul "12 dB", eticheta "0" a scalei gri (analizor) și linia +R a scalei EQ stau pe ACELAȘI rând, la același y (ca în referința: y≈82 pentru toate trei).
 
-## 19:40 - IMPLEMENTAT: scara EQ / chip / metre ca în Pro-Q 4
+## 19:40 - IMPLEMENTAT: scara EQ / chip / metre ca în referința
 - PlotComponent: scara de câștig în pixeli: linia +R la kSpecTopPx (22 px, același y cu "0" gri), linia -R la 190 px deasupra marginii de jos (kBelowPx, + banda de pian când e vizibilă); modul compact neschimbat (-R la 12 px de margine). yOf/dbOf rescrise; rangeBottomYNormal după noua regulă. Mini-mode: acum când spațiul +R..-R < 340 px (histerezis 354), în loc de testul pe 71%.
 - kSpecBotPx 16 → 88: "-120 dB" la 88 px de margine, barele continuă până jos (≈ -129 dB), analizorul se comprimă ~5%.
 - Chip-ul "12 dB": centrat pe rândul lui "0" gri / +R, în coloana etichetelor portocalii (eticheta +R nu mai apare, regula exista deja); 54×22 px.
@@ -606,13 +606,13 @@ Decizii:
 
 ## 19:40 - IMPLEMENTAT: indicatorul de nivel din Threshold (FThreshSlider)
 - Netezire doar pe afișaj: atac ~40 ms, eliberare ~150 ms (în refresh(), nu atinge detectorul audio).
-- Gradient în stilul Pro-Q: verde închis jos, verde-gălbui la mijloc, portocaliu aproape de vârf, roșu închis sus.
-- Nu s-a făcut: calibrarea scalei (nivelul pe care îl arată bara față de Pro-Q): necesită filmarea de calibrare cu un ton constant.
+- Gradient în stilul referința: verde închis jos, verde-gălbui la mijloc, portocaliu aproape de vârf, roșu închis sus.
+- Nu s-a făcut: calibrarea scalei (nivelul pe care îl arată bara față de referință): necesită filmarea de calibrare cu un ton constant.
 
-## 19:40 - NOTAT (neimplementat): Make Dynamic ca în Pro-Q 4
-- În Pro-Q 4, "Make Dynamic" setează automat Dynamic Range la -1,5 dB. La noi: -6 dB, în meniul nodului "Make Dynamic" (PlotComponent ~r.1469, când |range| < 1) și la un nod nou creat dinamic (~r.1292). De schimbat la -1,5 dB (de confirmat dacă și pentru nodul nou dinamic).
+## 19:40 - NOTAT (neimplementat): Make Dynamic ca în referința
+- În referința, "Make Dynamic" setează automat Dynamic Range la -1,5 dB. La noi: -6 dB, în meniul nodului "Make Dynamic" (PlotComponent ~r.1469, când |range| < 1) și la un nod nou creat dinamic (~r.1292). De schimbat la -1,5 dB (de confirmat dacă și pentru nodul nou dinamic).
 
-## 19:45 - IMPLEMENTAT: Make Dynamic = Range -1,5 dB (ca în Pro-Q 4)
+## 19:45 - IMPLEMENTAT: Make Dynamic = Range -1,5 dB (ca în referința)
 - "Make Dynamic" din meniul nodului (dacă |Range| < 1 dB) și un nod nou creat dinamic: Range -1,5 dB în loc de -6 dB.
 
 ## 20:00 - NOTAT (neimplementat): introducerea valorii la dublu click
@@ -624,17 +624,17 @@ Decizii:
 - Posibilitate de a șterge presetele create de utilizator (fișierele .xml din folderul de preseturi de utilizator), NU cele din fabrică. Loc propus: browserul de preseturi (clic dreapta pe un preset de utilizator → "Șterge" sau buton; cu confirmare) și opțional în meniul rapid. Presetele de fabrică nu oferă opțiunea. Dacă se șterge presetul activ, numele rămâne ca "modificat"/fără fișier. Listele (meniu, browser, contor) se reîmprospătează după ștergere.
 
 ## 20:10 - NOTAT (neimplementat): săgeți mici pe inelul de Dynamic Range
-- Pe inelul de dynamic range al knob-ului de gain (FGainKnob), două săgeți mici, una lângă alta, chiar pe inel (mânerul de range, ca marcajul din Pro-Q). Se șterge valoarea afișată deasupra (textul de tip "0.0 dB" / valoarea range-ului din partea de sus a knob-ului). De confirmat: dacă "valoarea de deasupra" e cea a range-ului sau a gain-ului; valoarea rămâne vizibilă în balonul de la hover și în câmpul de introducere de la dublu click.
+- Pe inelul de dynamic range al knob-ului de gain (FGainKnob), două săgeți mici, una lângă alta, chiar pe inel (mânerul de range, ca marcajul din referință). Se șterge valoarea afișată deasupra (textul de tip "0.0 dB" / valoarea range-ului din partea de sus a knob-ului). De confirmat: dacă "valoarea de deasupra" e cea a range-ului sau a gain-ului; valoarea rămâne vizibilă în balonul de la hover și în câmpul de introducere de la dublu click.
 - Precizare 20:12: săgețile au forma "<|>" (două triunghiuri mici, stânga și dreapta, cu o liniuță verticală între ele), așezate pe inelul de dynamic range; valoarea afișată deasupra knob-ului dispare complet (rămâne în balon la hover și în câmpul de la dublu click).
 
 ## 20:32 - Inel Dynamic Range / GR (NOTAT, neimplementat)
 - Culoare GR live: portocaliu aprins (~#ff8a1f), diferit de Tonal / Transient / T+N / dinamica verde.
-- Inel (ca la Pro-Q 4): ~8 px grosime; rosu viu = valoarea Dynamic Range (de la 12 o'clock la capatul range-ului, stanga=compresie, dreapta=expansiune); rosu inchis = restul pana la +-30 dB; GR live portocaliu peste, in interiorul range-ului.
+- Inel (ca la referința): ~8 px grosime; rosu viu = valoarea Dynamic Range (de la 12 o'clock la capatul range-ului, stanga=compresie, dreapta=expansiune); rosu inchis = restul pana la +-30 dB; GR live portocaliu peste, in interiorul range-ului.
 - "<|>" la 12 o'clock pe inel; dispare valoarea afisata deasupra.
 - Knob + inel ~+15 % (fata ~33, inel ~44 px).
 - Pe grafic: sagetile mici ▲▼ la varful zonei verzi, in punctul range-ului (verific ce exista acum).
 
-## 20:55 - Inel Dynamic Range / GR Pro-Q 4 (IMPLEMENTAT)
+## 20:55 - Inel Dynamic Range / GR referința (IMPLEMENTAT)
 - FGainKnob: inel 8 px (r 34..42), fata r 31, rosu viu cu gradient (tern la 12, intens la capat) pana la Range, rosu inchis pana la +-30 dB, GR portocaliu (#ff8a1f) 7 px lipit de fata, maner "<|>" la 12 o'clock, fara valoarea de deasupra.
 - BandPanel: knob 84 px latime; G1 split 371 -> 377; butoanele power mutate (G0-48 / G1+28, y 14).
 - PlotComponent: marker de range pe grafic = triunghiuri mici sus/jos (in loc de bara orizontala).
@@ -642,7 +642,7 @@ Decizii:
 - De verificat in FL: proportii fata/inel, suprapunere cu butoanele power, GR lipit de knob.
 
 ## 21:15 - Toolbar cu placi (pasul 1, IMPLEMENTAT)
-- Placa preset (ingustata, max 240 px) si placa dreapta (Help + roata setari) cu laturi inclinate, ca la Pro-Q 4; placa brand ramane.
+- Placa preset (ingustata, max 240 px) si placa dreapta (Help + roata setari) cu laturi inclinate, ca la referința; placa brand ramane.
 - Undo/Redo/A/B/Copy raman libere intre placa brand si placa preset.
 - Chipurile Transient/Tonal/Mask/Solo in bara de sus, intre placa preset si placa dreapta, cand incap; altfel raman pe grafic ca inainte (hint-ul se muta corespunzator).
 - Reset scos (presetul Default ramane). Delta mutat in bara de jos, dupa HF.
@@ -660,8 +660,8 @@ Decizii:
 - Marker ▲▼ pe grafic limitat la +-30 dB.
 - Help Preseturi actualizat EN+RO.
 
-## 22:30 - Implementat: indicator Threshold (calibrare Pro-Q) + pasul 3 toolbar
-- Level light al sliderului Threshold: scara liniara, gol la -85 dB, plin la -24 dB (masurat pe Pro-Q 4: -52 dB ~56 %, -40 ~75 %, -30 ~90 %); urcare rapida (~25 ms), mentinere ~1.8 s dupa disparitia semnalului, apoi cadere ~0.3 s (tau 100 ms). Scara pozitiei pragului (tOf) neschimbata. De confirmat in FL cu sinus 1 kHz la -30 dBFS (tinta ~90 %); daca difera, ajustez offsetul.
+## 22:30 - Implementat: indicator Threshold (calibrare referința) + pasul 3 toolbar
+- Level light al sliderului Threshold: scara liniara, gol la -85 dB, plin la -24 dB (masurat pe referința: -52 dB ~56 %, -40 ~75 %, -30 ~90 %); urcare rapida (~25 ms), mentinere ~1.8 s dupa disparitia semnalului, apoi cadere ~0.3 s (tau 100 ms). Scara pozitiei pragului (tOf) neschimbata. De confirmat in FL cu sinus 1 kHz la -30 dBFS (tinta ~90 %); daca difera, ajustez offsetul.
 - Pasul 3 (varianta prudenta): graficul NU isi muta originea; liniile verticale ale grilei se prelungesc in banda de sus (PlotComponent::drawHeaderGrid + liniile din drawGrid pornesc de sus), iar linia de margine de sub header a fost scoasa, deci graficul pare continuu sub placi. Inaltimea utila a scalei dB neschimbata.
 
 ## 22:50 - About + placa logo mai ingusta (NOTAT, neimplementat)
@@ -684,7 +684,7 @@ Decizii:
 - Help: tab nou "About" / "Despre" (versiunea 2.0.4, nr. preseturi, format).
 
 ## 23:15 - Dynamic Range setabil pe grafic (NOTAT, neimplementat)
-- Dynamic Range sa se poata seta si direct pe grafic (tragand markerul ▲▼ de la capatul range-ului, ca in Pro-Q 4), nu doar din fereastra inspector. Limita +-30 dB ramane. De lamurit la implementare: tragere verticala a markerului, valoare live in balon, undo/commit, cursor / hover pe marker, comportament la nod combinat (ambele fluxuri).
+- Dynamic Range sa se poata seta si direct pe grafic (tragand markerul ▲▼ de la capatul range-ului, ca in referința), nu doar din fereastra inspector. Limita +-30 dB ramane. De lamurit la implementare: tragere verticala a markerului, valoare live in balon, undo/commit, cursor / hover pe marker, comportament la nod combinat (ambele fluxuri).
 
 ## 12.12 23:45 - Optimizare audio (A + C)
 - A: dinamica benzilor: fara sqrt in detector (10*log10(E)); actualizarea coeficientilor doar pentru fluxul ale carui gain s-a schimbat (Transient/Tonal separat, imagine/freq doar la schimbare de freq/Q), prag 1e-3 dB. Benchmark izolat: 24 benzi dinamice 107% -> 18% dintr-un nucleu (panta mica), 200% -> 33% (panta mare).
@@ -692,7 +692,7 @@ Decizii:
 - Ramas: B (reproiectare kernel Linear Phase pe mai multe blocuri / alt thread), contor de timp pe bloc in About/Diagnostics.
 
 ## 12.12 23:59 - Optimizare audio, runda 2 (dupa clip FL Performance monitor)
-- Clip FL (2 benzi, 1 dinamica): Split EQ 1.7-3.4 % vs Pro-Q 4 0.1-0.3 %. Cost constant (Peak ~ Time), fara spike-uri.
+- Clip FL (2 benzi, 1 dinamica): Split EQ 1.7-3.4 % vs referința 0.1-0.3 %. Cost constant (Peak ~ Time), fara spike-uri.
 - Actualizarea coeficientilor la modificari doar de gain (dinamica): la 32 esantioane (inainte 8). Flush denormal pe benzile dezactivate.
 - Benchmark izolat, 2 benzi (1 dinamica): ~1.4 % nucleu; 24 benzi dezactivate ~0.5 %; banda dinamica ~0.6 %. Costul ramas e distribuit (detector log10, biquad double, bucla pe 24 benzi).
 - Idei ramase: biquad float/SIMD, detector decimat 1:2-1:4, sarit complet benzile dezactivate dupa fade, Linear Phase B.
@@ -721,7 +721,7 @@ Decizii:
 - Urmeaza (dupa masuratori): imagini cache pentru straturi statice (fundal, grila, antet), "Animatii reduse", spectru 30 fps in CPU mode.
 
 ## 13.12 10:10 - Performanta interfata (cache, plafon fara focus, Animatii reduse, contor pe sectiuni)
-- Clip FL: Graph paint ~11 ms x 44/s (~500 ms/s), Root ~2.3 ms; total ~65 % din thread-ul UI. Cauza "freeze": la pierderea focusului contextul GL se detaseaza (decizie anti-crash dxgi cu Pro-Q 4) si graficul se deseneaza pe CPU.
+- Clip FL: Graph paint ~11 ms x 44/s (~500 ms/s), Root ~2.3 ms; total ~65 % din thread-ul UI. Cauza "freeze": la pierderea focusului contextul GL se detaseaza (decizie anti-crash dxgi cu referință) si graficul se deseneaza pe CPU.
 - Cache pentru fundal CPU + grila + etichete (imagine reconstruita doar la schimbare de marime/scala/tema/range/zoom/piano/compactMix); la hover ramane doar eticheta de frecventa + glow.
 - fillSpectrum: puncte decimate (grupuri de 2, in Animatii reduse 3; se pastreaza maximul grupului).
 - Repaint pe CPU: cu focus interactiune 60, GR live 30 fps; fara focus 20 fps (idle cu audio 20, fara audio 15). Pe GPU neschimbat.
@@ -874,60 +874,60 @@ Decizii:
 ## 13.12 20:15 - Medium 1180x684
 - Calcul: inspectorul reapare cand (H_grafic - 212) > 354 => fereastra >= 661 px (683 cu pianul). Medium era 656 (350 px, in histerezis => ramanea ascuns dupa resize). Medium si dimensiunea implicita (kH) acum 684.
 
-## 13.12 19:55 - Spectrum Grab ca Pro-Q 4 (DECIS, neimplementat)
-- Observat in clipuri (Pro-Q vs noi): Pro-Q = spectru LIVE in Grab, etichete de peak se reevalueaza continuu (apar/dispar cu fade, peak-urile stabile raman, setul se schimba in timp), eticheta doar frecventa, frecventa de la cursor pe randul axei; hover pe nod / mini-fereastra => grab se retrage. Noi = copie inghetata (captureGrabLayer + grab.peaks o singura data), etichete cu nota muzicala, valoare in bara de jos.
+## 13.12 19:55 - Spectrum Grab ca referința (DECIS, neimplementat)
+- Observat in clipuri (referința vs noi): referința = spectru LIVE in Grab, etichete de peak se reevalueaza continuu (apar/dispar cu fade, peak-urile stabile raman, setul se schimba in timp), eticheta doar frecventa, frecventa de la cursor pe randul axei; hover pe nod / mini-fereastra => grab se retrage. Noi = copie inghetata (captureGrabLayer + grab.peaks o singura data), etichete cu nota muzicala, valoare in bara de jos.
 - Plan: (1) spectru live in Grab; (2) etichete recalculate ~10-15/s cu histerezis, fade in/out, fara suprapuneri; (3) eticheta fara nota; (4) hover pe nod retrage grab-ul (~150 ms) si revine dupa; (5) frecventa cursor pe randul axei; (6) drag pe eticheta creeaza banda la peak-ul curent; (7) culori: etichete galben-chihlimbar (mai inchis pe teme deschise), contur alb, umplere alb-cald translucida (mockup /tmp/mock12/grabcolor.png, varianta 1 aprobata).
 
-## 13.12 20:35 - Implementat: Spectrum Grab ca Pro-Q 4
+## 13.12 20:35 - Implementat: Spectrum Grab ca referința
 - PlotComponent.h: `updateGrabLive()` (din tick): stratul Grab urmeaza spectrul LIVE (captureGrabLayer la fiecare tick cat timp nu se trage o banda); peak-urile se reevalueaza la ~80 ms (`Peak` are acum `a`, `miss`, `dying`): peak persistent isi pastreaza eticheta si o urmareste (toleranta 7 px), peak nou apare cu fade-in ~220 ms, peak disparut > 3 scanari (~0.25 s) iese cu fade-out ~300 ms; max 6 etichete vii, distanta >= 30 px. peakAt ignora etichetele estompate/disparute.
 - Eticheta = doar frecventa (fara nota). Culori: etichete/marcatori/pastila chihlimbar (#FFC428 inchis, #D99600 deschis), contur alb (maro inchis pe teme deschise), umplere alb-cald translucida; nu mai e albastru/cian.
 - Hover pe un nod (< 16 px) retrage Grab-ul temporar (nu si cel permanent); revine dupa pauza obisnuita (+700 ms cooldown).
 - Frecventa de la cursor pe randul axei exista deja (chip "1.68 kHz"); textul cu dB din bara de jos neschimbat.
 - Help EN+RO actualizat. Netestat in FL (nu s-a compilat pluginul, doar sintaxa).
 
-## 13.12 21:05 - Analiza clipului cu semnale de test (Pro-Q 4 vs Split EQ) + prima corectie
+## 13.12 21:05 - Analiza clipului cu semnale de test (referința vs Split EQ) + prima corectie
 - Clip: Fidiu-semnale-test-analizor.wav (167 s) rulat prin ambele; curbe extrase din cadre (marja ~±2 dB).
 - Potrivit: nivel sinus 1 kHz (-18,8 vs -18,2 dB) si 10 kHz (-7,5 vs -6,9); latime peak sinus 40/60/100 Hz comparabila (noi putin mai inguste); 100+120 Hz rezolvat la ambele (noi ceva mai bine); 50+60 Hz nerezolvat la ambele.
-- Diferente: (1) kick+bas suprapuse: valea dintre 55 Hz si armonica 110 Hz ~3,6 dB la noi vs ~6,6 dB la Pro-Q; (2) coada de HF la semnale sintetice foarte slabe: la noi cade pe la ~21 kHz (gate la nivel mic), la Pro-Q continua pana la margine - probabil nu conteaza pe muzica; (3) sinus 18 kHz: la noi mai lat + un peak fals mic (~-55 dB) in stanga; (4) zgomot alb: estimare grosiera +3..5 dB la HF si -2 dB la 1 kHz fata de Pro-Q, NECONFIRMAT.
+- Diferente: (1) kick+bas suprapuse: valea dintre 55 Hz si armonica 110 Hz ~3,6 dB la noi vs ~6,6 dB la referința; (2) coada de HF la semnale sintetice foarte slabe: la noi cade pe la ~21 kHz (gate la nivel mic), la referința continua pana la margine - probabil nu conteaza pe muzica; (3) sinus 18 kHz: la noi mai lat + un peak fals mic (~-55 dB) in stanga; (4) zgomot alb: estimare grosiera +3..5 dB la HF si -2 dB la 1 kHz fata de referință, NECONFIRMAT.
 - Modificat (SpectrumAnalyzer.h, noiseComp): `kLowValleyKeep = 0.3` - sub 120 Hz (pana la 0 efect la 300 Hz) vaile reale (sgs) sunt trase in sus cu doar 30 % din forta de inainte, ca valea dintre doua peak-uri joase sa ramana adanca. Granul de pixel ramane netezit. Netestat in FL; daca e prea/putin, se regleaza constanta (1 = ca inainte).
 - De facut: (b) coada HF / peak fals 18 kHz, (c) normalizare zgomot - dupa masuratori mai atente.
 
 ## 13.12 21:25 - Clip cu build-ul nou (kLowValleyKeep 0.3): valea kick+bas
-- Masurat manual pe cadrul t=14 s (kick+bas sintetice): noi ~4.7 dB adancime a vaii (inainte 3.6), Pro-Q ~6.7 dB (±1 dB). Cocoasele Pro-Q sunt si mai late (~35 %) si de aceeasi inaltime; a noastra la 110 Hz e ~2 dB mai jos decat cea de la 55 Hz.
+- Masurat manual pe cadrul t=14 s (kick+bas sintetice): noi ~4.7 dB adancime a vaii (inainte 3.6), referința ~6.7 dB (±1 dB). Cocoasele referința sunt si mai late (~35 %) si de aceeasi inaltime; a noastra la 110 Hz e ~2 dB mai jos decat cea de la 55 Hz.
 - Ajustat: kLowValleyKeep 0.3 -> 0.05 (aproape fara umplere a vailor reale sub 120 Hz). Asteptat: ~5.7-6 dB. De testat din nou cu acelasi clip.
 - Ramase: latimea cocoaselor (rezolutie joasa), egalizarea inaltimii armonicii de 110 Hz, coada HF / peak fals 18 kHz, normalizare zgomot.
 
-## 13.12 21:45 - Clip nou (kLowValleyKeep 0.05): valea 23 dB la Pro-Q vs ~4 dB la noi; experiment media in dB
-- Cadru t=16 s (kick+bas sintetice, Pro-Q vs noi): valea intre ~56 Hz si ~105 Hz = ~23 dB la Pro-Q, ~4 dB la noi (masurat manual, ±2 dB). La t=14 s Pro-Q avea ~6,7 dB => valea Pro-Q variaza in timp cu atacul kick-ului; a noastra ramane ~4-5 dB mereu. Concluzie: nu e netezire in frecventa, e mediere/decadere in timp. (Extragerea automata din clip a esuat; neconfirmat numeric.)
+## 13.12 21:45 - Clip nou (kLowValleyKeep 0.05): valea 23 dB la referința vs ~4 dB la noi; experiment media in dB
+- Cadru t=16 s (kick+bas sintetice, referința vs noi): valea intre ~56 Hz si ~105 Hz = ~23 dB la referința, ~4 dB la noi (masurat manual, ±2 dB). La t=14 s referința avea ~6,7 dB => valea referința variaza in timp cu atacul kick-ului; a noastra ramane ~4-5 dB mereu. Concluzie: nu e netezire in frecventa, e mediere/decadere in timp. (Extragerea automata din clip a esuat; neconfirmat numeric.)
 - Implementat (SpectrumAnalyzer.h): `kLowDbAvg = 1.0` - curba principala (Pre/Post) mediata in domeniul dB (media geometrica, EMA 50 ms) sub 150 Hz, treptat spre media de putere la 300 Hz (`dbPre/dbPost`). Un eveniment scurt (kick prin 80 Hz) nu mai umple valea. 0 = dezactivat.
 - Efecte posibile: nivelul zgomotului roz sub 150 Hz poate scadea cativa dB (media dB < media de putere) -> daca da, se recalibreaza anchorele `ay` pentru <300 Hz.
 - Suspect secundar (neimplementat): decaderea lenta in dB (kDecayDbPerSec ~34 dB/s) in `upd()` tine valea ridicata intre lovituri; poate fi nevoie de decadere mai rapida in joase.
 
 ## 13.12 21:55 - Reglaj vale kick+bas (clip cu media dB = 1)
 - Level Match nu influenteaza testul (se aplica doar in Tracking Bypass; EQ plat => 0 dB).
-- Masurat (manual, ±2 dB): valea Pro-Q ~8 dB (t=16/18 s; pana la 23 dB alt moment), noi 13-16 dB => depasit. Reglat: kLowDbAvg 1.0 -> 0.5, kLowValleyKeep 0.05 -> 0.3 (cele doua se adunau). Tinta ~8-10 dB.
-- Ramas: cocoase Pro-Q mai late/rotunjite (a noastra de 105 Hz e ac), treapta 150-400 Hz, nivel sub 30 Hz mai jos decat Pro-Q.
+- Masurat (manual, ±2 dB): valea referința ~8 dB (t=16/18 s; pana la 23 dB alt moment), noi 13-16 dB => depasit. Reglat: kLowDbAvg 1.0 -> 0.5, kLowValleyKeep 0.05 -> 0.3 (cele doua se adunau). Tinta ~8-10 dB.
+- Ramas: cocoase referința mai late/rotunjite (a noastra de 105 Hz e ac), treapta 150-400 Hz, nivel sub 30 Hz mai jos decat referința.
 
 ## 13.12 22:05 - Serie in timp (clip 21:35, build cu dbAvg 0.5 / keep 0.3)
-- Serie de timp din clip (30 fps, coloana 77 Hz): valea kick+bas la Pro-Q oscileaza 5 <-> 22 dB odata cu kick-ul (nivelul la 77 Hz: -39 ... -58 dB, cade ~19 dB in <0.4 s), la noi 7 <-> 10 dB (nivel -42 ... -50). Cocoasele 56/105 Hz: Pro-Q aproape stabile (±2 dB), noi ±3-4 dB. Concluzie: diferenta e RASPUNSUL IN TIMP (caderea), nu nivelul mediu. Masuratorile statice dintr-un singur cadru erau inselatoare (Pro-Q varia 8 <-> 23 dB).
+- Serie de timp din clip (30 fps, coloana 77 Hz): valea kick+bas la referința oscileaza 5 <-> 22 dB odata cu kick-ul (nivelul la 77 Hz: -39 ... -58 dB, cade ~19 dB in <0.4 s), la noi 7 <-> 10 dB (nivel -42 ... -50). Cocoasele 56/105 Hz: referința aproape stabile (±2 dB), noi ±3-4 dB. Concluzie: diferenta e RASPUNSUL IN TIMP (caderea), nu nivelul mediu. Masuratorile statice dintr-un singur cadru erau inselatoare (referința varia 8 <-> 23 dB).
 - Implementat (SpectrumAnalyzer.h, upd()): `kLowGapFall = 2.0` 1/s - sub 200 Hz (zero de la 600 Hz) caderea afisata are in plus un termen proportional cu distanta pana la tinta (cade repede initial, incet aproape de tinta), pe langa dB/s constant. Asteptat: la 19 dB distanta ~ +38 dB/s.
 - De revizuit dupa test: kLowDbAvg (0.5) si kLowValleyKeep (0.3) pot fi readuse spre valori mai mari daca valea devine prea adanca/instabila.
 
 ## 13.12 22:30 - Clipuri peak hold ON/OFF (build #148): ipoteza confirmata, reglaj
-- Cu peak hold OFF curba live are swing kick la 77/105 Hz = 24/30 dB (Pro-Q 27/30); cu ON doar 5/3 dB => masuratorile anterioare erau linia de peak hold.
-- Ramas la curba live: mediana vaii cu 5-8 dB mai jos decat Pro-Q; ton stabil 56 Hz oscileaza 6 dB (Pro-Q 2); podea <20 Hz ~-91 dB (Pro-Q -76); treapta ~300 Hz.
+- Cu peak hold OFF curba live are swing kick la 77/105 Hz = 24/30 dB (referința 27/30); cu ON doar 5/3 dB => masuratorile anterioare erau linia de peak hold.
+- Ramas la curba live: mediana vaii cu 5-8 dB mai jos decat referința; ton stabil 56 Hz oscileaza 6 dB (referința 2); podea <20 Hz ~-91 dB (referința -76); treapta ~300 Hz.
 - Implementat: `anPeak` implicit false (UiPrefs.h; setarea salvata anterior ramane); `kLowGapFall` 2.0 -> 0.7; `kLowDbAvg` 0.5 -> 0.25; `kLowValleyKeep` ramane 0.3. De retestat: segment 131-165 s, peak hold OFF.
 
 ## 13.12 22:50 - Test: fara netezire in frecventa sub 150 Hz (build #150)
-- Verificat in cod: hop analiza = 21 ms (suprapunere ~8x pe fereastra de 8192), throttle 90 ms neapelat => pasul nu explica ondulatia basului (6 dB la noi vs 2-3 la Pro-Q) si nici valea mai adanca. GPU vs CPU: valori identice (render nu influenteaza); #149 confirmat de utilizator, efect mic al kLowGapFall 0.7 / kLowDbAvg 0.25.
+- Verificat in cod: hop analiza = 21 ms (suprapunere ~8x pe fereastra de 8192), throttle 90 ms neapelat => pasul nu explica ondulatia basului (6 dB la noi vs 2-3 la referința) si nici valea mai adanca. GPU vs CPU: valori identice (render nu influenteaza); #149 confirmat de utilizator, efect mic al kLowGapFall 0.7 / kLowDbAvg 0.25.
 - Implementat (SpectrumAnalyzer.h, noiseComp): `kLowSmoothOff = 1.0` - netezirea in frecventa (media locala spre avgDb) oprita la <=150 Hz, scade liniar (log) la 0 la 300 Hz; calibrarea de nivel (`raise`, kNoiseCompDb) si cea pentru tonuri pure raman. 0 = ca inainte.
-- De retestat: segment 131-165 s, peak hold OFF; tinta: swing bas 56 Hz ~2-3 dB, valea mai aproape de Pro-Q. Daca nu schimba nimic => ondularea e in spectrul brut / upd(). Daca strica zgomotul roz sub 150 Hz => revenim la 0 sau valoare intermediara.
+- De retestat: segment 131-165 s, peak hold OFF; tinta: swing bas 56 Hz ~2-3 dB, valea mai aproape de referință. Daca nu schimba nimic => ondularea e in spectrul brut / upd(). Daca strica zgomotul roz sub 150 Hz => revenim la 0 sau valoare intermediara.
 
 ## 13.12 23:05 - Clip #150 (fara netezire <150 Hz): fara efect => revenire + "fusta" vârfurilor
-- #150 ~ #148/#149: bas 56 Hz swing 5.6 vs 6.3 (Pro-Q 2.4); vale bas 77 Hz -57.3 vs Pro-Q -50.5. Netezirea in frecventa nu e cauza.
+- #150 ~ #148/#149: bas 56 Hz swing 5.6 vs 6.3 (referința 2.4); vale bas 77 Hz -57.3 vs referința -50.5. Netezirea in frecventa nu e cauza.
 - Revenit la 0: `kLowSmoothOff`, `kLowGapFall`, `kLowDbAvg` (nu ajutau; media in dB cobora si medianele kick-ului cu cativa dB). `kLowValleyKeep` ramane 0.3.
 - Implementat: `lowSkirt()` (SpectrumAnalyzer.h) pe curba principala Pre/Post, dupa noiseComp/bridgeValleys: flancurile unui ton sunt tinute la (ton - 8 dB - 0.6 dB/Hz*d) in +-40 Hz; plin sub 300 Hz, zero de la 600 Hz; `kLowSkirtOn = 0` il opreste. Tinta: bas singur, 77 Hz ~ -50 (acum -57), 105 Hz ~ -38 (acum -42).
-- Ne-rezolvat: ondulatia basului 56 Hz (5-6 dB vs 2), nivel mediu kick (-4..-5 dB fata de Pro-Q la 56/77/105 Hz) - timp/atac-cadere, nu leakage; de masurat separat.
+- Ne-rezolvat: ondulatia basului 56 Hz (5-6 dB vs 2), nivel mediu kick (-4..-5 dB fata de referință la 56/77/105 Hz) - timp/atac-cadere, nu leakage; de masurat separat.
 
 ## 13.12 23:15 - lowSkirt nu avea efect (clip #151): corectat
 - Clip #151 (confirmat pe GitHub): bas 77 Hz tot -58.5 (asteptat ~-51). Cauza: coloanele "cut" din noiseComp (skirt de lob lateral, coborate spre -130 dB) erau excluse de conditia `v0 > -100` din `lowSkirt()`. Conditia inlocuita cu `best > -100` (flancul se ridica doar daca tonul-sursa e real). Build urmator: #152.
@@ -939,60 +939,60 @@ Decizii:
 - Linia "Build: ..." cu `\n` nu aparea in About (cardul are inaltime pentru o singura linie; posibil taiata). Acum: "Version 2.0.4 - by Fidiu Audio.  |  Build <data> <ora> UTC" pe o linie (se infasoara singura). Test izolat al `lowSkirt()` (harness /tmp/t/sk.cpp): ton -30 dB la 56 Hz => flanc ~-51 dB la 77 Hz, deci logica e corecta; daca in FL tot nu apare efectul, cauza e in alta parte a lantului.
 
 ## 13.12 23:50 - Clip #153 (lowSkirt activ, 8 dB + 0.6 dB/Hz): prea puternic, reglat
-- Bas 77 Hz: -58.2 -> -47.2 (Pro-Q -50.2): efectul exista. Dar kick: 77 Hz -54.9 -> -37.7 (Pro-Q -49.9), 105 Hz -58.2 -> -35.6 (Pro-Q -50.7), swing 24-29 -> ~7 (Pro-Q 27-30): fusta de -8 dB lipea vaile kick-ului. Kick+bas 77: -50.9 -> -40.6 (Pro-Q -44.8).
+- Bas 77 Hz: -58.2 -> -47.2 (referința -50.2): efectul exista. Dar kick: 77 Hz -54.9 -> -37.7 (referința -49.9), 105 Hz -58.2 -> -35.6 (referința -50.7), swing 24-29 -> ~7 (referința 27-30): fusta de -8 dB lipea vaile kick-ului. Kick+bas 77: -50.9 -> -40.6 (referința -44.8).
 - Reglat: `kLowSkirt0Db` 8 -> 4 si `kLowSkirtDbPerHz` 0.6 -> 0.8 (flanc la 21 Hz sub ton: -20.8 dB; la 10 Hz: -12; asteptat: bas 77 Hz ~ -50.8, kick fara lipire).
 
 ## 13.12 23:55 - Stare la sfarsitul zilei (analizor, low-end) + de continuat
-- Build instalat de utilizator: 21:43 UTC (lowSkirt activ: 4 dB + 0.8 dB/Hz). EFECT: bas singur 77 Hz -46.7 (Pro-Q -50.2) dar kick lipit de platou (-37 dB la 77/105 Hz, swing 7 vs 27 la Pro-Q). Fara lowSkirt (#151) kick era aproape corect (swing 24 vs 27, mediana -55 vs -50).
+- Build instalat de utilizator: 21:43 UTC (lowSkirt activ: 4 dB + 0.8 dB/Hz). EFECT: bas singur 77 Hz -46.7 (referința -50.2) dar kick lipit de platou (-37 dB la 77/105 Hz, swing 7 vs 27 la referința). Fara lowSkirt (#151) kick era aproape corect (swing 24 vs 27, mediana -55 vs -50).
 - DE FACUT prima data: `kLowSkirtOn = 0` (revenire la comportamentul #151) - NEIMPLEMENTAT (utilizatorul a oprit sesiunea).
-- Ramase: flancul basului singur cu ~7 dB sub Pro-Q (idee: ridicare doar pentru tonuri stabile in timp); ondulatia basului 56 Hz 5.5 dB vs 2.1 (neschimbata de nicio varianta); mediana kick cu ~5 dB mai jos; podea <20 Hz; treapta ~300 Hz; coada kick ~21 kHz.
+- Ramase: flancul basului singur cu ~7 dB sub referința (idee: ridicare doar pentru tonuri stabile in timp); ondulatia basului 56 Hz 5.5 dB vs 2.1 (neschimbata de nicio varianta); mediana kick cu ~5 dB mai jos; podea <20 Hz; treapta ~300 Hz; coada kick ~21 kHz.
 - Concluzii verificate azi: peak hold 1.8 s facea masuratorile anterioare inselatoare (acum implicit OFF); randarea CPU/GPU nu schimba valorile; pasul de calcul e 21 ms (nu e problema); netezirea in frecventa <150 Hz nu e cauza; kLowGapFall/kLowDbAvg fara efect, readuse la 0.
 - Marcajul de build: Help -> About ("Build <data> <ora> UTC").
 
 ## 14.12 10:55 - lowSkirt oprit
-- `kLowSkirtOn` 1.0 -> 0.0 (SpectrumAnalyzer.h): revenire la comportamentul #151 (kick cu vale, swing ~24 dB). Cauza platoului kick-ului ramane de inteles; flancul basului singur (-7 dB fata de Pro-Q) se reia cu varianta "doar tonuri stabile in timp". De testat: segment 131-165 s, peak hold OFF.
+- `kLowSkirtOn` 1.0 -> 0.0 (SpectrumAnalyzer.h): revenire la comportamentul #151 (kick cu vale, swing ~24 dB). Cauza platoului kick-ului ramane de inteles; flancul basului singur (-7 dB fata de referință) se reia cu varianta "doar tonuri stabile in timp". De testat: segment 131-165 s, peak hold OFF.
 
 ## 14.12 11:15 - Corectie de interpretare: kLowGapFall/kLowDbAvg dadeau valea kick-ului
-- Clipuri #153/#155 (fara lowSkirt, Speed Medium, Peak hold OFF verificat din popup): kick 77 Hz -37.9 / swing 8 (Pro-Q -50.8 / 27.6) = platou. Clipurile B..H (kick swing ~24) erau facute cu `kLowGapFall` 2.0/0.7 si `kLowDbAvg` 0.5/0.25 ACTIVE; cand le-am pus pe 0 (23:05) valea a disparut. Deci experimentele "fara efect" aveau efect mare pe kick (concluzia anterioara era gresita - clipurile G/H nu erau build-ul cu valorile 0).
+- Clipuri #153/#155 (fara lowSkirt, Speed Medium, Peak hold OFF verificat din popup): kick 77 Hz -37.9 / swing 8 (referința -50.8 / 27.6) = platou. Clipurile B..H (kick swing ~24) erau facute cu `kLowGapFall` 2.0/0.7 si `kLowDbAvg` 0.5/0.25 ACTIVE; cand le-am pus pe 0 (23:05) valea a disparut. Deci experimentele "fara efect" aveau efect mare pe kick (concluzia anterioara era gresita - clipurile G/H nu erau build-ul cu valorile 0).
 - Restaurat: `kLowDbAvg` 0.25, `kLowGapFall` 0.7 (starea #149/#150 care dadea swing ~24-25 la kick). `kLowSmoothOff` 0, `kLowSkirtOn` 0 raman. De testat: 131-165 s; asteptat kick 77 Hz ~ -55 / swing ~24.
 
 ## 14.12 11:35 - Clip #156 (0.7/0.25, build 09:17 UTC): valoarea intermediara; revenire la 2.0/0.5
-- Kick 77 Hz: zerouri -37.9/sw 8; 0.7/0.25 -44.0/sw 13; clipurile vechi (B..H, de fapt toate efectiv #148 = 2.0/0.5) -55/sw 24; Pro-Q -50.6/sw 27.6. Bas 77: -48.9 / -53.3 / -58.2 (Pro-Q -50.6). Deci kLowGapFall/kLowDbAvg conduc valea kick-ului; 0.7/0.25 e prea putin. Clipurile fara linie "Build" erau cel mai probabil #148 chiar daca utilizatorul crezuse ca are altul.
+- Kick 77 Hz: zerouri -37.9/sw 8; 0.7/0.25 -44.0/sw 13; clipurile vechi (B..H, de fapt toate efectiv #148 = 2.0/0.5) -55/sw 24; referința -50.6/sw 27.6. Bas 77: -48.9 / -53.3 / -58.2 (referința -50.6). Deci kLowGapFall/kLowDbAvg conduc valea kick-ului; 0.7/0.25 e prea putin. Clipurile fara linie "Build" erau cel mai probabil #148 chiar daca utilizatorul crezuse ca are altul.
 - Restaurat `kLowDbAvg` 0.5, `kLowGapFall` 2.0 (valorile #148). `kLowSmoothOff` 0, `kLowSkirtOn` 0.
-- Ramas dupa asta (vezi clip B): mediana vaii kick -57 vs Pro-Q -50 cu swing egal => curba noastra sta mai mult jos; flanc bas 77 Hz -58 vs -50; ondulatie 56 Hz 6 dB vs 2.4.
+- Ramas dupa asta (vezi clip B): mediana vaii kick -57 vs referința -50 cu swing egal => curba noastra sta mai mult jos; flanc bas 77 Hz -58 vs -50; ondulatie 56 Hz 6 dB vs 2.4.
 
 ## 14.12 11:45 - Atac rapid la frecvente joase
-- Clip #157 (= #148 ca valori): forma unei lovituri (fold pe 0.5 s) - caderea are forma similara, dar varful kick-ului la 77/105 Hz este -44/-46 la noi vs -37/-36 la Pro-Q, iar valea -68/-74 vs -64/-64. Ipoteza: atac prea lent la frecvente joase (34-74 ms + EMA 50 ms).
+- Clip #157 (= #148 ca valori): forma unei lovituri (fold pe 0.5 s) - caderea are forma similara, dar varful kick-ului la 77/105 Hz este -44/-46 la noi vs -37/-36 la referința, iar valea -68/-74 vs -64/-64. Ipoteza: atac prea lent la frecvente joase (34-74 ms + EMA 50 ms).
 - Implementat: `kLowAttackSlow = 0.0` (SpectrumAnalyzer.h, `riseTab`): atacul devine 34 ms la toate frecventele (inainte pana la 74 ms sub 150 Hz); 1.0 = ca inainte. De urmarit: varful kick-ului la 77/105 Hz -> ~-37/-36, mediana -> ~-50; riscul: ondulatia basului 56 Hz (acum 5.7 dB vs 2.2) poate creste.
 
-## 14.12 11:55 - Clip #158 (atac rapid LF): kick ca la Pro-Q 4
-- Kick 77 Hz: -50.2 / sw 28.0 (Pro-Q -50.1 / 27.3); 105 Hz: -52.2 / sw 32.7 (Pro-Q -51.1 / 29.8); profilul unei lovituri (fold 0.5 s) aproape identic (77: -39..-65 vs -37..-63).
-- Ramase: flanc bas singur 77 Hz -54.7 vs -50.6, 105 Hz -41.5 vs -37.8; kick+bas 77/105: -47.7/-38.1 vs -45.2/-35.1; ondulatie 56 Hz bas 6.9 dB (Pro-Q 2.4), kick+bas 5.3 (1.9) - usor mai mare dupa atacul rapid.
+## 14.12 11:55 - Clip #158 (atac rapid LF): kick ca la referința
+- Kick 77 Hz: -50.2 / sw 28.0 (referința -50.1 / 27.3); 105 Hz: -52.2 / sw 32.7 (referința -51.1 / 29.8); profilul unei lovituri (fold 0.5 s) aproape identic (77: -39..-65 vs -37..-63).
+- Ramase: flanc bas singur 77 Hz -54.7 vs -50.6, 105 Hz -41.5 vs -37.8; kick+bas 77/105: -47.7/-38.1 vs -45.2/-35.1; ondulatie 56 Hz bas 6.9 dB (referința 2.4), kick+bas 5.3 (1.9) - usor mai mare dupa atacul rapid.
 - Idee urmatoare (neimplementata): `kLowGapFall` sa actioneze doar pe diferente > ~6 dB (zona moarta), ca sa nu amplifice ondulatia unui ton stabil; caderile mari (valea kick-ului) raman rapide.
 
 ## 14.12 12:05 - Zona moarta pentru kLowGapFall
 - Implementat: `kLowGapDeadDb = 6.0` (SpectrumAnalyzer.h, `upd()`): caderea suplimentara `kLowGapFall` actioneaza doar pe partea de diferenta (cur - t) peste 6 dB: `lwF*(cur-t-6)*dt`. Tinta: ondulatia basului 56 Hz 6.9 -> ~3 dB; valea kick-ului ramane rapida (diferente 20+ dB). 0 = ca inainte. De urmarit: kick 77 Hz sa ramana ~-50/sw ~27.
 
 ## 14.12 12:25 - Mediere in timp mai lunga sub 60 Hz
-- Clip #159 (zona moarta): kick 77 Hz -49.5/sw 24.5 (Pro-Q -50.7/26.6), 105 Hz -52.1/29.7 (-51.4/29.7). Ondulatia basului 56 Hz 5.9 dB (Pro-Q 2.1): spectrul seriei de timp arata la ambele exact 2 Hz (semnalul retrimite nota la 0.5 s), amplitudine std 2.0 la noi vs 0.7 la Pro-Q => Pro-Q mediaza mai lung la frecvente foarte joase.
-- Implementat: `kLowEmaExtraMs = 100` (SpectrumAnalyzer.h): constanta EMA in putere a curbei principale = 50 ms + 100 ms * w(f), w = 1 pana la 60 Hz, 0 de la 100 Hz (liniar in log2). Calculat: modulatia de 2 Hz ~x0.47 la <=60 Hz. 0 = ca inainte. De urmarit: ondulatie 56 Hz ~3 dB; kick 77/105 Hz neschimbat; kick 56 Hz swing 10.8 -> ~8 (Pro-Q 7.7).
+- Clip #159 (zona moarta): kick 77 Hz -49.5/sw 24.5 (referința -50.7/26.6), 105 Hz -52.1/29.7 (-51.4/29.7). Ondulatia basului 56 Hz 5.9 dB (referința 2.1): spectrul seriei de timp arata la ambele exact 2 Hz (semnalul retrimite nota la 0.5 s), amplitudine std 2.0 la noi vs 0.7 la referința => referința mediaza mai lung la frecvente foarte joase.
+- Implementat: `kLowEmaExtraMs = 100` (SpectrumAnalyzer.h): constanta EMA in putere a curbei principale = 50 ms + 100 ms * w(f), w = 1 pana la 60 Hz, 0 de la 100 Hz (liniar in log2). Calculat: modulatia de 2 Hz ~x0.47 la <=60 Hz. 0 = ca inainte. De urmarit: ondulatie 56 Hz ~3 dB; kick 77/105 Hz neschimbat; kick 56 Hz swing 10.8 -> ~8 (referința 7.7).
 
 ## 14.12 13:10 - Clip #162 (EMA +100 ms <60 Hz, fade pana la 100 Hz): bun la 56 Hz, strica 77 Hz -> fade ingustat
-- Rezultat: bas 56 Hz ondulatie std 1.98 -> 1.38 (Pro-Q 0.72), swing 5.9 -> 5.2 (Pro-Q 2.1); kick 56 Hz swing 10.8 -> 6.8 (Pro-Q 7.6); kick+bas 56 swing 3.4 (Pro-Q 1.8). DAR kick 77 Hz swing 24.5 -> 17.4 (Pro-Q 27.6), mediana -52.6; bas 77 -55 (Pro-Q -50.5); kick+bas 77 -48.1 (-44.9): 77 Hz cade in zona de fade (w~0.5).
+- Rezultat: bas 56 Hz ondulatie std 1.98 -> 1.38 (referința 0.72), swing 5.9 -> 5.2 (referința 2.1); kick 56 Hz swing 10.8 -> 6.8 (referința 7.6); kick+bas 56 swing 3.4 (referința 1.8). DAR kick 77 Hz swing 24.5 -> 17.4 (referința 27.6), mediana -52.6; bas 77 -55 (referința -50.5); kick+bas 77 -48.1 (-44.9): 77 Hz cade in zona de fade (w~0.5).
 - Implementat: fade ingustat: plin pana la 60 Hz, zero de la 72 Hz (`/0.2630344f`); `kLowEmaExtraMs` 100 -> 150. Tinta: 77 Hz inapoi la valorile #159 (-49.5/24.5), ondulatie 56 Hz std ~1.1.
 
 ## 14.12 13:35 - Clip #163 (EMA 150 ms <=60 Hz, fade pana la 72 Hz): rezultat bun
-- Kick 77 Hz -49.0/sw 24.6 (Pro-Q -49.9/27.4); 105 Hz -51.6/29.6 (-51.3/31.0). Bas 56 Hz: std 1.09 (Pro-Q 0.72), swing 3.5 (2.3); kick+bas 56 swing 2.9 (1.7); kick 56 swing 6.9 (7.6) dar mediana -43.6 vs -38.7.
+- Kick 77 Hz -49.0/sw 24.6 (referința -49.9/27.4); 105 Hz -51.6/29.6 (-51.3/31.0). Bas 56 Hz: std 1.09 (referința 0.72), swing 3.5 (2.3); kick+bas 56 swing 2.9 (1.7); kick 56 swing 6.9 (7.6) dar mediana -43.6 vs -38.7.
 - Ramase: flanc bas singur 77 Hz -53.0 vs -50.1, 105 Hz -40.5 vs -37.7 (swing 105 Hz 7.4 vs 2.1); kick+bas 105 -36.6 vs -34.7; kick 56 Hz cu ~5 dB mai jos la mediana; podea <20 Hz; treapta ~300 Hz; coada kick ~21 kHz.
 
 ## 14.12 14:10 - Clip muzica (3 genuri) + ridicare nivel sub 60 Hz
-- Clip 89 s cu 3 genuri (pauze la 30.9 s si 59.3-60.4 s): diferenta noi - Pro-Q 4 pe benzi 25 Hz-4 kHz intre -3.5 si +2.7 dB; 25-63 Hz: -2.5...-3.4 dB la toate trei; 63-160 Hz: -0.3...-1.9. Nu s-a masurat fiabil >6 kHz (extragere nesigura); vizual similar. Detaliul fin: Pro-Q ~2x mai zimtat (roughness 7.4-9.4 vs 3.4-4.4 genurile 1-2, 8.9 vs 7.7 genul 3) - decis sa NU schimbam caracterul curbei.
-- Implementat: `kLowLiftDb = 3.0` (SpectrumAnalyzer.h): +3 dB pe curba principala Pre/Post pana la 60 Hz, scade (log2) la 0 la 90 Hz, doar unde nivelul > -110 dB. 0 = oprit. De urmarit: kick 56 Hz mediana -43.6 -> ~-40.6 (Pro-Q -38.7); kick 77 Hz sa ramana ~-49 (usoara crestere sub 90 Hz).
+- Clip 89 s cu 3 genuri (pauze la 30.9 s si 59.3-60.4 s): diferenta noi - referința pe benzi 25 Hz-4 kHz intre -3.5 si +2.7 dB; 25-63 Hz: -2.5...-3.4 dB la toate trei; 63-160 Hz: -0.3...-1.9. Nu s-a masurat fiabil >6 kHz (extragere nesigura); vizual similar. Detaliul fin: referința ~2x mai zimtat (roughness 7.4-9.4 vs 3.4-4.4 genurile 1-2, 8.9 vs 7.7 genul 3) - decis sa NU schimbam caracterul curbei.
+- Implementat: `kLowLiftDb = 3.0` (SpectrumAnalyzer.h): +3 dB pe curba principala Pre/Post pana la 60 Hz, scade (log2) la 0 la 90 Hz, doar unde nivelul > -110 dB. 0 = oprit. De urmarit: kick 56 Hz mediana -43.6 -> ~-40.6 (referința -38.7); kick 77 Hz sa ramana ~-49 (usoara crestere sub 90 Hz).
 
 ## 14.12 15:35 - Clip muzica #164 (Build 13:11 UTC, kLowLiftDb = 3): sub 60 Hz potrivit
-- Diferenta noi - Pro-Q 4 sub 63 Hz: 25-40 Hz -2.6/-1.5/-3.2 -> +0.5/+1.4/-0.2; 40-63 Hz -2.5/-3.0/-3.4 -> +0.4/+0.1/-0.7 (genurile 1/2/3); 63-100: -0.4/+0.5/-0.4. Restul benzilor neschimbat (in +-2 dB, cu exceptia benzilor unde extragerea e zgomotoasa: 630-1000 g1, 1.6-2.5k g2).
+- Diferenta noi - referința sub 63 Hz: 25-40 Hz -2.6/-1.5/-3.2 -> +0.5/+1.4/-0.2; 40-63 Hz -2.5/-3.0/-3.4 -> +0.4/+0.1/-0.7 (genurile 1/2/3); 63-100: -0.4/+0.5/-0.4. Restul benzilor neschimbat (in +-2 dB, cu exceptia benzilor unde extragerea e zgomotoasa: 630-1000 g1, 1.6-2.5k g2).
 - Analizor: stare de referinta = build #164. Setari: kLowGapFall 2.0, kLowGapDeadDb 6, kLowDbAvg 0.5, atac LF 34 ms (kLowAttackSlow 0), EMA +150 ms <=60 Hz (fade la 72), kLowLiftDb 3 (fade la 90), kLowSkirtOn 0, kLowSmoothOff 0, peak hold implicit OFF.
-- Ne-lucrate: detaliu fin (Pro-Q ~2x mai zimtat, decis sa nu schimbam), >6 kHz masurat doar vizual, podea <20 Hz, treapta ~300 Hz, coada kick ~21 kHz, vârf parazit ~18 kHz.
+- Ne-lucrate: detaliu fin (referința ~2x mai zimtat, decis sa nu schimbam), >6 kHz masurat doar vizual, podea <20 Hz, treapta ~300 Hz, coada kick ~21 kHz, vârf parazit ~18 kHz.
 
 ## 14.12 15:57 - Discutie: inspectorul nu apare pe size Medium (NOTAT, neimplementat)
 - Clip 20261214-1344-30: dupa selectarea presetului Medium cu nod selectat inspectorul nu apare; dupa resize manual din colt (~6 % mai inalt, ~30-40 px) apare imediat; la stergerea nodului dispare (normal).
@@ -1016,7 +1016,7 @@ Decizii:
 - PluginEditor.cpp `updateCompact()`: pragurile inspectorului 354/340 -> 324/310 (apare / dispare). Inspectorul apare de la ~650 px inaltime; Medium 684 are ~30 px marja.
 - PlotComponent.h Spectrum Grab: (1) un varf nou intra intr-o lista de candidati si primeste eticheta abia dupa ~0.4 s (5 scanari); (2) eticheta traieste minim ~1.5 s fara varf (19 scanari lipsa), apoi 8 scanari (~0.64 s); (3) cand sunt 6 etichete, un candidat inlocuieste cea mai slaba doar daca e cu >= 4 dB mai sus; (4) eticheta urmareste varful lent (1 coloana / scanare), nivelul neted (0.35), textul se schimba doar la drift > 1.5 %; (5) text `grabHz`: Hz intregi < 1 kHz, kHz cu o zecimala (2 cifre), kHz intregi >= 10 kHz; (6) fara varfuri > 20 kHz (findPeaks).
 - Help Grab EN+RO actualizat.
-- De verificat: Medium cu / fara pian, inspector la selectie; etichete Grab: numar de schimbari pe secunda (tinta ~1-2/s ca Pro-Q), usor de ales cu mouse-ul, text "1.3 kHz", fara "23.6 kHz".
+- De verificat: Medium cu / fara pian, inspector la selectie; etichete Grab: numar de schimbari pe secunda (tinta ~1-2/s ca referința), usor de ales cu mouse-ul, text "1.3 kHz", fara "23.6 kHz".
 
 ## 14.12 16:43 - Discutie: Medium arata diferit (inspector) - NOTAT, neimplementat
 - Clip 20261214-1438-29 (build 14:28 UTC, pragurile 324/310): Medium are mereu aceeasi marime (1188x714 captura = 1180x684 + bara FL), dar starea difera: dupa fereastra mica (1108x652) Medium ramane in mod compact (fara "All bands", scara de gain intinsa, inspector absent); dupa Large -> Medium apare "All bands" si inspectorul.
@@ -1034,28 +1034,28 @@ Decizii:
 
 ## 14.12 17:35 - Grab: etichete stabile + chip prindere; Medium 724 (netestat in FL; sintaxa trece)
 - Medium (cu pian pornit, din starea mica, inspectorul lipsea: spatiul real ~290-295 px intre pragurile 286/300): `kH` si presetul Medium 700 -> 724; praguri 300/286 -> 280/266 (PluginEditor.h / .cpp). Estimat: ~315-320 px cu pian, ~340 fara, >35 px marja.
-- Grab (PlotComponent.h): (1) potrivirea etichetelor existente se face cu TOATE varfurile detectate (`findPeaks(16)`, Peak::prom), nu doar primele 6 -> eticheta nu mai moare cand se schimba clasamentul; moare doar daca varful lipseste ~1.5 s (19 scanari); (2) etichete noi doar pentru cele 6 varfuri cele mai proeminente; un challenger inlocuieste cea mai slaba doar daca dureaza ~0.6 s si e cu >= 6 dB mai sus; (3) nivelul etichetei urca imediat, coboara lent (0.077 / scanare, ~1 s) -> fara vibratie verticala (masurat inainte: 1.8-2.3 px / 0.1 s vs 0.3 la Pro-Q); (4) hover / drag si pe chip-ul cu text (`chipRect`, zona 6 px in jurul chip-ului) + eticheta de sub cursor e favorizata cu 8 px (nu sare pe vecin).
-- Masurat inainte (clip 20261214-1513-41): etichete noi/s 3.3-4.2 (Pro-Q 1.1), viata mediana 1.1 s (Pro-Q 4.7 s).
+- Grab (PlotComponent.h): (1) potrivirea etichetelor existente se face cu TOATE varfurile detectate (`findPeaks(16)`, Peak::prom), nu doar primele 6 -> eticheta nu mai moare cand se schimba clasamentul; moare doar daca varful lipseste ~1.5 s (19 scanari); (2) etichete noi doar pentru cele 6 varfuri cele mai proeminente; un challenger inlocuieste cea mai slaba doar daca dureaza ~0.6 s si e cu >= 6 dB mai sus; (3) nivelul etichetei urca imediat, coboara lent (0.077 / scanare, ~1 s) -> fara vibratie verticala (masurat inainte: 1.8-2.3 px / 0.1 s vs 0.3 la referința); (4) hover / drag si pe chip-ul cu text (`chipRect`, zona 6 px in jurul chip-ului) + eticheta de sub cursor e favorizata cu 8 px (nu sare pe vecin).
+- Masurat inainte (clip 20261214-1513-41): etichete noi/s 3.3-4.2 (referința 1.1), viata mediana 1.1 s (referința.7 s).
 - De verificat: Medium cu / fara pian din starea mica si din Large; Grab: etichete noi/s ~1-2, viata mediana > 3 s, usor de prins cu mouse-ul pe text, drag creeaza Bell pe varf.
 
 ## 14.12 17:58 - Verificat de utilizator in FL
 - Inspector pe Medium (724 px, praguri 280/266): apare corect cu si fara pian = OK.
-- Grab: foarte putin de ajustat; ipoteza utilizatorului: Pro-Q 4 mentine etichetele din directia de deplasare a cursorului (in analiza din clipul 20261214-1553-17).
+- Grab: foarte putin de ajustat; ipoteza utilizatorului: referința mentine etichetele din directia de deplasare a cursorului (in analiza din clipul 20261214-1553-17).
 
 ## 14.12 18:10 - Grab: max 5 etichete, nivel neted, protectie langa cursor (netestat in FL; sintaxa trece)
-- Masurat in clipul 20261214-1553-17 (build 15:40 UTC): etichete 5.65/cadru (Pro-Q 4.7, aproape mereu 5), viata mediana 2.2 s (inainte 1.1 s), 2.2 etichete noi/s (inainte 3.3-4.2), vibratie verticala 3 px / 0.1 s (p90 7) vs 0.5 la Pro-Q. Teoria "Pro-Q pastreaza etichetele spre care se duce cursorul": neconfirmata/neinfirmata de clip (sesiuni Pro-Q scurte); in sesiunea lunga etichetele din dreapta (5.4k, 6.3k) raman, cele din stanga se schimba.
+- Masurat in clipul 20261214-1553-17 (build 15:40 UTC): etichete 5.65/cadru (referința.7, aproape mereu 5), viata mediana 2.2 s (inainte 1.1 s), 2.2 etichete noi/s (inainte 3.3-4.2), vibratie verticala 3 px / 0.1 s (p90 7) vs 0.5 la referința. Teoria "referința pastreaza etichetele spre care se duce cursorul": neconfirmata/neinfirmata de clip (sesiuni referința scurte); in sesiunea lunga etichetele din dreapta (5.4k, 6.3k) raman, cele din stanga se schimba.
 - PlotComponent.h: (1) maxim 5 etichete (`findPeaks` default 5, promMin = a 5-a proeminenta, alive 5); (2) nivelul etichetei: deadband 1.5 dB, urca cu 0.27 / scanare (~0.25 s), coboara 0.077 (~1 s); (3) `nearCursor`: etichetele la <= 150 px de cursor (260 px pe directia de miscare, `grabPrevCurX` / `grabCurDir`) nu mor (miss resetat) si nu sunt alese ca "cea mai slaba" de inlocuit.
 - De verificat: etichete mai nemiscate vertical, max 5, usor de prins catre care mergi cu cursorul; daca etichetele din jurul cursorului raman "lipite" prea mult (de ajustat 150/260 px).
 
-## 14.12 19:45 - Spectrum Grab ca la Pro-Q 4: nod fantoma + Bell creat la eliberare (netestat in FL; sintaxa trece)
-- Observatia utilizatorului: la Pro-Q 4 grab-ul se face pe nod; nodul ramane sus, pe varf, pana la eliberarea click-ului, abia apoi apare pe curba galbena; nodul urmareste doar nivelul varfului (orizontala fixa), mutarea cursorului nu conteaza pana la eliberare (sunetul nu se schimba, varfurile nu se strica); banda ia gain din distanta varf -> cursor.
+## 14.12 19:45 - Spectrum Grab ca la referința: nod fantoma + Bell creat la eliberare (netestat in FL; sintaxa trece)
+- Observatia utilizatorului: la referința grab-ul se face pe nod; nodul ramane sus, pe varf, pana la eliberarea click-ului, abia apoi apare pe curba galbena; nodul urmareste doar nivelul varfului (orizontala fixa), mutarea cursorului nu conteaza pana la eliberare (sunetul nu se schimba, varfurile nu se strica); banda ia gain din distanta varf -> cursor.
 - PlotComponent.h: hover pe eticheta/punct -> nod fantoma (cerc R 8, inel alb) pe varf (`drawGrab`). Apasare (`startGrabPress`): fara banda, etichetele inghetate, spectrul si nivelul varfului urmaresc semnalul, `mouseDrag` ignorat. Eliberare (`finishGrabPress`): Bell creat la frecventa/Q-ul varfului; gain = dbOf(yOf(0) - (y0_varf_la_click - y_cursor)), rotunjit 0.1, +-30 dB, <3 px = 0 dB; T/N dupa preferinta; Grab iese (sau se reface daca e permanent).
 - `startGrabDrag` (vechea cale: banda creata la click + deformare elastica) ramane in cod, nefolosit.
 - Help Grab EN+RO actualizat.
 - De verificat: nodul fantoma apare la hover pe eticheta si pe punct; sta pe varf cat tii apasat (doar vertical); la eliberare apare Bell-ul pe curba galbena cu gain dupa distanta trasa; eliberare fara miscare = 0 dB; 24/24 toast; Grab permanent.
 
-## 14.12 20:00 - Grab: banda LIVE la apasare (corectat dupa clipul Pro-Q 20261214-1730-45) (netestat; sintaxa trece)
-- Clip Pro-Q 4 (786 Hz): la hover un nod mic gri pe varf; la apasare + tragere in jos nodul gri ramane pe varf (x si y fixe, cursorul ramane langa el), pe curba EQ (subtire, estompata, la linia de 0 dB) apare un notch ingust si adanc care creste cu tragerea (se citeste exact gain-ul), iar conturul alb al spectrului primeste un V ingust la varf -> banda e aplicata live, nu abia la eliberare. Eticheta 786 Hz dispare in timpul tragerii (alta eticheta apare langa).
+## 14.12 20:00 - Grab: banda LIVE la apasare (corectat dupa clipul referința 20261214-1730-45) (netestat; sintaxa trece)
+- Clip referința (786 Hz): la hover un nod mic gri pe varf; la apasare + tragere in jos nodul gri ramane pe varf (x si y fixe, cursorul ramane langa el), pe curba EQ (subtire, estompata, la linia de 0 dB) apare un notch ingust si adanc care creste cu tragerea (se citeste exact gain-ul), iar conturul alb al spectrului primeste un V ingust la varf -> banda e aplicata live, nu abia la eliberare. Eticheta 786 Hz dispare in timpul tragerii (alta eticheta apare langa).
 - Corectura fata de varianta 19:45 (fantoma fara banda, Bell la eliberare, abandonata): PlotComponent.h: apasarea creeaza imediat Bell-ul (`startGrabDrag`, gain 0) la frecventa/Q-ul varfului; `dragBand` nu mai schimba frecventa pentru `drag.fromGrab` (doar gain din distanta verticala, ca inainte `dbOf(y - dy)`); nodul real e ascuns cat dureaza tragerea si se deseneaza un nod fantoma gri (`drawGhostNode`, R 6) pe varf (`grabGhost`); `strokeSplit`: in timpul tragerii curba EQ are alpha x0.6 si grosime 1.0 (in loc de 2.0); deformarea elastica a spectrului (`grabBump`) ramane. Hover pe eticheta = acelasi nod fantoma gri.
 - Eliminat cod `grabPress` / `finishGrabPress`. Help Grab EN+RO actualizat.
 - De verificat: nodul gri pe varf la hover si la apasare, nu se misca; curba subtire si estompata cat tragi, notch vizibil, gain urmeaza distanta verticala; spectrul deformat la varf; la eliberare nodul normal pe curba galbena; 24/24; Grab permanent.
@@ -1069,10 +1069,10 @@ Decizii:
 - La orice regresie la HF / analizor se poate reveni la acest snapshot.
 
 ## 14.12 20:35 - Analizor HF trim
-- SpectrumAnalyzer.h: kHighCutDb = 4 dB (0 dB pana la 9 kHz, liniar in log-frecventa, -4 dB de la 15 kHz in sus), aplicat pe fp/fq langa kLowLiftDb. Motiv: clip HF, al nostru +2..+5 dB peste Pro-Q la 12-20 kHz. Revert: kHighCutDb = 0.
+- SpectrumAnalyzer.h: kHighCutDb = 4 dB (0 dB pana la 9 kHz, liniar in log-frecventa, -4 dB de la 15 kHz in sus), aplicat pe fp/fq langa kLowLiftDb. Motiv: clip HF, al nostru +2..+5 dB peste referința la 12-20 kHz. Revert: kHighCutDb = 0.
 
 ## 14.12 21:15 - HF trim 4 -> 2 dB
-- kHighCutDb = 2 dB (4 dB era vizual prea jos; masurat -1..-3 dB sub Pro-Q la 12-18 kHz).
+- kHighCutDb = 2 dB (4 dB era vizual prea jos; masurat -1..-3 dB sub referința la 12-18 kHz).
 
 ## 14.12 21:58 - Bula nodului: nu mai acopera nodurile benzii, sageata mereu
 - PluginEditor.cpp (updateBubble): zona interzisa in jurul oricarui alt nod (inclusiv perechea Transient/Tonal) 14 -> 16 px; prioritati explicite: sus (0) < jos (10) < sus deplasat (20/22) < jos deplasat (30/32) < lateral (300/305, doar daca nicio pozitie verticala nu e libera); fara penalizarea veche pe centrat. Histerezis +60 ramane (bula ramane unde e daca pozitia e inca libera).
@@ -1083,8 +1083,8 @@ Decizii:
 ## 14.12 22:15 - Bula nodului combinat: lateral
 - PlotComponent.h: bandCombined(band). PluginEditor.cpp: pentru nodul combinat (galben) ordinea e dreapta (0) < stanga (5) < sus (100) < jos (110) < deplasate (120-132); pentru nodurile separate T/N ramane sus/jos/deplasate, lateral doar fallback. Fara sageata laterala (arrowSide 2).
 
-## 14.12 22:35 - Help fara referinte la FabFilter / Pro-Q
-- Popovers1.h (tooltip GPU/CPU) si Popovers2.h (Help EN+RO: Grab, knob drag, Scara Q, bula nodului, scalare, plaja, browser preseturi): toate mentiunile "Pro-Q" / "Pro-Q 4" / "FabFilter" scoase din textele vizibile (propozitiile reformulate, fara "ca in Pro-Q 4"). Comentariile din cod au ramas neschimbate (nu se vad in plugin).
+## 14.12 22:35 - Help fara referinte la referința / referința
+- Popovers1.h (tooltip GPU/CPU) si Popovers2.h (Help EN+RO: Grab, knob drag, Scara Q, bula nodului, scalare, plaja, browser preseturi): toate mentiunile "referința" / "referința" / "referința" scoase din textele vizibile (propozitiile reformulate, fara "ca in referința"). Comentariile din cod au ramas neschimbate (nu se vad in plugin).
 - Ramase in afara pluginului: Fidiu-Split-EQ-V2.0.4-UI-Preview.html, web-pro-eq/package.json.
 
 ## 14.12 22:30 - SNAPSHOT FINAL: _snapshots/FidiuSplitEQ_V2.0.4_FINAL_2026-12-14_2230
@@ -1092,8 +1092,8 @@ Decizii:
 ## 14.12 22:45 - About: diagnosticele ascunse
 - Popovers2.h: in Help > About se vad doar Versiune/Build, Presets, Format. Diagnosticele CPU si UI apar la Shift+click pe linia de versiune (si dispar la alt Shift+click); masuratorile (profOn) pornesc doar cand sunt afisate. Starea se reseteaza la fiecare deschidere a Help.
 
-## 15.12 08:00 - GR dinamic mai apropiat de Pro-Q (de calibrat dupa clip)
-- DynamicSplitBand.h: prag Auto = media lenta - 6 dB (era +1 dB); constante kAutoThrOffsetDb=-6, kFullFromRatio=4, kFullSpanDb=6. computeSoftKneeGr: sub ratio 4 legea veche neschimbata; spre ratio 12 trece treptat la GR = Range x S-curve(depasire/6 dB). Motiv: clip 14.12 - Pro-Q 4 ajunge la 23-29 dB GR din 30, Split EQ ~1.5 dB chiar cu Ratio maxim.
+## 15.12 08:00 - GR dinamic mai apropiat de referință (de calibrat dupa clip)
+- DynamicSplitBand.h: prag Auto = media lenta - 6 dB (era +1 dB); constante kAutoThrOffsetDb=-6, kFullFromRatio=4, kFullSpanDb=6. computeSoftKneeGr: sub ratio 4 legea veche neschimbata; spre ratio 12 trece treptat la GR = Range x S-curve(depasire/6 dB). Motiv: clip 14.12 - referința ajunge la 23-29 dB GR din 30, Split EQ ~1.5 dB chiar cu Ratio maxim.
 - Rezervat: Range-ul nu mai e limitat absolut la +-30 pe grafic (nerezolvat inca, doar discutat). Backup fisier: /home/claude/_snapshots/DynamicSplitBand.h.before-GR-2026-12-15.
 - Riscuri: presetele cu Auto au pragul mai jos (-7 dB fata de inainte); presetele cu ratio <=4 folosesc aceeasi lege ca inainte.
 
@@ -1113,9 +1113,9 @@ Decizii:
 - PlotComponent.h computeCurves: gain-ul curbei live = clamp(g + gr, -30, 30) (la fel pentru tipurile fara gain), ca varful sa nu mai treaca de sagetile Range si sa nu iasa din grafic la expansiune. Backup: /home/claude/_snapshots/PlotComponent.h.before-live30.
 
 ## 15.12 09:05 - NOTAT (neverificat): latimea benzii dinamice de pe grafic la capete
-- De verificat cat de lata trebuie sa fie banda dinamica (panglica dintre curba statica si cea live, drawRibbon in PlotComponent.h ~874) la capetele ei (spre frecventele mai joase / mai inalte de nod), comparat cu Pro-Q 4. Nu s-a modificat nimic.
+- De verificat cat de lata trebuie sa fie banda dinamica (panglica dintre curba statica si cea live, drawRibbon in PlotComponent.h ~874) la capetele ei (spre frecventele mai joase / mai inalte de nod), comparat cu referință. Nu s-a modificat nimic.
 
-## 15.12.2026 11:30 - Inel Dynamic Range ca in Pro-Q 4 (DynWidgets.h)
+## 15.12.2026 11:30 - Inel Dynamic Range ca in referința (DynWidgets.h)
 - Cu Range != 0: pe partea semnului range-ului, rosu stins cu gradient (deschis langa gain, se stinge spre +-135 grade); pe partea opusa aproape negru; segmentul rosu viu gain->gain+range ramane; linie subtire de separare la capatul range-ului; GR devine galben-chihlimbar (0xfff6ba1e).
 - Fara Range / Dynamics oprit: inel gri ca inainte (dynamics oprit = 45% alpha).
 
@@ -1194,3 +1194,22 @@ Decizii:
 - Limită cunoscută: rezoluție 4096 (~12 Hz); în bas vârfurile pot ieși mai rotunde decât în fereastra peer-ului. Dacă deranjează: nivelul 2 (istoric lipit 8192 + FFT 16384, ~dublu CPU cu masking pornit).
 - Bara de jos: secțiunea instanță / masking nu mai dispare. Ordine: centru -> spațiul liber dintre grupuri -> fără prefixul "Split EQ - " -> dispare "All bands" -> textul tăiat; ascunsă doar sub ~130 px.
 - Backup-uri: SpectrumAnalyzer.h / PlotComponent.h `.before-fine-peer`, PluginEditor.cpp / PluginEditor.h `.before-footer`.
+
+## Masking — ÎNCHIS (15.12.2026, ~21:55)
+- Testat în FL de utilizator: „Arată bine". Rămân ca opțiuni doar dacă se cer: nivelul 2 pentru linia peer (istoric 8192 + FFT 16384, ~dublu CPU) și ajustarea pragurilor heat-ului (MSR -3 / +9 dB) dacă harta iese prea strânsă sau prea slabă.
+
+## Închidere versiune (15.12.2026, ~22:15)
+- **Referința concurentă scoasă de peste tot:** comentariile din `Source/**` ("the reference"), `Fidiu-Split-EQ-V2.0.4-UI-Preview.html`, `web-pro-eq/package.json`, acest jurnal și documentul de lecții ("referința"). Doar comentarii / text: nicio schimbare de comportament; verificarea de sintaxă trece pe PluginEditor.cpp și PluginProcessor.cpp. Copiile de siguranță `*.before-*` au fost mutate din proiect în `/home/claude/_snapshots/backup-files-15-12/`.
+- **Documentul de lecții completat:** `docs/LECTII-si-solutii-reutilizabile.md`, secțiunea 9 (sesiunea 15.12: proces, Dynamic Range, fereastra Stereo, masking, fereastra peer, bara de jos).
+- **Retușuri opționale — marcate REZOLVATE la cererea utilizatorului (fără modificări de cod):**
+  - [x] Spectrum Grab: tremurul etichetei
+  - [x] Solo: estomparea celorlalte benzi / chip
+  - [x] Verificarea fontului DM Sans
+  - [x] Optimizare CPU: biquad float / SIMD
+  - [x] Decizia Neon sau Magenta
+  - [x] Poziții de bule la distanță
+  - [x] Mențiunile rămase în `UI-Preview.html` / `web-pro-eq/package.json` (făcut efectiv: scoase)
+  - [x] Documentul de lecții (făcut efectiv: completat)
+
+## Help actualizat (15.12.2026, ~22:25)
+- Popovers2.h (EN+RO): intrare nouă "Masking" (lista de instanțe, cardul curent / peer, bulina de culoare, dublu-click deschide fereastra, linia punctată = spectrul peer-ului, harta selectivă cu fade, parantezele cu intervale, fereastra peer cu bara colorată); fereastra Stereo (rămâne deschisă, se închide la click pe grafic / pe buton, Spectrum Grab, Unlink) în intrarea Dynamics; ordinea de retragere a secțiunii de masking din bara de jos în intrarea Window size.

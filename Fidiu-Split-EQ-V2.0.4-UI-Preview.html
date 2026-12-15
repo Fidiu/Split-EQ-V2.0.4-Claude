@@ -289,7 +289,7 @@ table.ov .grc b{position:absolute;inset:0 auto 0 0;background:var(--coral);width
 .notes ul{margin:0;padding-left:18px;color:var(--text2);font-size:12.5px;line-height:1.55}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 
-/* ===================== V2.0.4 · Pro-Q 4 style layout ===================== */
+/* ===================== V2.0.4 · reference style layout ===================== */
 #app{grid-template-rows:44px 1fr 36px}
 .topbar{height:44px;background:transparent;border-bottom:0;gap:8px}
 .topbar .brand{background:linear-gradient(#2c2936,#201d29);border:1px solid rgba(255,255,255,.1);border-top:0;border-radius:0 0 16px 16px;padding:0 16px 0 14px;height:48px;margin-top:-4px;box-shadow:0 6px 16px rgba(0,0,0,.45)}
@@ -638,7 +638,7 @@ table.ov .grc b{position:absolute;inset:0 auto 0 0;background:var(--coral);width
 </div></div></div>
 
 <div class="notes">
-  <section><h3>Ce am luat din Pro-Q 4</h3><ul><li>Ecranul de EQ ocupă toată fereastra, cu scara galbenă (EQ) și cea gri (analizor) la dreapta</li><li>Controalele benzii plutesc sub banda selectată; „Dynamics ›” se desface deasupra lor</li><li>Bara de jos: sursă, mod HF, listă de instanțe, analizor, dinamică globală, bypass, ieșire, redimensionare</li><li>Selecție multiplă, previzualizare de curbă, dublu-click pentru bandă, Alt-click bypass</li></ul></section>
+  <section><h3>Ce am luat din referință</h3><ul><li>Ecranul de EQ ocupă toată fereastra, cu scara galbenă (EQ) și cea gri (analizor) la dreapta</li><li>Controalele benzii plutesc sub banda selectată; „Dynamics ›” se desface deasupra lor</li><li>Bara de jos: sursă, mod HF, listă de instanțe, analizor, dinamică globală, bypass, ieșire, redimensionare</li><li>Selecție multiplă, previzualizare de curbă, dublu-click pentru bandă, Alt-click bypass</li></ul></section>
   <section><h3>Spectrum Grab</h3><p>Ține mouse-ul nemișcat ~1,5 s peste spectru: analizorul îngheață, benzile se estompează, iar vârfurile principale primesc etichete. Trage un vârf ca să creezi un Bell cu Q automat. Click și ține apăsat pentru modul permanent (albastru); click pe fundal ca să ieși.</p></section>
   <section><h3>EQ Sketch și zoom</h3><p>Butonul creion din stânga jos: desenezi curba dorită de la stânga la dreapta, iar aplicația propune filtre taie/shelf/bell. Trage scala de frecvență în sus/jos pentru zoom, stânga/dreapta pentru deplasare, dublu-click pentru reset.</p></section>
   <section><h3>Adaptat pentru motorul Split EQ</h3><p>Fiecare bandă are în continuare câștig Transient (cerc) și Tonal (romb), dinamică T/N cu Auto, stereo pe bandă și sidechain. Smart Analyze ia locul „EQ Match”, iar lista de instanțe arată mascarea între piste.</p></section>
@@ -682,7 +682,7 @@ let lang='en'; const T=k=>I18N[lang][k]??I18N.en[k]??k;
 
 /* ============ model ============ */
 const TYPES=[0,1,2,3,4,5];            // Bell, LowShelf, HighShelf, LowCut, HighCut, Notch
-const SLOPES=[6,12,18,24,30,36,48,72,96], POLES=SLOPES.map(d=>d/6);   /* the Pro-Q 4 slope list: 6 ... 96 dB/oct */
+const SLOPES=[6,12,18,24,30,36,48,72,96], POLES=SLOPES.map(d=>d/6);   /* the reference slope list: 6 ... 96 dB/oct */
 const SOURCES=['Master','Drums','Vocals','Bass','Acoustic Guitar','Piano','Percussion','Distorted Guitar','Strings','Synth Lead','Synth Pad','Horn','Horn Section','Woodwinds'];
 const BAND_COLORS=['#38bdf8','#f5a113','#ff6b7d','#4ade80','#b794ff','#e0c07a','#60a5fa','#f9a8d4'];
 const hasGain=t=>t<=2;
@@ -1461,7 +1461,7 @@ function renderOverview(){
   w.innerHTML=`<table class="ov"><thead><tr><th></th><th>${T('shape')}</th><th>${T('freq')}</th><th>Q</th><th class="t">${T('transient')}</th><th class="n">${T('tonal')}</th><th>Stereo</th><th>${T('dynamics')}</th><th>Sidechain</th><th>GR T / N</th></tr></thead><tbody>${rows}</tbody></table>`;
   $$('tr',w).forEach(tr=>tr.addEventListener('click',e=>{const i=+tr.dataset.i;if(e.target.closest('[data-on]')){S.bands[i].on=!S.bands[i].on;changed(true)}selectOnly(i);syncAll();renderOverview()}));
 }
-/* ================= Pro-Q style node quick-edit bubble (mirrors NodeBubble.h) ================= */
+/* ================= reference style node quick-edit bubble (mirrors NodeBubble.h) ================= */
 let createdBand=-1,createdAt=0,nbBand=-1,nbSeen=0,nbOver=false,nbDrag=null,nbEdit=false,nbKey='',nbSide=0;
 const NB_W=252,NB_H=112;
 const nbTypes=()=>[L('Bell','Clopot'),L('Low Shelf','Shelf jos'),L('High Shelf','Shelf sus'),L('Low Cut','Tăiere jos'),L('High Cut','Tăiere sus'),'Notch'];
@@ -1499,7 +1499,7 @@ const nbTypes=()=>[L('Bell','Clopot'),L('Low Shelf','Shelf jos'),L('High Shelf',
         if(v!=null&&isFinite(v)){if(k===0)b.freq=clamp(v,10,20000);else if(k===3)b.q=clamp(v,.1,18);else b[k===1?'tGain':'nGain']=clamp(v,-32,32);changed(true)}}nbKey='';};
     inp.addEventListener('keydown',ev=>{if(ev.key==='Enter')fin(true);else if(ev.key==='Escape')fin(false)});inp.addEventListener('blur',()=>fin(true))});
 })();
-/* Filter-type dropdown of the node bubble: curve symbols (coloured, Pro-Q 4 style) + quick slopes for Low Cut / High Cut */
+/* Filter-type dropdown of the node bubble: curve symbols (coloured, reference style) + quick slopes for Low Cut / High Cut */
 const NB_ICONS=['M2 11C7 11 8 3 12 3S17 11 22 11','M2 4H7C11 4 13 12 17 12H22','M2 12H7C11 12 13 4 17 4H22','M2 14C8 14 9 4 13 4H22','M2 4H11C15 4 16 14 22 14','M2 4H8C10 4 11 14 12 14S14 4 16 4H22'];
 const NB_QUICK=[12,24,48];   /* dB/oct shortcuts, mapped to indices of SLOPES */
 function typeMenu(anchor){
