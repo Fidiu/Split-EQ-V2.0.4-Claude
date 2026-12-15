@@ -855,14 +855,37 @@ private:
     }
     void drawMasking(juce::Graphics& g) {
         const auto p = P(); const auto& pl = pal();
-        const bool swap = false;
-        for (int i = 0; i < cols; ++i) {
-            const double f = colF[(size_t) i]; const float heat = sampleBins(snapData.heat, f);
-            const float own = std::max(dT[(size_t) i], dN[(size_t) i]); juce::ignoreUnused(own, swap);
-            const float al = std::clamp(heat, 0.0f, 1.0f) * 0.5f; if (al < 0.02f) continue;
-            g.setColour(pl.coral.withAlpha(al)); g.fillRect(p.getX() + (float) i * kStep - 1.0f, p.getY(), 3.0f, p.getHeight());
+        // heat above 20 kHz (the analyzer bins end there): the strongest of the last ~5 % of bins, so the map runs on to the right edge when there is masking in the top octave
+        auto heatAt = [&](double f) -> float {
+            const auto& h = snapData.heat;
+            if (f <= 20000.0) return sampleBins(h, f);
+            const size_t n = h.size(), k = std::max<size_t>(1, n / 20); float m = 0.0f;
+            for (size_t j = n - k; j < n; ++j) m = std::max(m, h[j]);
+            return m;
+        };
+        // one-row heat image (coral, alpha = heat^1.5 * 0.55), drawn in horizontal slices: full strength from the bottom up to the 0 dB line, then a linear fade to nothing at the top edge of the plot
+        const int w = std::max(2, (int) std::lround((double) (cols - 1) * (double) kStep) + 1);
+        juce::Image row(juce::Image::ARGB, w, 1, true); bool any = false;
+        for (int x = 0; x < w; ++x) {
+            const int i = std::clamp((int) std::lround((double) x / (double) kStep), 0, cols - 1);
+            const float al = std::pow(std::clamp(heatAt(colF[(size_t) i]), 0.0f, 1.0f), 1.5f) * 0.55f; if (al < 0.01f) continue;
+            row.setPixelAt(x, 0, pl.coral.withAlpha(al)); any = true;
         }
-        SPath pp; for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * kStep, y = yS(dP[(size_t) i]); pLine(pp, x, y); }
+        if (any) {
+            const int dx = (int) std::lround(p.getX()), top = (int) std::lround(p.getY()), bot = (int) std::lround(p.getBottom());
+            const int y0 = std::clamp((int) std::lround(yOf(0.0)), top, bot);
+            juce::Graphics::ScopedSaveState ss(g); g.reduceClipRegion(dx, top, w, bot - top);
+            g.setOpacity(1.0f); g.drawImage(row, dx, y0, w, bot - y0, 0, 0, w, 1);
+            constexpr int N = 24;
+            for (int sl = 0; sl < N && y0 > top; ++sl) {
+                const int ya = top + (int) std::lround((double) (y0 - top) * sl / N), yb = top + (int) std::lround((double) (y0 - top) * (sl + 1) / N);
+                if (yb <= ya) continue;
+                g.setOpacity(((float) sl + 0.5f) / (float) N); g.drawImage(row, dx, ya, w, yb - ya, 0, 0, w, 1);
+            }
+        }
+        // the partner's curve: continues flat past 20 kHz (its last value) instead of dropping off
+        int iLast = cols - 1; while (iLast > 0 && colF[(size_t) iLast] > 20000.0) --iLast;
+        SPath pp; for (int i = 0; i < cols; ++i) { const float x = p.getX() + (float) i * kStep, y = yS(dP[(size_t) std::min(i, iLast)]); pLine(pp, x, y); }
         if (!pp.started) return;
         juce::Path dashed; const float dl[2] = { 5.0f, 4.0f }; juce::PathStrokeType(1.4f).createDashedStroke(dashed, pp, dl, 2);
         g.setColour(pl.coral); g.fillPath(dashed);

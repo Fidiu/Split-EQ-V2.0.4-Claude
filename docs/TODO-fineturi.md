@@ -1173,3 +1173,10 @@ Decizii:
 
 ## Culoare pistă: roșu/albastru inversate (15.12.2026, ~20:40)
 - FL trimite culoarea mixer track-ului cu R și B inversate (test: roșu pe mixer -> albastru pe bară, la toate pistele). `updateTrackProperties` inversează R și B înainte să o salveze în registru (bară + bulină în listă).
+
+## Masking: fade vertical + extindere peste 20 kHz (IMPLEMENTAT 15.12.2026, ~20:55)
+- `PlotComponent::drawMasking`: imagine de o linie (coral, alfa = heat^1,5 · 0,55) desenată în felii: plină de jos până la linia de 0 dB a EQ-ului, apoi fade liniar (24 de felii) până la marginea de sus a graficului.
+- Peste 20 kHz harta continuă până la marginea din dreapta cu maximul ultimelor ~5 % din binuri.
+- Linia punctată a peer-ului continuă orizontal peste 20 kHz (ultima valoare), nu mai cade vertical.
+- Dacă harta rămâne prea lată: alfa maxim mai mic, prag mai mare, centrul sigmoidei peerMasking mutat de la MSR -5 dB spre 0.
+- Backup: PlotComponent.h.before-masking.
