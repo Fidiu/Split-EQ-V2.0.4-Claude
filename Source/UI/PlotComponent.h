@@ -465,7 +465,7 @@ public:
             if (isCombined(target)) { auto& O = &D == &b.dynT ? b.dynN : b.dynT; O.on.commitBool(true); O.range.commit(D.range.get()); }
             if (host.openDynamics) host.openDynamics();
         } else if (e.mods.isCtrlDown() || e.mods.isCommandDown()) {
-            if (hasGain(type)) { if (prefs().showT) b.tGain.commit(std::clamp(b.tGain.get() + dir * 0.5f, -32.0f, 32.0f)); if (prefs().showN) b.nGain.commit(std::clamp(b.nGain.get() + dir * 0.5f, -32.0f, 32.0f)); }
+            if (hasGain(type)) { if (prefs().showT) b.tGain.commit(std::clamp(b.tGain.get() + dir * 0.5f, -30.0f, 30.0f)); if (prefs().showN) b.nGain.commit(std::clamp(b.nGain.get() + dir * 0.5f, -30.0f, 30.0f)); }
         } else if (type == 3 || type == 4) b.slope.commit((float) eq::slopeStep(b.slope.getInt(), dir));
         else {
             const float o = b.q.get(), nq = std::clamp(o * std::pow(1.18f, (float) dir), 0.0316f, 31.6f); b.q.commit(nq);
@@ -1583,12 +1583,12 @@ private:
             const float db = std::clamp(std::round(dbOf(pt.y - drag.dy) / (float) nodeK(type) * 10.0f) / 10.0f, -30.0f, 30.0f), d = db - drag.g0;
             if (drag.mode == 'L') { b.tGain.set(db); b.nGain.set(db); }
             else if (drag.mode == 'T') b.tGain.set(db); else if (drag.mode == 'N') b.nGain.set(db);
-            else { b.tGain.set(std::clamp(drag.t0 + d, -32.0f, 32.0f)); b.nGain.set(std::clamp(drag.n0 + d, -32.0f, 32.0f)); }
+            else { b.tGain.set(std::clamp(drag.t0 + d, -30.0f, 30.0f)); b.nGain.set(std::clamp(drag.n0 + d, -30.0f, 30.0f)); }
         }
         else if (isCut(type)) b.q.set((float) std::clamp(std::pow(10.0, (double) dbOf(pt.y - drag.dy) / 20.0), 0.0316, 31.6));   // vertical drag = Q (Pro-Q 4)
         for (auto& o : drag.others) {
             auto& c = ps.b[(size_t) o.i]; c.freq.set(std::clamp(o.f * (fr / (float) drag.f0), 10.0f, 30000.0f));
-            if (hasGain(c.type.getInt())) { c.tGain.set(std::clamp(o.t + (b.tGain.get() - drag.t0), -32.0f, 32.0f)); c.nGain.set(std::clamp(o.n + (b.nGain.get() - drag.n0), -32.0f, 32.0f)); }
+            if (hasGain(c.type.getInt())) { c.tGain.set(std::clamp(o.t + (b.tGain.get() - drag.t0), -30.0f, 30.0f)); c.nGain.set(std::clamp(o.n + (b.nGain.get() - drag.n0), -30.0f, 30.0f)); }
         }
         tip = fmtHz(b.freq.get()) + "  " + noteName(b.freq.get()) + "  " + typeName(type) + (hasGain(type) ? "  T " + sgn1(b.tGain.get()) + "  N " + sgn1(b.nGain.get()) : "  Q " + juce::String(b.q.get(), 2));
         tipPos = { pt.x, pt.y - 22.0f };

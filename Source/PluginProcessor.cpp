@@ -344,9 +344,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout FidiuSplitEQAudioProcessor::
             juce::ParameterID{ p + "slope", 1 }, n + "Slope",
             juce::StringArray{ "6 dB/oct", "12 dB/oct", "18 dB/oct", "24 dB/oct", "36 dB/oct", "48 dB/oct", "30 dB/oct", "72 dB/oct", "96 dB/oct" }, 1));   // default slope = 12 dB/oct; 30 / 72 / 96 are APPENDED so the stored index of older states and presets keeps its meaning (the UI lists them sorted)
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID{ p + "tGain", 1 }, n + "Transient Gain", -32.0f, 32.0f, static_cast<float>(def.transientGainDb)));
+            juce::ParameterID{ p + "tGain", 1 }, n + "Transient Gain", -30.0f, 30.0f, static_cast<float>(def.transientGainDb)));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID{ p + "nGain", 1 }, n + "Tonal Gain", -32.0f, 32.0f, static_cast<float>(def.tonalGainDb)));
+            juce::ParameterID{ p + "nGain", 1 }, n + "Tonal Gain", -30.0f, 30.0f, static_cast<float>(def.tonalGainDb)));
         params.push_back(std::make_unique<juce::AudioParameterChoice>(
             juce::ParameterID{ p + "stereo", 1 }, n + "Stereo",
             juce::StringArray{ "Stereo", "Left", "Right", "Mid", "Side", "PanWidth" }, static_cast<int>(def.stereoMode)));

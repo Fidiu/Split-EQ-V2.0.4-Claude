@@ -1096,3 +1096,10 @@ Decizii:
 - DynamicSplitBand.h: prag Auto = media lenta - 6 dB (era +1 dB); constante kAutoThrOffsetDb=-6, kFullFromRatio=4, kFullSpanDb=6. computeSoftKneeGr: sub ratio 4 legea veche neschimbata; spre ratio 12 trece treptat la GR = Range x S-curve(depasire/6 dB). Motiv: clip 14.12 - Pro-Q 4 ajunge la 23-29 dB GR din 30, Split EQ ~1.5 dB chiar cu Ratio maxim.
 - Rezervat: Range-ul nu mai e limitat absolut la +-30 pe grafic (nerezolvat inca, doar discutat). Backup fisier: /home/claude/_snapshots/DynamicSplitBand.h.before-GR-2026-12-15.
 - Riscuri: presetele cu Auto au pragul mai jos (-7 dB fata de inainte); presetele cu ratio <=4 folosesc aceeasi lege ca inainte.
+
+## 15.12 08:40 - Gain +-30, inel Range/GR de la unghiul gain-ului
+- Gain banda (Transient/Tonal) ±32 -> ±30: PluginProcessor.cpp (parametri), DynamicSplitBand.h (tinta), PlotComponent.h (rotita, tragere, linkare benzi). Transient Out / Tonal Out raman ±32.
+- DSP: gain efectiv (static + dinamic) limitat la ±30 in updateFiltersNow, in cele doua locuri de actualizare si in iesirea de afisare (o[3], o[4]).
+- DynWidgets.h (FGainKnob): maner <|>, inel Range si arc GR pornesc de la unghiul gain-ului (30 dB = 135 grade); inelul luminos merge de la gain la clamp(gain+range, ±30); arcul GR de la gain spre reducere/expansiune; maner rotit odata cu unghiul. Arcul galben de gain neschimbat.
+- Marcajul Range de pe grafic ramane gain+plaja limitat la ±30 (coerent cu limita de gain).
+- Help (EN+RO) actualizat. Backup-uri: /home/claude/_snapshots/*.before-gain30.

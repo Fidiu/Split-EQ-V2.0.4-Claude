@@ -835,8 +835,8 @@ public:
 
         targetLogFreq = std::log(std::clamp(s.freqHz, 10.0, 30000.0));
         targetQ = std::clamp(s.q, 0.02, 40.0);
-        targetTransGain = std::clamp(s.transientGainDb, -32.0, 32.0);
-        targetTonalGain = std::clamp(s.tonalGainDb, -32.0, 32.0);
+        targetTransGain = std::clamp(s.transientGainDb, -30.0, 30.0);
+        targetTonalGain = std::clamp(s.tonalGainDb, -30.0, 30.0);
 
         targetTransStereoMode = s.stereoMode;
         targetTransPan = std::clamp(s.pan, -100.0, 100.0);
@@ -1060,8 +1060,8 @@ public:
 
         // coefficient updates every 8 samples; bands whose corner needs a numerical analog fit (above ~0.12 * sr) only every 64 samples
         if ((subBlockCounter++ & 7) == 0 && (analogMatchedHF && smoothLogFreq > std::log(0.12 * sr) ? ((subBlockCounter >> 3) & 7) == 1 : (analogMatchedHF && smoothLogFreq > std::log(0.02 * sr) ? ((subBlockCounter >> 3) & 1) == 1 : true))) {   // fitted corners update less often (every 16 / 64 samples)
-            const double effTransGain = smoothTransGain + smoothTransDynDb;
-            const double effTonalGain = smoothTonalGain + smoothTonalDynDb;
+            const double effTransGain = std::clamp(smoothTransGain + smoothTransDynDb, -30.0, 30.0);   // the total (static + dynamic) never leaves +-30 dB
+            const double effTonalGain = std::clamp(smoothTonalGain + smoothTonalDynDb, -30.0, 30.0);
             const bool shapeMoved = std::abs(smoothLogFreq - lastCoeffLogFreq) > 1e-6
                 || std::abs(smoothQ - lastCoeffQ) > 1e-5
                 || (analogMatchedHF != lastCoeffAnalogHF);
@@ -1149,7 +1149,7 @@ public:
     // out[10]: wet mix, freq, Q, effective Transient dB, effective Tonal dB, type, slope, Transient stereo mode, Tonal stereo mode, reserved
     void linearParams(double* o) const noexcept {
         o[0] = smoothEnable * topologyFade; o[1] = std::exp(smoothLogFreq); o[2] = smoothQ;
-        o[3] = smoothTransGain + smoothTransDynDb; o[4] = smoothTonalGain + smoothTonalDynDb;
+        o[3] = std::clamp(smoothTransGain + smoothTransDynDb, -30.0, 30.0); o[4] = std::clamp(smoothTonalGain + smoothTonalDynDb, -30.0, 30.0);
         o[5] = (double) static_cast<int>(activeType); o[6] = (double) activeSlope;
         o[7] = (double) static_cast<int>(activeTransStereoMode); o[8] = (double) static_cast<int>(activeTonalStereoMode); o[9] = 0.0;
     }
@@ -1270,8 +1270,8 @@ private:
 
     void updateFiltersNow(bool doImg = true, bool doTrans = true, bool doTonal = true) noexcept {
         const double fHz = std::exp(smoothLogFreq);
-        const double effT = smoothTransGain + smoothTransDynDb;
-        const double effN = smoothTonalGain + smoothTonalDynDb;
+        const double effT = std::clamp(smoothTransGain + smoothTransDynDb, -30.0, 30.0);
+        const double effN = std::clamp(smoothTonalGain + smoothTonalDynDb, -30.0, 30.0);
         for (int i = 0; i < 2; ++i) {
             if (doTrans) transFilter[i].update(activeType, fHz, smoothQ, effT, activeSlope, sr, analogMatchedHF);
             if (doTonal) tonalFilter[i].update(activeType, fHz, smoothQ, effN, activeSlope, sr, analogMatchedHF);

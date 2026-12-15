@@ -60,27 +60,33 @@ public:
         const float rm = (float) (kRingIn + kOuter) * 0.5f, rw = (float) (kOuter - kRingIn);
         g.setColour(juce::Colours::black.withAlpha(p.light ? 0.10f : 0.42f)); g.strokePath(arcPath(rm, start, end), stB(rw));
         g.setColour(trackC.withMultipliedAlpha(0.5f)); g.strokePath(arcPath(rm, start, end), stB(rw));
-        const float rn = cfg.range.valid() ? cfg.range.norm() : 0.5f; const float ra = start + rn * (end - start); const bool hasRange = std::abs(rn - 0.5f) > 0.002f;
+        // everything on the ring starts at the GAIN angle (30 dB = 135 degrees, same scale as the ring): the "<|>" handle, the Dynamic Range and the GR lane
+        const float gAng = juce::degreesToRadians(juce::jlimit(-30.0f, 30.0f, cfg.gain.valid() ? cfg.gain.get() : 0.0f) / 30.0f * 135.0f);
+        const float rngV = cfg.range.valid() ? cfg.range.get() : 0.0f; const bool hasRange = std::abs(rngV) > 0.05f;
+        const float tAng = juce::degreesToRadians(juce::jlimit(-30.0f, 30.0f, (cfg.gain.valid() ? cfg.gain.get() : 0.0f) + rngV) / 30.0f * 135.0f);
         const float dimA = dynOn ? 1.0f : 0.45f;
         if (hasRange) {
-            const float sgn = rn < 0.5f ? -1.0f : 1.0f; const float full = sgn * end;   // +-135 degrees = +-30 dB
-            g.setColour(juce::Colour(0xff5c1e2c).withAlpha(0.9f * dimA)); g.strokePath(arcPath(rm, 0.0f, full), stB(rw));
+            const float sgn = rngV < 0.0f ? -1.0f : 1.0f;
+            g.setColour(juce::Colour(0xff5c1e2c).withAlpha(0.9f * dimA)); g.strokePath(arcPath(rm, gAng, sgn * end), stB(rw));
+            const float span = tAng - gAng; const float sg2 = span < 0.0f ? -1.0f : 1.0f;
             const auto cDull = juce::Colour(0xff7a2a3a), cHot = juce::Colour(0xffee2234); const int n = 28;
-            for (int i = 0; i < n; ++i) {
-                const float t0 = (float) i / (float) n, t1 = (float) (i + 1) / (float) n;   // 0 at 12 o'clock .. 1 at the tip
+            if (std::abs(span) > 0.002f) for (int i = 0; i < n; ++i) {
+                const float t0 = (float) i / (float) n, t1 = (float) (i + 1) / (float) n;   // 0 at the handle .. 1 at the tip
                 g.setColour(cDull.interpolatedWith(cHot, t1).withAlpha(dimA));
-                g.strokePath(arcPath(rm, ra * t0, ra * t1 + (t1 < 1.0f ? 0.012f * sgn : 0.0f)), stB(rw));
+                g.strokePath(arcPath(rm, gAng + span * t0, gAng + span * t1 + (t1 < 1.0f ? 0.012f * sg2 : 0.0f)), stB(rw));
             }
         }
-        {   // gain-reduction: orange, from 12 o'clock (left = reduction, same scale as the ring: 30 dB = 135 degrees), 7 px, sitting on the knob face
+        {   // gain-reduction: orange, from the gain angle (left = reduction, same scale as the ring: 30 dB = 135 degrees), 7 px, sitting on the knob face
             const float gr = (dynOn && cfg.grFn) ? cfg.grFn() : 0.0f;
             const float ang = juce::degreesToRadians(juce::jlimit(-30.0f, 30.0f, gr) / 30.0f * 135.0f);
-            if (std::abs(ang) > 0.01f) { g.setColour(juce::Colour(0xffff8a1f)); g.strokePath(arcPath(kFace + 3.5f, 0.0f, ang), stB(7.0f)); }
+            if (std::abs(ang) > 0.01f) { g.setColour(juce::Colour(0xffff8a1f)); g.strokePath(arcPath(kFace + 3.5f, gAng, juce::jlimit(start, end, gAng + ang)), stB(7.0f)); }
         }
-        {   // "<|>" range handle at 12 o'clock
+        {   // "<|>" range handle: sits on the ring at the gain angle and turns with it
+            g.saveState(); g.addTransform(juce::AffineTransform::rotation(gAng, cx, cy));
             const float hy = cy - rm; g.setColour(p.light ? p.text : juce::Colour(0xffF0F0F5).withAlpha(hasRange ? 0.95f : 0.6f));
             g.fillRect(cx - 0.8f, hy - rw * 0.5f - 1.0f, 1.6f, rw + 2.0f);
             for (int sg = -1; sg <= 1; sg += 2) { juce::Path tri; tri.addTriangle(cx + (float) sg * 8.0f, hy, cx + (float) sg * 3.0f, hy - 3.5f, cx + (float) sg * 3.0f, hy + 3.5f); g.fillPath(tri); }
+            g.restoreState();
         }
         // knob face with the gain arc on its edge
         g.setColour(p.panel2.darker(p.light ? 0.0f : 0.15f)); g.fillEllipse(cx - kFace, cy - kFace, kFace * 2, kFace * 2);
