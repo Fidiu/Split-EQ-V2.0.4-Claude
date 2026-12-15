@@ -1142,3 +1142,6 @@ Decizii:
 - Banda selectata, Range != 0: linie punctata subtire (1.2 px) in `bandColour` prin marcajele de Range = curba statica totala + (banda la gain+range - banda statica); Transient/combinat = liniute 5/4, Tonal = puncte 1.4/3.6; Dynamics oprit = 45%.
 - Eliminate din paint: banda colorata de Range si linia live proprie (varianta 1 de la 12:50); `drawRangeBand`/`drawBandLive`/`drawLiveLine` raman in cod, nefolosite.
 - Neconfirmat de utilizator: banda colorata discreta (alpha ~0.15) - implementat FARA ea (doar linii).
+
+## 15.12.2026 17:40 - Linii subtiri mai subtiri (PlotComponent.h)
+- Curba statica subtire (cu dinamica activa): 1.0 -> 0.7 px (alpha 0.6 neschimbat). Linia punctata de Range: 1.2 -> 0.8 px (alpha 0.9). Linia groasa live neschimbata (2.0 px).

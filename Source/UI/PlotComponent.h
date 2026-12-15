@@ -288,9 +288,9 @@ public:
         bool dynActive = false; for (auto& b : bv) if (b.on && (b.dTon || b.dNon)) { dynActive = true; break; }
         const auto& mT = dynActive ? liveFullT : curT; const auto& mN = dynActive ? liveFullN : curN;
         if (dynActive && !bypass && !pr.reducedAnim) {
-            if (pr.showN && pr.showT) strokeSplit(g, pl, bp * dimAll * 0.6f, false, curT, curN, 1.0f, false);
-            else if (pr.showN) strokeCurve(g, curN, tonalColour(pl), 1.0f, bp * dimAll * 0.6f, false, false);
-            else if (pr.showT) strokeCurve(g, curT, transColour(pl), 1.0f, bp * dimAll * 0.6f, false, false);
+            if (pr.showN && pr.showT) strokeSplit(g, pl, bp * dimAll * 0.6f, false, curT, curN, 0.7f, false);
+            else if (pr.showN) strokeCurve(g, curN, tonalColour(pl), 0.7f, bp * dimAll * 0.6f, false, false);
+            else if (pr.showT) strokeCurve(g, curT, transColour(pl), 0.7f, bp * dimAll * 0.6f, false, false);
         }
         if (pr.showN && pr.showT) strokeSplit(g, pl, bp * dimAll, bypass, mT, mN);   // one main curve that splits into Transient / Tonal only where the shape lives
         else if (pr.showN) strokeCurve(g, mN, tonalColour(pl), 1.7f, bp * dimAll, bypass, !bypass, 0.06f);
@@ -896,7 +896,7 @@ private:
             });
             if (!path.started) continue;
             juce::Path dash; const float dl[2] = { s == 1 && !comb ? 1.4f : 5.0f, s == 1 && !comb ? 3.6f : 4.0f };
-            juce::PathStrokeType(1.2f).createDashedStroke(dash, path.path, dl, 2);
+            juce::PathStrokeType(0.8f).createDashedStroke(dash, path.path, dl, 2);
             g.setColour(col.withAlpha(0.9f * (on ? 1.0f : 0.45f) * alpha)); g.fillPath(dash);
         }
     }
