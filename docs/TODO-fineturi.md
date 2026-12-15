@@ -1132,3 +1132,7 @@ Decizii:
 ## 15.12.2026 12:35 - Rosu stins translucid + hover negru (DynWidgets.h)
 - Rosu stins (partea semnului): culoare 0xff7a2438 cu alpha 0.85 la gain -> 0 la +-135, peste pista gri (nu mai merge spre o culoare opaca).
 - Hover pe inel cu Range 0: inelul devine aproape negru (0xff0c0a12) in loc de mai luminos (inlocuieste hover +20% de la 12:25); cu Range != 0 nu se schimba.
+
+## 15.12.2026 12:50 - Varianta 1: linie live doar pe banda selectata (PlotComponent.h)
+- Benzile neselectate: fara linie live (activitatea o arata arcul din jurul nodului). Banda selectata: `drawRangeBand` + `drawBandLive` = curba live PROPRIE a benzii (nu suma tuturor), deschisa 2.2 px cu halou, cu alpha care scade spre 0 unde nu difera de statica (<0.8 dB), fara linie plata pe tot graficul.
+- Combinat = bandColour (stream Transient), separate = culorile Transient/Tonal. `drawLiveLine`/`drawRibbon` raman in cod, nefolosite.

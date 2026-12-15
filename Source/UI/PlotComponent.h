@@ -288,25 +288,12 @@ public:
         else if (pr.showN) strokeCurve(g, curN, tonalColour(pl), 1.7f, bp * dimAll, bypass, !bypass, 0.06f);
         else if (pr.showT) strokeCurve(g, curT, transColour(pl), 1.7f, bp * dimAll, bypass, !bypass, 0.07f);
         }
-        // Dynamic Ribbon: the area between the static EQ curve and the live, dynamically modulated curve (no dashed line any more)
-        bool liveT_ = false, liveN_ = false, liveC_ = false, selLiveT = false, selLiveN = false, selLiveC = false, liveCColSet = false;
-        juce::Colour liveCCol = pl.amber;
-        for (int bi = 0; bi < kNumBands; ++bi) {
-            const auto& b = bv[(size_t) bi]; if (!b.on) continue;
-            const bool isSel = bi == sel && isMulti(bi);
-            const bool cb = combinedBV(b) && pr.showT && pr.showN;
-            if (cb) { if (b.dTon && std::abs(b.grT) > 0.05) { liveC_ = true; if (isSel) { selLiveC = true; liveCCol = bandColour(bi); liveCColSet = true; } else if (!liveCColSet) liveCCol = bandColour(bi); } continue; }
-            if (b.dTon && std::abs(b.grT) > 0.05) { liveT_ = true; if (isSel) selLiveT = true; }
-            if (b.dNon && std::abs(b.grN) > 0.05) { liveN_ = true; if (isSel) selLiveN = true; }
-        }
-        // Dynamic Range band: only for the selected band, from its static curve to the curve at gain + range, in the band colour; the live line moves inside it (lighter when it belongs to the selected band)
-        if (!bypass && !pr.reducedAnim) {
+        // Dynamic Range band + live line: ONLY for the selected band (no live line on the other bands, their node ring shows the activity);
+        // the live line is the band's own curve (not the sum of all bands), so it always sits inside its own Range band
+        if (!bypass && !pr.reducedAnim && sel >= 0 && sel < kNumBands && isMulti(sel) && bv[(size_t) sel].on) {
             fidiu::ui::pp::Scope _sr(fidiu::ui::pp::SecRib);
-            if (sel >= 0 && sel < kNumBands && isMulti(sel) && bv[(size_t) sel].on) drawRangeBand(g, sel, pl, dimAll);
-            const auto lite = [](juce::Colour c) { return c.interpolatedWith(juce::Colours::white, 0.7f); };
-            if (pr.showN && liveN_) drawLiveLine(g, liveN, selLiveN ? lite(tonalColour(pl)) : tonalColour(pl), dimAll, selLiveN ? 2.2f : 1.3f, selLiveN);
-            if (pr.showT && liveT_) drawLiveLine(g, liveT, selLiveT ? lite(transColour(pl)) : transColour(pl), dimAll, selLiveT ? 2.2f : 1.3f, selLiveT);
-            if (liveC_) drawLiveLine(g, liveC, selLiveC ? lite(liveCCol) : liveCCol, dimAll, selLiveC ? 2.2f : 1.3f, selLiveC);
+            drawRangeBand(g, sel, pl, dimAll);
+            drawBandLive(g, sel, pl, dimAll);
         }
         }
         g.setOpacity(1.0f);
@@ -885,6 +872,34 @@ private:
         if (!line.started) return;
         if (halo) { g.setColour(c.withAlpha(0.22f * alpha)); g.strokePath(line, juce::PathStrokeType(w + 2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
         g.setColour(c.withAlpha(0.95f * alpha)); g.strokePath(line, juce::PathStrokeType(w, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+    // the selected band's own live curve: light, 2.2 px with a soft halo; it fades out where it does not differ from the static curve (no flat line across the plot)
+    void drawBandLive(juce::Graphics& g, int i, const Palette& pl, float alpha) {
+        const auto& b = bv[(size_t) i]; const bool hf = hfAnalog(); const double srate = sr(); const auto p = P();
+        const bool comb = combinedBV(b) && prefs().showT && prefs().showN;
+        const bool gainT = hasGain(b.type);
+        for (int s = 0; s < 2; ++s) {
+            if (comb && s == 1) break;
+            if ((s == 0 && !prefs().showT) || (s == 1 && !prefs().showN)) continue;
+            const bool on = s == 0 ? b.dTon : b.dNon; const double gr = s == 0 ? b.grT : b.grN, g0 = s == 0 ? b.tG : b.nG;
+            if (!on || std::abs(gr) < 0.05) continue;
+            const juce::Colour col = (comb ? bandColour(i) : (s == 0 ? transColour(pl) : tonalColour(pl))).interpolatedWith(juce::Colours::white, 0.7f);
+            const auto& st = bandCurve(i, s, b, hf, srate);
+            std::vector<float> lv((size_t) cols);
+            for (int k = 0; k < cols; ++k) { const double f = colF[(size_t) k]; lv[(size_t) k] = (float) (gainT ? eq::magDb(b.type, b.freq, b.q, std::clamp(g0 + gr, -30.0, 30.0), b.slope, f, hf, srate) : eq::magDb(0, b.freq, b.q, std::clamp(gr, -30.0, 30.0), b.slope, f, hf, srate)); }
+            auto Y = [&](double db) { return yOf(std::clamp(db, -curRange * 8.0, curRange * 8.0)); };
+            const int stp = cols > 700 ? 2 : 1;
+            for (int pass = 0; pass < 2; ++pass)
+                for (int k = 0; k + stp < cols; k += stp) {
+                    const int k2 = k + stp;
+                    const float d1 = std::abs(lv[(size_t) k] - (gainT ? st[(size_t) k] : 0.0f)), d2 = std::abs(lv[(size_t) k2] - (gainT ? st[(size_t) k2] : 0.0f));
+                    const float al = juce::jlimit(0.0f, 1.0f, std::max(d1, d2) / 0.8f); if (al < 0.04f) continue;
+                    const float x1 = p.getX() + (float) k * kStep, x2 = p.getX() + (float) k2 * kStep, y1 = Y(lv[(size_t) k]), y2 = Y(lv[(size_t) k2]);
+                    if (!finXY(y1, y2)) continue;
+                    if (pass == 0) { g.setColour(col.withAlpha(0.22f * al * alpha)); g.drawLine(x1, y1, x2, y2, 4.6f); }
+                    else { g.setColour(col.withAlpha(0.95f * al * alpha)); g.drawLine(x1, y1, x2, y2, 2.2f); }
+                }
+        }
     }
     void drawRangeBand(juce::Graphics& g, int i, const Palette& pl, float alpha) {
         const auto& b = bv[(size_t) i]; if (!hasGain(b.type) || isCut(b.type)) return;
