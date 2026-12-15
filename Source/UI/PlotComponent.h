@@ -289,10 +289,25 @@ public:
         else if (pr.showT) strokeCurve(g, curT, transColour(pl), 1.7f, bp * dimAll, bypass, !bypass, 0.07f);
         }
         // Dynamic Ribbon: the area between the static EQ curve and the live, dynamically modulated curve (no dashed line any more)
-        bool liveT_ = false, liveN_ = false;
-        bool liveC_ = false;
-        for (auto& b : bv) if (b.on) { const bool cb = combinedBV(b) && pr.showT && pr.showN; if (cb) { if (b.dTon && std::abs(b.grT) > 0.05) liveC_ = true; continue; } if (b.dTon && std::abs(b.grT) > 0.05) liveT_ = true; if (b.dNon && std::abs(b.grN) > 0.05) liveN_ = true; }
-        if (!bypass && !pr.reducedAnim) { fidiu::ui::pp::Scope _sr(fidiu::ui::pp::SecRib); if (pr.showN && liveN_) drawRibbon(g, curN, liveN, tonalColour(pl), dimAll); if (pr.showT && liveT_) drawRibbon(g, curT, liveT, transColour(pl), dimAll); if (liveC_) drawLiveLine(g, liveC, pl.amber, dimAll); }
+        bool liveT_ = false, liveN_ = false, liveC_ = false, selLiveT = false, selLiveN = false, selLiveC = false, liveCColSet = false;
+        juce::Colour liveCCol = pl.amber;
+        for (int bi = 0; bi < kNumBands; ++bi) {
+            const auto& b = bv[(size_t) bi]; if (!b.on) continue;
+            const bool isSel = bi == sel && isMulti(bi);
+            const bool cb = combinedBV(b) && pr.showT && pr.showN;
+            if (cb) { if (b.dTon && std::abs(b.grT) > 0.05) { liveC_ = true; if (isSel) { selLiveC = true; liveCCol = bandColour(bi); liveCColSet = true; } else if (!liveCColSet) liveCCol = bandColour(bi); } continue; }
+            if (b.dTon && std::abs(b.grT) > 0.05) { liveT_ = true; if (isSel) selLiveT = true; }
+            if (b.dNon && std::abs(b.grN) > 0.05) { liveN_ = true; if (isSel) selLiveN = true; }
+        }
+        // Dynamic Range band: only for the selected band, from its static curve to the curve at gain + range, in the band colour; the live line moves inside it (lighter when it belongs to the selected band)
+        if (!bypass && !pr.reducedAnim) {
+            fidiu::ui::pp::Scope _sr(fidiu::ui::pp::SecRib);
+            if (sel >= 0 && sel < kNumBands && isMulti(sel) && bv[(size_t) sel].on) drawRangeBand(g, sel, pl, dimAll);
+            const auto lite = [](juce::Colour c) { return c.interpolatedWith(juce::Colours::white, 0.7f); };
+            if (pr.showN && liveN_) drawLiveLine(g, liveN, selLiveN ? lite(tonalColour(pl)) : tonalColour(pl), dimAll, selLiveN ? 2.2f : 1.3f, selLiveN);
+            if (pr.showT && liveT_) drawLiveLine(g, liveT, selLiveT ? lite(transColour(pl)) : transColour(pl), dimAll, selLiveT ? 2.2f : 1.3f, selLiveT);
+            if (liveC_) drawLiveLine(g, liveC, selLiveC ? lite(liveCCol) : liveCCol, dimAll, selLiveC ? 2.2f : 1.3f, selLiveC);
+        }
         }
         g.setOpacity(1.0f);
         drawPreview(g);
@@ -863,13 +878,47 @@ private:
     // wide plots: curves are smooth, every 2nd column is enough for strokes / ribbons (the last column is always included); this halves the cost of the CPU stroker
     template <typename F> static void forCols(int cols, F&& fn) { const int st = cols > 700 ? 2 : 1; for (int k = 0; k < cols; k += st) fn(k); if (st > 1 && ((cols - 1) % st) != 0) fn(cols - 1); }
     template <typename F> static void forColsRev(int cols, F&& fn) { const int st = cols > 700 ? 2 : 1; if (st > 1 && ((cols - 1) % st) != 0) fn(cols - 1); int k = cols - 1 - ((cols - 1) % st); for (; k >= 0; k -= st) fn(k); }
-    // combined node: the dynamic movement is a single yellow line (the live curve), no coloured fill
-    void drawLiveLine(juce::Graphics& g, const std::vector<float>& live, juce::Colour c, float alpha) {
+    // the live (dynamically modulated) curve: one line; the selected band's is brighter and wider, with a soft halo
+    void drawLiveLine(juce::Graphics& g, const std::vector<float>& live, juce::Colour c, float alpha, float w = 1.7f, bool halo = true) {
         const auto p = P(); SPath line;
         forCols(cols, [&](int i) { pLine(line, p.getX() + (float) i * kStep, yOf(std::clamp((double) live[(size_t) i], -curRange * 8.0, curRange * 8.0))); });
         if (!line.started) return;
-        g.setColour(c.withAlpha(0.22f * alpha)); g.strokePath(line, juce::PathStrokeType(4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.setColour(c.withAlpha(0.95f * alpha)); g.strokePath(line, juce::PathStrokeType(1.7f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        if (halo) { g.setColour(c.withAlpha(0.22f * alpha)); g.strokePath(line, juce::PathStrokeType(w + 2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
+        g.setColour(c.withAlpha(0.95f * alpha)); g.strokePath(line, juce::PathStrokeType(w, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+    void drawRangeBand(juce::Graphics& g, int i, const Palette& pl, float alpha) {
+        const auto& b = bv[(size_t) i]; if (!hasGain(b.type) || isCut(b.type)) return;
+        const bool hf = hfAnalog(); const double srate = sr(); const auto p = P();
+        const bool comb = combinedBV(b) && prefs().showT && prefs().showN;
+        auto Y = [&](double db) { return yOf(std::clamp(db, -curRange * 8.0, curRange * 8.0)); };
+        for (int s = 0; s < 2; ++s) {
+            if (comb && s == 1) break;
+            if ((s == 0 && !prefs().showT) || (s == 1 && !prefs().showN)) continue;
+            const bool on = s == 0 ? b.dTon : b.dNon; const double rng = s == 0 ? b.rngT : b.rngN, g0 = s == 0 ? b.tG : b.nG;
+            if (std::abs(rng) < 0.05) continue;
+            const float dimA = (on ? 1.0f : 0.45f) * alpha;
+            const juce::Colour col = comb ? bandColour(i) : (s == 0 ? transColour(pl) : tonalColour(pl));
+            const auto& st = bandCurve(i, s, b, hf, srate);
+            const double gt = std::clamp(g0 + rng, -30.0, 30.0);
+            std::vector<float> rc((size_t) cols);
+            for (int k = 0; k < cols; ++k) rc[(size_t) k] = (float) eq::magDb(b.type, b.freq, b.q, gt, b.slope, colF[(size_t) k], hf, srate);
+            SPath rib, edge, base; float bestD = 0.0f, yS = 0.0f, yR = 0.0f;
+            forCols(cols, [&](int k) {
+                const float x = p.getX() + (float) k * kStep, ys = Y(st[(size_t) k]), yr = Y(rc[(size_t) k]);
+                pLine(rib, x, ys); pLine(base, x, ys); pLine(edge, x, yr);
+                const float d = std::abs(rc[(size_t) k] - st[(size_t) k]); if (std::isfinite(d) && d > bestD) { bestD = d; yS = ys; yR = yr; }
+            });
+            forColsRev(cols, [&](int k) { pLine(rib, p.getX() + (float) k * kStep, Y(rc[(size_t) k])); });
+            if (!rib.started || !edge.started || bestD < 0.05f || !finXY(yS, yR)) continue;
+            rib.closeSubPath();
+            if (std::abs(yS - yR) < 1.0f) yR = yS + 1.0f;
+            juce::Graphics::ScopedSaveState ss(g);
+            if (gradOk(0.0f, yS, 0.0f, yR)) g.setGradientFill(juce::ColourGradient(col.withAlpha(0.46f * dimA), 0.0f, yS, col.withAlpha(0.05f * dimA), 0.0f, yR, false));
+            else g.setColour(col.withAlpha(0.2f * dimA));
+            g.fillPath(rib);
+            g.setColour(col.withAlpha(0.55f * dimA)); g.strokePath(base, juce::PathStrokeType(1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour(col.withAlpha(0.85f * dimA)); g.strokePath(edge, juce::PathStrokeType(1.1f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
     }
     void drawRibbon(juce::Graphics& g, const std::vector<float>& stat, const std::vector<float>& live, juce::Colour c, float alpha) {
         const auto p = P(); SPath rib, line; float bestD = 0.0f, yDyn = 0.0f, yStat = 0.0f;

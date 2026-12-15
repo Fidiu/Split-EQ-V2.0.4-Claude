@@ -58,8 +58,10 @@ public:
         const auto stB = [](float w) { return juce::PathStrokeType(w, juce::PathStrokeType::curved, juce::PathStrokeType::butt); };
         // ring (8 px): dark trough; Dynamic Range = bright red with a gradient (dull at 12 o'clock -> intense at the tip), the rest up to 30 dB dark red; "<|>" handle at 12 o'clock
         const float rm = (float) (kRingIn + kOuter) * 0.5f, rw = (float) (kOuter - kRingIn);
+        const bool ringHot = hoverRing && !(cfg.range.valid() && std::abs(cfg.range.get()) > 0.05f);   // cursor on the ring with Range 0: the ring turns almost black
         g.setColour(juce::Colours::black.withAlpha(p.light ? 0.10f : 0.42f)); g.strokePath(arcPath(rm, start, end), stB(rw));
-        g.setColour(trackC.withMultipliedAlpha(0.5f)); g.strokePath(arcPath(rm, start, end), stB(rw));
+        if (p.light) { g.setColour(juce::Colours::black.withAlpha(ringHot ? 0.45f : 0.14f)); g.strokePath(arcPath(rm, start, end), stB(rw)); }
+        else { g.setColour(ringHot ? juce::Colour(0xff0c0a12) : juce::Colour(0xff423e52)); g.strokePath(arcPath(rm, start, end), stB(rw)); }   // clearly visible trough, also without a Dynamic Range
         // everything on the ring starts at the GAIN angle (30 dB = 135 degrees, same scale as the ring): the "<|>" handle, the Dynamic Range and the GR lane
         const float gAng = juce::degreesToRadians(juce::jlimit(-30.0f, 30.0f, cfg.gain.valid() ? cfg.gain.get() : 0.0f) / 30.0f * 135.0f);
         const float rngV = cfg.range.valid() ? cfg.range.get() : 0.0f; const bool hasRange = std::abs(rngV) > 0.05f;
@@ -71,7 +73,7 @@ public:
             { const int m = 36; const float full = sgn * end - gAng;   // dim red on the side of the range sign: brightest at the gain angle, fading towards the limit
               for (int i = 0; i < m; ++i) {
                   const float t0 = (float) i / (float) m, t1 = (float) (i + 1) / (float) m;
-                  g.setColour(juce::Colour(0xff602a3a).interpolatedWith(juce::Colour(0xff2c1c28), t0).withAlpha(dimA));
+                  g.setColour(juce::Colour(0xff7a2438).withAlpha(0.85f * (1.0f - t0) * dimA));   // translucent: fades into the grey of the ring
                   g.strokePath(arcPath(rm, gAng + full * t0, gAng + full * t1 + (t1 < 1.0f ? 0.012f * sgn : 0.0f)), stB(rw));
               } }
             const float span = tAng - gAng; const float sg2 = span < 0.0f ? -1.0f : 1.0f;
@@ -82,6 +84,12 @@ public:
                 g.strokePath(arcPath(rm, gAng + span * t0, gAng + span * t1 + (t1 < 1.0f ? 0.012f * sg2 : 0.0f)), stB(rw));
             }
             if (std::abs(span) > 0.002f) { g.setColour(juce::Colour(0xff968c96).withAlpha(0.8f * dimA)); g.drawLine(cx + (rm - rw * 0.5f) * std::sin(tAng), cy - (rm - rw * 0.5f) * std::cos(tAng), cx + (rm + rw * 0.5f) * std::sin(tAng), cy - (rm + rw * 0.5f) * std::cos(tAng), 0.8f); }
+        }
+        {   // thin edges and scale ticks (0 and the +-30 dB ends) so the ring reads as a scale
+            const auto edge = p.light ? juce::Colours::black.withAlpha(0.22f) : juce::Colour(0xff68647c);
+            g.setColour(edge); g.strokePath(arcPath(rm + rw * 0.5f - 0.3f, start, end), stB(0.6f)); g.strokePath(arcPath(rm - rw * 0.5f + 0.3f, start, end), stB(0.6f));
+            g.setColour(p.light ? juce::Colours::black.withAlpha(0.30f) : juce::Colour(0xff9692aa));
+            for (const float a : { start, 0.0f, end }) g.drawLine(cx + (rm - rw * 0.5f) * std::sin(a), cy - (rm - rw * 0.5f) * std::cos(a), cx + (rm + rw * 0.5f) * std::sin(a), cy - (rm + rw * 0.5f) * std::cos(a), 0.7f);
         }
         {   // gain-reduction: amber, from the gain angle (left = reduction, same scale as the ring: 30 dB = 135 degrees), 7 px, sitting on the knob face
             const float gr = (dynOn && cfg.grFn) ? cfg.grFn() : 0.0f;
@@ -117,8 +125,8 @@ public:
     void resized() override { editor.setBounds(getWidth() / 2 - 30, kCy + kOuter + 1, 60, 16); }
     juce::Rectangle<int> ringRect() const { return juce::Rectangle<int>(getWidth() / 2 - kOuter, kCy - kOuter, kOuter * 2, kOuter * 2); }
     void mouseEnter(const juce::MouseEvent& e) override { hoverRing = isRing(e.getPosition()); armBalloon(); }
-    void mouseMove(const juce::MouseEvent& e) override { hoverRing = isRing(e.getPosition()); }
-    void mouseExit(const juce::MouseEvent&) override { if (!dragging && cfg.balloon) cfg.balloon->release(this); }
+    void mouseMove(const juce::MouseEvent& e) override { const bool h = isRing(e.getPosition()); if (h != hoverRing) { hoverRing = h; repaint(); } }
+    void mouseExit(const juce::MouseEvent&) override { if (hoverRing) { hoverRing = false; repaint(); } if (!dragging && cfg.balloon) cfg.balloon->release(this); }
     void mouseDown(const juce::MouseEvent& e) override {
         if (e.mods.isPopupMenu() && e.mods.isCtrlDown()) {   // Ctrl + right-click = reset: the ring to 0 (no dynamics), the body to the default gain
             if (isRing(e.getPosition())) { cfg.range.commit(0.0f); if (cfg.onRangeChanged) cfg.onRangeChanged(cfg.range.get()); }
@@ -136,12 +144,13 @@ public:
         if (!ringDrag && cfg.enabledFn && !cfg.enabledFn()) return;
         dragging = true; startY = e.y; lastY = e.y; startN = activeParam().norm(); accN = startN; accV = activeParam().get(); activeParam().begin();
     }
+    static constexpr float kKnobDbPerPx = 0.2f;   // 60 dB (-30..+30) over 300 px, independent of the display range; Shift = 1/6
     void mouseDrag(const juce::MouseEvent& e) override {
         if (!dragging) return;
         const float d = (float) (lastY - e.y) * (e.mods.isShiftDown() ? kDragFine : 1.0f); lastY = e.y;
         const auto& P = activeParam(); const float old = P.get();
-        if (ringDrag) { accV = juce::jlimit(P.lo(), P.hi(), accV + d * gDisplayRange.load(std::memory_order_relaxed) / kDragGainPx); P.set(accV); }   // Dynamic Range: dB per pixel follows the display range, like the gain (and like the marker on the graph)
-        else { accV = juce::jlimit(P.lo(), P.hi(), accV + d * gDisplayRange.load(std::memory_order_relaxed) / kDragGainPx); P.set(accV); }   // gain: dB per pixel follows the display range
+        if (ringDrag) { accV = juce::jlimit(P.lo(), P.hi(), accV + d * kKnobDbPerPx); P.set(accV); }
+        else { accV = juce::jlimit(P.lo(), P.hi(), accV + d * kKnobDbPerPx); P.set(accV); }
         if (ringDrag) { if (cfg.onRangeChanged) cfg.onRangeChanged(P.get()); } else if (cfg.onGainChanged) cfg.onGainChanged(old, P.get());
     }
     void mouseUp(const juce::MouseEvent&) override { if (dragging) { dragging = false; activeParam().end(); if (cfg.onCommit) cfg.onCommit(); if (cfg.balloon && !isMouseOver(true)) cfg.balloon->release(this); } }

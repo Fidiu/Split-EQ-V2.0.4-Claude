@@ -1118,3 +1118,17 @@ Decizii:
 ## 15.12.2026 11:30 - Inel Dynamic Range ca in Pro-Q 4 (DynWidgets.h)
 - Cu Range != 0: pe partea semnului range-ului, rosu stins cu gradient (deschis langa gain, se stinge spre +-135 grade); pe partea opusa aproape negru; segmentul rosu viu gain->gain+range ramane; linie subtire de separare la capatul range-ului; GR devine galben-chihlimbar (0xfff6ba1e).
 - Fara Range / Dynamics oprit: inel gri ca inainte (dynamics oprit = 45% alpha).
+
+## 15.12.2026 12:15 - Banda Dynamic Range pe grafic + sensibilitate drag knob
+- PlotComponent.h: `drawRangeBand` (doar banda selectata): zona dintre curba statica a benzii si curba la gain+range (clamp +-30), in culoarea benzii (`bandColour`; Transient/Tonal separate = culorile lor), gradient 0.46 -> 0.05, linie statica fina + margine range. Inlocuieste `drawRibbon` (static->live). Dynamics oprit = 45%.
+- Linia live (`drawLiveLine`, parametri latime/halo): banda selectata = varianta deschisa (70% spre alb) 2.2 px cu halou; neselectata = 1.3 px in culoarea benzii (varianta A), fara banda, fara halou.
+- DynWidgets.h: drag Gain/Range knob 0.2 dB/px (60 dB la 300 px), independent de display range; Shift = /6.
+- Help EN+RO actualizat.
+
+## 15.12.2026 12:25 - Inel mai vizibil fara Dynamic Range (DynWidgets.h)
+- Pista inelului (tema dark) 0xff423e52 (inainte gri ~ (40,38,52) peste negru), hover/drag pe inel 0xff54506a; contur subtire pe ambele margini si marcaje la 0 si +-30 dB; repaint la hover. Tema light: pista neagra 14%/20%.
+- Cu Range activ nimic nu se schimba, in afara pistei de sub segmente (mai luminoasa).
+
+## 15.12.2026 12:35 - Rosu stins translucid + hover negru (DynWidgets.h)
+- Rosu stins (partea semnului): culoare 0xff7a2438 cu alpha 0.85 la gain -> 0 la +-135, peste pista gri (nu mai merge spre o culoare opaca).
+- Hover pe inel cu Range 0: inelul devine aproape negru (0xff0c0a12) in loc de mai luminos (inlocuieste hover +20% de la 12:25); cu Range != 0 nu se schimba.
