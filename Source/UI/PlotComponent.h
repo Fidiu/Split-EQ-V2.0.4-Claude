@@ -657,7 +657,8 @@ private:
             else { const int spd = juce::jlimit(0, 2, ps.g.analyzerSpeed.getInt()); static constexpr float kLo[3] = { 24.0f, 46.0f, 90.0f }, kHi[3] = { 60.0f, 100.0f, 170.0f };   // dB/s near the floor / at the top: Pro-Q 4 measured (Slow: 60 dB/s at the top easing to ~24; Fast: ~170 dB/s); Medium = geometric middle (not measured)
                    auto fl = [&](float& v) { const float u = juce::jlimit(0.0f, 1.0f, (v + 100.0f) / 70.0f); v -= (kLo[spd] + (kHi[spd] - kLo[spd]) * u) * dt; };
                    fl(specT[k]); fl(specN[k]); if (!snapData.hasPeer) fl(specP[k]); fl(specPre[k]); fl(specPost[k]); fl(specPeak[k]); }
-            if (snapData.hasPeer || snapData.hasAudio) specP[k] = sampleBins(snapData.comp, colF[k]);   // the partner's curve follows the PARTNER's signal, not this track's (a kick is silent between hits; the sustained partner must not pump with it)
+            if (snapData.hasPeer) { const double f = colF[k], f0 = i > 0 ? std::sqrt(colF[k - 1] * f) : f, f1 = i + 1 < cols ? std::sqrt(f * colF[k + 1]) : f; specP[k] = sampleFineMax(snapData.fPeer, f0, f1); }   // the partner's own spectrum (fine columns, same tilt / gate / ballistics as ours)
+            else if (snapData.hasAudio) specP[k] = sampleBins(snapData.comp, colF[k]);   // the partner's curve follows the PARTNER's signal, not this track's (a kick is silent between hits; the sustained partner must not pump with it)
             for (auto* v : { &specT, &specN, &specP, &specPre, &specPost, &specPeak }) if (!std::isfinite((*v)[k])) (*v)[k] = -130.0f;
             if (colF[k] > 20000.0) specP[k] = -130.0f;   // the coarse compensated curve ends at 20 kHz; the fine curves run on to Nyquist (no labels / grid there)
             mx = std::max({ mx, specT[k], specN[k], specP[k] }); mainMax = std::max({ mainMax, specPre[k], specPost[k], specT[k], specN[k] });

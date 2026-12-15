@@ -351,7 +351,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
         fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&bbHF)); };
     bbBands.setButtonText(tr("All bands", "Toate benzile")); bbBands.onClick = [this] { showPop(4, bbBands); };
     bbInst.dot([this] { return ps.g.maskingOn.getBool() ? pal().violet : pal().green; });
-    bbInst.textFn([this] { auto n = proc.getInstanceDisplayName(); if (ps.g.maskingOn.getBool()) { auto id = proc.getSelectedMaskingPeerId(); auto pn = id ? fidiu::InstanceRegistry::getInstance().getDisplayNameForId(id) : juce::String(); if (pn.isNotEmpty()) n += juce::String::fromUTF8("  \xe2\x87\x84  vs ") + pn; } return n; }); bbInst.onClick = [this] { toggleInstOverlay(); };
+    bbInst.textFn([this] { auto nm = [this](const juce::String& s) { return shortInst && s.startsWith("Split EQ - ") ? s.substring(11) : s; }; auto n = nm(proc.getInstanceDisplayName()); if (ps.g.maskingOn.getBool()) { auto id = proc.getSelectedMaskingPeerId(); auto pn = id ? nm(fidiu::InstanceRegistry::getInstance().getDisplayNameForId(id)) : juce::String(); if (pn.isNotEmpty()) n += juce::String::fromUTF8("  \xe2\x87\x84  vs ") + pn; } return n; }); bbInst.onClick = [this] { toggleInstOverlay(); };
     bbAn.leading(tr("Analyzer", "Analizor")); bbAn.textFn([this] { return analyzerLabel(); }); bbAn.onClick = [this] { showPop(1, bbAn); };
     bbGd.setButtonText(tr("Global Dynamics", "Dinamic\304\203 global\304\203")); bbGd.accentFn([this] { return (ps.g.gTransOn.getBool() || ps.g.gTonalOn.getBool()) ? pal().coral : pal().text2; }); bbGd.onClick = [this] { showPop(2, bbGd); };
     bbTrack.setButtonText("Tracking Bypass"); bbTrack.accent(pal().coral); bbTrack.onClick = [] { auto& s = fidiu::GlobalTrackingBypassBus::state(); s.store(!s.load()); };
@@ -467,11 +467,23 @@ void FidiuSplitEQAudioProcessorEditor::layoutTopBottom() {
         chipRoomX0 = px + pw + 18; chipRoomX1 = rightStart - 6;
     }
     int bx = 12; const int by = rootH - kBottom + 6; auto put2 = [&](juce::Component& c, int w) { c.setBounds(bx, by, w, 30); bx += w + 4; };
-    put2(bbSrc, bbSrc.idealWidth() + 8); put2(bbHF, bbHF.idealWidth() + 8); if (!hideSec) put2(bbBands, bbBands.idealWidth() + 8);
+    put2(bbSrc, bbSrc.idealWidth() + 8); put2(bbHF, bbHF.idealWidth() + 8); const int bxBase = bx; if (!hideSec) put2(bbBands, bbBands.idealWidth() + 8);
     int rx = rootW - 12; auto put3 = [&](juce::Component& c, int w) { rx -= w; c.setBounds(rx, by, w, 30); rx -= 4; };
     put3(bbSize, 34); put3(bbOut, bbOut.idealWidth() + 14); put3(bbTrack, bbTrack.idealWidth() + 8); put3(bbGd, bbGd.idealWidth() + 8); put3(bbAn, juce::jmax(bbAn.idealWidth() + 8, (int) (uiSemi(12.0f).getStringWidthFloat("Pre+Post+SC") + uiSemi(11.0f).getStringWidthFloat(tr("Analyzer", "Analizor")) + 20.0f + 6.0f) + 14));   // always wide enough for the longest label (Pre+Post+SC)
-    const int iw = bbInst.idealWidth() + 14; bbInst.setBounds((rootW - iw) / 2, by, iw, 30);
-    bbInst.setVisible(bbInst.getX() > bx + 8 && bbInst.getRight() < rx - 4);   // the instance name gives way when the footer gets too narrow
+    // Instance / masking section: it keeps its place as long as possible. Order in which things give way: it leaves the centre for the free gap, then loses the "Split EQ - " prefix,
+    // then "All bands" disappears, and last its text is cut short (ellipsis); it is only hidden when under ~130 px are left.
+    const int gapR = rx - 4;
+    auto tryPlace = [&](int left) {
+        const int g0 = left + 8, iw = bbInst.idealWidth() + 14, cx = (rootW - iw) / 2;
+        if (cx > g0 && cx + iw < gapR) { bbInst.setBounds(cx, by, iw, 30); return true; }
+        if (iw <= gapR - g0) { bbInst.setBounds(g0 + ((gapR - g0) - iw) / 2, by, iw, 30); return true; }
+        return false;
+    };
+    shortInst = false; bool placed = tryPlace(bx);
+    if (! placed) { shortInst = true; placed = tryPlace(bx); }
+    if (! placed && bbBands.isVisible()) { bbBands.setVisible(false); placed = tryPlace(bxBase); }
+    if (! placed) { const int g0 = bxBase + 8, w = gapR - g0; if (w >= 130) { bbInst.setBounds(g0, by, w, 30); placed = true; } }
+    bbInst.setVisible(placed); bbInst.repaint();
 }
 
 void FidiuSplitEQAudioProcessorEditor::updateBubble() {

@@ -25,6 +25,7 @@ public:
         Arr trans{}, tonal{}, comp{}, heat{};
         FineArr fTrans{}, fTonal{};
         FineArr fPre{}, fPost{}, fPeak{};   // clean mono spectra of the plugin input / output (dedicated analyzer rings)
+        FineArr fPeer{};                    // the masking partner's spectrum: its 4096-sample ring through the fine analysis (same columns / tilt / gate / ballistics as the own curves)
         bool hasAudio = false, hasPeer = false;
         uint64_t seq = 0;
     };
@@ -36,7 +37,7 @@ public:
     {
         speedP = proc.apvts.getRawParameterValue("analyzerSpeed");
         maskP = proc.apvts.getRawParameterValue("maskingOn");
-        workFT.fill(-70.0f); workFN.fill(-70.0f); workFPre.fill(-70.0f); workFPost.fill(-70.0f); peakF.fill(-124.0f); workT.fill(-70.0f); workN.fill(-70.0f); workC.fill(-72.0f); workH.fill(0.0f);
+        workFPeer.fill(-124.0f); workFT.fill(-70.0f); workFN.fill(-70.0f); workFPre.fill(-70.0f); workFPost.fill(-70.0f); peakF.fill(-124.0f); workT.fill(-70.0f); workN.fill(-70.0f); workC.fill(-72.0f); workH.fill(0.0f);
         snap[0].trans = snap[1].trans = workT; snap[0].tonal = snap[1].tonal = workN; snap[0].comp = snap[1].comp = workC;
         buildLut();
     }
@@ -280,6 +281,7 @@ private:
         for (size_t i = 0; i < kFine; ++i) if (e[i] > kBridgeMinDb) a[i] = e[i];
     }
     std::array<float, kFftWin> histPre{}, histPost{}; FineArr workFPre{}, workFPost{}, peakF{}; std::array<float, kFine> peakHold{};   // peakHold: seconds left before a peak starts to fall
+    std::array<float, kFine> emaPeer{}, workFPeer{}; bool emaPeerInit = false;   // masking partner: power-domain EMA and the displayed (ballistic) curve
     std::array<float, kFine> emaPre{}, emaPost{}; bool emaPPInit = false;   // power-domain EMA of the clean Pre / Post frames
     std::array<float, kFine> dbPre{}, dbPost{};   // dB-domain EMA of the same frames (used below 300 Hz, see kLowDbAvg)
     std::array<float, kFine> avgPT{}, avgPN{}; bool avgInit = false;   // linear-power running average of the fine frames (calms noise-like regions)
@@ -582,12 +584,34 @@ private:
                     } else { const float hold = (float) std::exp(-dtMs / 2500.0); for (size_t i = 0; i < kBins; ++i) { workH[i] *= hold; if (workH[i] < 0.002f) workH[i] = 0; } }   // own track silent (a kick between hits): the map is held and fades slowly (tau 2.5 s) instead of flickering with every hit
                 }
             }
+            {   // The partner's fine curve (cheapest route: the shared 4096-sample ring, one 4096-point FFT): the same fine columns, tilt and gate as the displayed spectra, a 50 ms power EMA and the same attack / linear fall
+                bool peerFine = false;
+                if (maskOn && peerId != 0 && !fr) {
+                    double psr = 48000.0;
+                    if (reg.copyPeerAudioRings(peerId, pT, pN, psr)) {
+                        float e = 0.0f; for (size_t k = 0; k < (size_t) kFft; ++k) { pMix[k] = pT[k] + pN[k]; e += std::abs(pMix[k]); }
+                        if (e > 1e-4f) {
+                            FineArr fp{}; fineSpectrum(pMix, fp, psr);
+                            const float a50 = emaPeerInit ? coef(50.0) : 1.0f; emaPeerInit = true;
+                            for (size_t i = 0; i < kFine; ++i) {
+                                const float pp = std::exp(juce::jlimit(-124.0f, 12.0f, fin(fp[i], -124.0f)) * 0.230258509f);
+                                emaPeer[i] = fin(emaPeer[i] + (pp - emaPeer[i]) * a50, 1e-16f);
+                                const float t = std::log(std::max(emaPeer[i], 1e-16f)) * 4.34294482f, cur = fin(workFPeer[i], -124.0f);
+                                workFPeer[i] = juce::jlimit(-130.0f, 20.0f, t > cur ? cur + (t - cur) * riseTab[i] : std::max(t, cur - decDb * decayFactor(cur)));
+                            }
+                            peerFine = true;
+                        }
+                    }
+                }
+                if (!peerFine) { emaPeerInit = false; for (size_t i = 0; i < kFine; ++i) workFPeer[i] = std::max(-124.0f, fin(workFPeer[i], -124.0f) - decDb * decayFactor(fin(workFPeer[i], -124.0f))); }
+            }
             {
                 const juce::SpinLock::ScopedLockType sl(lock);
                 const int back = 1 - frontIdx; auto& d = snap[back];
+                d.fPeer = workFPeer;
                 d.fTrans = workFT; d.fTonal = workFN; d.fPre = workFPre; d.fPost = workFPost; d.fPeak = peakF; d.trans = workT; d.tonal = workN; d.comp = workC; d.heat = workH; d.hasAudio = self.hasAudio; d.hasPeer = peerOk; d.seq = ++seqCounter;
                 { const double srNow = self.sampleRate > 8000.0 ? self.sampleRate : 48000.0;   // the curve ends at Nyquist (shown copies only; the running state is untouched)
-                  nyquistCut(d.fTrans, srNow); nyquistCut(d.fTonal, srNow); nyquistCut(d.fPre, srNow); nyquistCut(d.fPost, srNow); nyquistCut(d.fPeak, srNow); }
+                  nyquistCut(d.fTrans, srNow); nyquistCut(d.fTonal, srNow); nyquistCut(d.fPre, srNow); nyquistCut(d.fPost, srNow); nyquistCut(d.fPeak, srNow); nyquistCut(d.fPeer, srNow); }
                 frontIdx = back;
             }
             // hop of 1024 samples on the 8192-point Blackman-Harris window (87.5 % overlap): one analysis every ~21 ms at 48 kHz, so harmonics gliding between bins

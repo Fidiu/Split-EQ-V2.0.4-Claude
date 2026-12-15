@@ -74,6 +74,7 @@ private:
     fidiu::ui::FadeSlide popFx, popOutFx, panelFx; float panelCx = 0.0f;
     fidiu::ui::PopCard::ShadowCache shadowPop, shadowOut;   // per-editor shadow images (never static)
     std::unique_ptr<fidiu::ui::InstanceOverlay> instOverlay;
+    bool shortInst = false;   // footer instance / masking text without the "Split EQ - " prefix when the footer is narrow
     
     // top bar
     fidiu::ui::FButton bUndo{ "", fidiu::ui::FButton::Icon }, bRedo{ "", fidiu::ui::FButton::Icon }, bA{ "A", fidiu::ui::FButton::Mini }, bB{ "B", fidiu::ui::FButton::Mini }, bCopy{ "", fidiu::ui::FButton::Flat },

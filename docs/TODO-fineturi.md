@@ -1188,3 +1188,9 @@ Decizii:
 - Etichete varianta A: până la 3 zone (heat > 0,33, ≥ 6 coloane), paranteză sub grafic + interval deasupra ("85-155 Hz", "2,4-3 kHz"); se omit cele care s-ar suprapune.
 - Help (EN+RO) menționează parantezele.
 - Backup-uri: *.before-maskfix (PlotComponent.h, SpectrumAnalyzer.h, InstanceRegistry.h).
+
+## Linia peer = spectrul peer-ului (nivel 1) + bara de jos (IMPLEMENTAT 15.12.2026, ~22:10)
+- Linia punctată roșie: inelul de 4096 de eșantioane al peer-ului trece prin analiza fină (`fineSpectrum`: 1079 de coloane, aceeași înclinare / poartă / calibrare ca spectrele afișate), apoi EMA de 50 ms în putere și aceeași atac / cădere liniară în dB/s ca la curbele proprii. Fără scăderea la 256 de puncte și fără cele două treceri gaussiene. Fără `noiseComp` / `bridgeValleys` (cost mic). Snapshot: `fPeer`; `PlotComponent::updateSpectra` folosește `fPeer` când `hasPeer`, altfel curba grosieră ca înainte.
+- Limită cunoscută: rezoluție 4096 (~12 Hz); în bas vârfurile pot ieși mai rotunde decât în fereastra peer-ului. Dacă deranjează: nivelul 2 (istoric lipit 8192 + FFT 16384, ~dublu CPU cu masking pornit).
+- Bara de jos: secțiunea instanță / masking nu mai dispare. Ordine: centru -> spațiul liber dintre grupuri -> fără prefixul "Split EQ - " -> dispare "All bands" -> textul tăiat; ascunsă doar sub ~130 px.
+- Backup-uri: SpectrumAnalyzer.h / PlotComponent.h `.before-fine-peer`, PluginEditor.cpp / PluginEditor.h `.before-footer`.
