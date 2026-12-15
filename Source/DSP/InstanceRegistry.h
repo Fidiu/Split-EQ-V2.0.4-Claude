@@ -171,10 +171,13 @@ struct PsychoacousticMaskingEngine {
 
             // 3. Critical-band Masking-to-Signal Ratio (MSR = E_peer - E_main)
             const double msr = ePeer - eMain;
-            const double peerMasking = 1.0 / (1.0 + std::exp(-(msr + 5.0 + sensDb * 0.65) * kInv4_2));
+            // Selective: lights up only where the partner dominates this track (0 at MSR -3 dB, full from +9 dB, smoothstep); the mutual-clash term is only a faint 0.1 now
+            const double mt = std::clamp((msr + 3.0 + sensDb * 0.65) * (1.0 / 12.0), 0.0, 1.0);
+            const double peerMasking = mt * mt * (3.0 - 2.0 * mt);
             const double msrScaled = msr * kInv9_5;
             const double mutualClash = std::exp(-0.5 * msrScaled * msrScaled);
-            const double collisionScore = std::clamp(peerMasking * 0.78 + mutualClash * 0.34, 0.0, 1.0);
+            (void) kInv4_2;
+            const double collisionScore = std::clamp(peerMasking * 0.92 + mutualClash * 0.10, 0.0, 1.0);
 
             const double rawHeat = audibility * (0.35 + 0.65 * loudnessWeight) * collisionScore;
             outHeat[i] = static_cast<float>(std::clamp(rawHeat, 0.0, 1.0));

@@ -653,10 +653,11 @@ private:
         for (int i = 0; i < cols; ++i) {
             const size_t k = (size_t) i;
             if (snapData.hasAudio) { const double f = colF[k], f0 = i > 0 ? std::sqrt(colF[k - 1] * f) : f, f1 = i + 1 < cols ? std::sqrt(f * colF[k + 1]) : f;
-                specT[k] = sampleFineMax(snapData.fTrans, f0, f1); specN[k] = sampleFineMax(snapData.fTonal, f0, f1); specP[k] = sampleBins(snapData.comp, f); specPre[k] = sampleFineMax(snapData.fPre, f0, f1); specPost[k] = sampleFineMax(snapData.fPost, f0, f1); specPeak[k] = sampleFineMax(snapData.fPeak, f0, f1); }
+                specT[k] = sampleFineMax(snapData.fTrans, f0, f1); specN[k] = sampleFineMax(snapData.fTonal, f0, f1); specPre[k] = sampleFineMax(snapData.fPre, f0, f1); specPost[k] = sampleFineMax(snapData.fPost, f0, f1); specPeak[k] = sampleFineMax(snapData.fPeak, f0, f1); }
             else { const int spd = juce::jlimit(0, 2, ps.g.analyzerSpeed.getInt()); static constexpr float kLo[3] = { 24.0f, 46.0f, 90.0f }, kHi[3] = { 60.0f, 100.0f, 170.0f };   // dB/s near the floor / at the top: Pro-Q 4 measured (Slow: 60 dB/s at the top easing to ~24; Fast: ~170 dB/s); Medium = geometric middle (not measured)
                    auto fl = [&](float& v) { const float u = juce::jlimit(0.0f, 1.0f, (v + 100.0f) / 70.0f); v -= (kLo[spd] + (kHi[spd] - kLo[spd]) * u) * dt; };
-                   fl(specT[k]); fl(specN[k]); fl(specP[k]); fl(specPre[k]); fl(specPost[k]); fl(specPeak[k]); }
+                   fl(specT[k]); fl(specN[k]); if (!snapData.hasPeer) fl(specP[k]); fl(specPre[k]); fl(specPost[k]); fl(specPeak[k]); }
+            if (snapData.hasPeer || snapData.hasAudio) specP[k] = sampleBins(snapData.comp, colF[k]);   // the partner's curve follows the PARTNER's signal, not this track's (a kick is silent between hits; the sustained partner must not pump with it)
             for (auto* v : { &specT, &specN, &specP, &specPre, &specPost, &specPeak }) if (!std::isfinite((*v)[k])) (*v)[k] = -130.0f;
             if (colF[k] > 20000.0) specP[k] = -130.0f;   // the coarse compensated curve ends at 20 kHz; the fine curves run on to Nyquist (no labels / grid there)
             mx = std::max({ mx, specT[k], specN[k], specP[k] }); mainMax = std::max({ mainMax, specPre[k], specPost[k], specT[k], specN[k] });
@@ -863,12 +864,12 @@ private:
             for (size_t j = n - k; j < n; ++j) m = std::max(m, h[j]);
             return m;
         };
-        // one-row heat image (coral, alpha = heat^1.5 * 0.55), drawn in horizontal slices: full strength from the bottom up to the 0 dB line, then a linear fade to nothing at the top edge of the plot
+        // one-row heat image (coral, alpha = heat * 0.6), drawn in horizontal slices: full strength from the bottom up to the 0 dB line, then a linear fade to nothing at the top edge of the plot
         const int w = std::max(2, (int) std::lround((double) (cols - 1) * (double) kStep) + 1);
         juce::Image row(juce::Image::ARGB, w, 1, true); bool any = false;
         for (int x = 0; x < w; ++x) {
             const int i = std::clamp((int) std::lround((double) x / (double) kStep), 0, cols - 1);
-            const float al = std::pow(std::clamp(heatAt(colF[(size_t) i]), 0.0f, 1.0f), 1.5f) * 0.55f; if (al < 0.01f) continue;
+            const float al = std::clamp(heatAt(colF[(size_t) i]), 0.0f, 1.0f) * 0.6f; if (al < 0.01f) continue;
             row.setPixelAt(x, 0, pl.coral.withAlpha(al)); any = true;
         }
         if (any) {
@@ -889,6 +890,42 @@ private:
         if (!pp.started) return;
         juce::Path dashed; const float dl[2] = { 5.0f, 4.0f }; juce::PathStrokeType(1.4f).createDashedStroke(dashed, pp, dl, 2);
         g.setColour(pl.coral); g.fillPath(dashed);
+        drawMaskingLabels(g, heatAt);
+    }
+    // the strongest masked zones (up to 3): a bracket under the graph with the frequency range above it
+    static juce::String maskHzText(double a, double b) {
+        auto lo = [](double v) { const double st = v < 200.0 ? 5.0 : 10.0; return (int) std::lround(std::round(v / st) * st); };
+        auto kk = [](double v) { const double k = std::round(v / 100.0) / 10.0; return std::abs(k - std::round(k)) < 1e-9 ? juce::String((int) std::lround(k)) : juce::String(k, 1); };
+        if (a >= 1000.0) return kk(a) + juce::String::fromUTF8("\xe2\x80\x93") + kk(b) + " kHz";
+        if (b >= 1000.0) return juce::String(lo(a)) + " Hz" + juce::String::fromUTF8("\xe2\x80\x93") + kk(b) + " kHz";
+        return juce::String(lo(a)) + juce::String::fromUTF8("\xe2\x80\x93") + juce::String(lo(b)) + " Hz";
+    }
+    template <typename HeatFn> void drawMaskingLabels(juce::Graphics& g, HeatFn&& heatAt) {
+        const auto p = P(); const auto& pl = pal();
+        struct Z { int a, b; float peak; };
+        std::vector<Z> zs; int start = -1; float pk = 0.0f;
+        for (int i = 0; i <= cols; ++i) {
+            const float h = i < cols && colF[(size_t) i] <= 20000.0 ? heatAt(colF[(size_t) i]) : 0.0f;
+            if (h > 0.33f) { if (start < 0) { start = i; pk = 0.0f; } pk = std::max(pk, h); }
+            else if (start >= 0) { if (i - start >= 6) zs.push_back({ start, i - 1, pk }); start = -1; }
+        }
+        std::sort(zs.begin(), zs.end(), [](const Z& x, const Z& y) { return x.peak > y.peak; });
+        std::vector<juce::Rectangle<float>> used; int shown = 0;
+        const float yb = p.getBottom() - 10.0f; const auto font = uiSemi(10.0f); const auto txtCol = pl.coral.brighter(0.5f);
+        for (const auto& z : zs) {
+            if (shown >= 3) break;
+            const float x0 = p.getX() + (float) z.a * kStep, x1 = p.getX() + (float) z.b * kStep, xm = 0.5f * (x0 + x1);
+            const auto txt = maskHzText(colF[(size_t) z.a], colF[(size_t) z.b]);
+            const float tw = juce::GlyphArrangement::getStringWidth(font, txt) + 10.0f;
+            const auto box = juce::Rectangle<float>(xm - tw * 0.5f, yb - 22.0f, tw, 16.0f).withX(juce::jlimit(p.getX() + 2.0f, p.getRight() - tw - 2.0f, xm - tw * 0.5f));
+            bool clash = false; for (const auto& u : used) if (u.expanded(4.0f, 0.0f).intersects(box)) { clash = true; break; }
+            if (clash) continue;
+            used.push_back(box); ++shown;
+            g.setColour(juce::Colours::black.withAlpha(0.45f)); g.fillRoundedRectangle(box, 5.0f);
+            g.setColour(txtCol); g.setFont(font); g.drawText(txt, box, juce::Justification::centred, false);
+            g.setColour(pl.coral); juce::Path br; br.startNewSubPath(x0, yb - 4.0f); br.lineTo(x0, yb); br.lineTo(x1, yb); br.lineTo(x1, yb - 4.0f);
+            g.strokePath(br, juce::PathStrokeType(1.5f));
+        }
     }
     // wide plots: curves are smooth, every 2nd column is enough for strokes / ribbons (the last column is always included); this halves the cost of the CPU stroker
     template <typename F> static void forCols(int cols, F&& fn) { const int st = cols > 700 ? 2 : 1; for (int k = 0; k < cols; k += st) fn(k); if (st > 1 && ((cols - 1) % st) != 0) fn(cols - 1); }

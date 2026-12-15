@@ -579,7 +579,7 @@ private:
                         fidiu::PsychoacousticMaskingEngine::computePsychoacousticMasking256(primaryComb, workC, rawHeat, 0.68f);
                         const float hr = coef(kRiseTau[speed] * 1.4), hf = coef(kFallTau[speed] * 0.6);
                         for (size_t i = 0; i < kBins; ++i) workH[i] += (rawHeat[i] - workH[i]) * (rawHeat[i] > workH[i] ? hr : hf);
-                    } else for (size_t i = 0; i < kBins; ++i) { workH[i] *= 0.8f; if (workH[i] < 0.002f) workH[i] = 0; }
+                    } else { const float hold = (float) std::exp(-dtMs / 2500.0); for (size_t i = 0; i < kBins; ++i) { workH[i] *= hold; if (workH[i] < 0.002f) workH[i] = 0; } }   // own track silent (a kick between hits): the map is held and fades slowly (tau 2.5 s) instead of flickering with every hit
                 }
             }
             {

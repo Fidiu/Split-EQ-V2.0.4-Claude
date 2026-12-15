@@ -1180,3 +1180,11 @@ Decizii:
 - Linia punctată a peer-ului continuă orizontal peste 20 kHz (ultima valoare), nu mai cade vertical.
 - Dacă harta rămâne prea lată: alfa maxim mai mic, prag mai mare, centrul sigmoidei peerMasking mutat de la MSR -5 dB spre 0.
 - Backup: PlotComponent.h.before-masking.
+
+## Masking: linia peer independentă de kick, heat selectiv, etichete (IMPLEMENTAT 15.12.2026, ~21:35)
+- Cauza oscilației: curba punctată a peer-ului se actualiza în UI doar când pista proprie (kick) avea semnal; între lovituri cădea (24-170 dB/s). Acum `specP` urmează `snapData.hasPeer`.
+- Heat ținut între lovituri: cât pista proprie tace, harta scade lent (tau 2,5 s) în loc de ×0,8 per pas.
+- Heat selectiv (`computePsychoacousticMasking256`): smoothstep pe MSR (0 la -3 dB, 1 de la +9 dB), ciocnirea reciprocă doar 0,1 (era 0,34); intensitate `heat × 0,6` (era heat^1,5 × 0,55).
+- Etichete varianta A: până la 3 zone (heat > 0,33, ≥ 6 coloane), paranteză sub grafic + interval deasupra ("85-155 Hz", "2,4-3 kHz"); se omit cele care s-ar suprapune.
+- Help (EN+RO) menționează parantezele.
+- Backup-uri: *.before-maskfix (PlotComponent.h, SpectrumAnalyzer.h, InstanceRegistry.h).
