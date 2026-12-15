@@ -1145,3 +1145,9 @@ Decizii:
 
 ## 15.12.2026 17:40 - Linii subtiri mai subtiri (PlotComponent.h)
 - Curba statica subtire (cu dinamica activa): 1.0 -> 0.7 px (alpha 0.6 neschimbat). Linia punctata de Range: 1.2 -> 0.8 px (alpha 0.9). Linia groasa live neschimbata (2.0 px).
+
+## 15.12.2026 18:40 - Fereastra Stereo ramane deschisa (PluginEditor.cpp, PlotComponent.h)
+- `Editor::mouseDown`: cu fereastra Stereo deschisa (popKind 6), click pe nod (`plot->nodeAt`), pe bula nodului sau oriunde in inspector NU o inchide; se inchide la click pe butonul Stereo sau pe grafic in afara nodurilor (si ca inainte la bara de sus/jos).
+- `host.setDynCh`: cu Unlink activ, la click pe un nod Transient/Tonal `stereoCh` comuta pe stream-ul nodului (nod combinat: neschimbat; alegerea manuala ramane pana la urmatorul click pe nod).
+- Timer (la 4 tick-uri): cu fereastra Stereo deschisa se reancoreaza de butonul Stereo (popFx.setTarget) cand se muta layout-ul inspectorului (placa Dynamics).
+- Nou: `PlotComponent::nodeAt(pt)`.

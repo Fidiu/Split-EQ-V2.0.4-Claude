@@ -252,7 +252,10 @@ void FidiuSplitEQAudioProcessorEditor::build() {
     host.toast = [this](const juce::String& s) { toast(s); };
     host.hint = [this](const juce::String& s) { hintText = s; repaint(); };
     host.dynCh = [this] { return panelPtr ? panelPtr->dynCh : 1; };
-    host.setDynCh = [this](int c) { if (panelPtr) panelPtr->setStream(c); };
+    host.setDynCh = [this](int c) {
+        if (panelPtr) panelPtr->setStream(c);
+        if (panelPtr && plot && (c == 0 || c == 1) && plot->sel >= 0 && plot->sel < fidiu::kNumBands && !ps.b[(size_t) plot->sel].link.getBool()) panelPtr->stereoCh = c;   // Unlink: the Stereo window follows the clicked node's stream
+    };
     plot = std::make_unique<PlotComponent>(proc, ps, analyzer, scene, host);
     plot->setThemeIndex(fidiu::ui::sanitizeThemeIndex(proc.uiTheme.load()));
     root->addAndMakeVisible(*plot);
@@ -656,7 +659,13 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
         bDelta.setOn(ps.g.delta.getBool()); bbOut.setWarn(ps.g.delta.getBool()); { const auto sl = sourceLabel(); if (sl != lastSrcLabel) { lastSrcLabel = sl; layoutRoot(); bbSrc.repaint(); } }
         { const bool tOn = fidiu::GlobalTrackingBypassBus::state().load(); if (tOn != trackTipOn || trackTipLang != prefs().ro) { trackTipOn = tOn; trackTipLang = prefs().ro; bbTrack.setTooltip(tOn ? tr("Tracking Bypass: ON. Every instance is bypassed at once (level matched when Level Match is on). Click to switch off.", "Tracking Bypass: ACTIV. Toate instan\310\233ele sunt ocolite simultan (cu volum egalizat dac\304\203 Level Match e pornit). Click ca s\304\203 opre\310\231ti.") : tr("Tracking Bypass: off. Click to bypass every instance at once for 0 ms latency (level matched when Level Match is on).", "Tracking Bypass: oprit. Click ca s\304\203 ocole\310\231ti toate instan\310\233ele simultan, laten\310\233\304\203 0 ms (cu volum egalizat dac\304\203 Level Match e pornit).")); } } bbHF.setOn(ps.g.hf.getBool()); bbTrack.setOn(fidiu::GlobalTrackingBypassBus::state().load()); bbTrack.setWarn(bbTrack.isOn());
         bRO.setOn(prefs().ro); bEN.setOn(!prefs().ro); bbSrc.repaint(); bbAn.repaint(); bbGd.repaint(); bbOut.repaint(); bbInst.repaint(); pName.repaint(); bRange.repaint();
-        layoutPanel(); if (instOverlay) instOverlay->refresh(); { const auto pr = plot->plotRect(); meters->mapY = pr.getY(); meters->mapH = pr.getHeight(); }
+        layoutPanel();
+        if (pop && popKind == 6 && popAnchor && root && !popFx.isClosing()) {   // the Stereo window stays glued to its button when the inspector layout moves (Dynamics plate)
+            const auto ab = root->getLocalArea(popAnchor, popAnchor->getLocalBounds()); const int w = pop->getWidth(), h = pop->getHeight();
+            const int x = juce::jlimit(10, juce::jmax(10, rootW - w - 10), ab.getCentreX() - w / 2); int y = ab.getY() > rootH / 2 ? ab.getY() - h - 8 : ab.getBottom() + 8;
+            y = juce::jlimit(kTop + 4, rootH - kBottom - h - 4, y); popFx.setTarget({ x, y, w, h });
+        }
+        if (instOverlay) instOverlay->refresh(); { const auto pr = plot->plotRect(); meters->mapY = pr.getY(); meters->mapH = pr.getHeight(); }
         if (auto* s = dynamic_cast<SourcePop*>(pop.get())) s->refresh(); else if (auto* a = dynamic_cast<AnalyzerPop*>(pop.get())) a->refresh(); else if (auto* gd = dynamic_cast<GlobalDynPop*>(pop.get())) gd->refresh();
         else if (auto* o = dynamic_cast<OutputPop*>(pop.get())) o->refresh(); else if (auto* ov = dynamic_cast<OverviewPop*>(pop.get())) ov->refresh(); else if (auto* st = dynamic_cast<StereoPop*>(pop.get())) st->refresh(); else if (auto* mk = dynamic_cast<MaskPop*>(pop.get())) mk->refresh();
     }
@@ -760,6 +769,11 @@ void FidiuSplitEQAudioProcessorEditor::mouseDown(const juce::MouseEvent& e) {
     if (!pop || popKind == 1) return; auto* c = e.eventComponent;   // the Analyzer window ignores every outside click: only its own button closes it
     
     if (c == pop.get() || pop->isParentOf(c) || c == popAnchor || (popAnchor && popAnchor->isParentOf(c))) return;
+    if (popKind == 6) {   // the Stereo window stays open on nodes, on their bubble and anywhere in the inspector; it closes on its own button and on a click on the graph outside the nodes
+        if (panel && (c == panel.get() || panel->isParentOf(c))) return;
+        if (bubble && (c == bubble.get() || bubble->isParentOf(c))) return;
+        if (plot && (c == plot.get() || plot->isParentOf(c)) && plot->nodeAt(e.getEventRelativeTo(plot.get()).position)) return;
+    }
     closePop();
 }
 

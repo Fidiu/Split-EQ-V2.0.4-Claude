@@ -65,6 +65,7 @@ public:
         for (auto& h : handles()) { if (h.i != band) v.push_back({ h.x, h.y }); else if (std::hypot(h.x - own.x, h.y - own.y) > 3.0f) v.push_back({ h.x, h.y }); }
         return v;
     }
+    bool nodeAt(juce::Point<float> pt) const { return hit(pt).valid(); }   // a node (any stream) under the point: the Stereo window stays open on such a click
     bool bandCombined(int band) const { const auto& b = bv[(size_t) juce::jlimit(0, kNumBands - 1, band)]; return hasGain(b.type) && combinedBV(b); }   // the single (yellow) node that moves Transient and Tonal together
     int bubbleCandidate() const {                                    // band whose node is within ~44 px of the cursor
         if (!hover.inside || (grab.on && grab.hov >= 0) || sketch.on) return -1; int best = -1; float bd = 44.0f;
