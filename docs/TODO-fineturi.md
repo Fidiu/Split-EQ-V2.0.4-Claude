@@ -1111,3 +1111,10 @@ Decizii:
 
 ## 15.12 08:55 - Curba dinamica live limitata la ±30
 - PlotComponent.h computeCurves: gain-ul curbei live = clamp(g + gr, -30, 30) (la fel pentru tipurile fara gain), ca varful sa nu mai treaca de sagetile Range si sa nu iasa din grafic la expansiune. Backup: /home/claude/_snapshots/PlotComponent.h.before-live30.
+
+## 15.12 09:05 - NOTAT (neverificat): latimea benzii dinamice de pe grafic la capete
+- De verificat cat de lata trebuie sa fie banda dinamica (panglica dintre curba statica si cea live, drawRibbon in PlotComponent.h ~874) la capetele ei (spre frecventele mai joase / mai inalte de nod), comparat cu Pro-Q 4. Nu s-a modificat nimic.
+
+## 15.12.2026 11:30 - Inel Dynamic Range ca in Pro-Q 4 (DynWidgets.h)
+- Cu Range != 0: pe partea semnului range-ului, rosu stins cu gradient (deschis langa gain, se stinge spre +-135 grade); pe partea opusa aproape negru; segmentul rosu viu gain->gain+range ramane; linie subtire de separare la capatul range-ului; GR devine galben-chihlimbar (0xfff6ba1e).
+- Fara Range / Dynamics oprit: inel gri ca inainte (dynamics oprit = 45% alpha).

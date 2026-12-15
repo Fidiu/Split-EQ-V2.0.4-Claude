@@ -67,7 +67,13 @@ public:
         const float dimA = dynOn ? 1.0f : 0.45f;
         if (hasRange) {
             const float sgn = rngV < 0.0f ? -1.0f : 1.0f;
-            g.setColour(juce::Colour(0xff5c1e2c).withAlpha(0.9f * dimA)); g.strokePath(arcPath(rm, gAng, sgn * end), stB(rw));
+            g.setColour(juce::Colour(p.light ? 0xff2a2230 : 0xff10101a).withAlpha((p.light ? 0.35f : 0.95f) * dimA)); g.strokePath(arcPath(rm, gAng, -sgn * end), stB(rw));
+            { const int m = 36; const float full = sgn * end - gAng;   // dim red on the side of the range sign: brightest at the gain angle, fading towards the limit
+              for (int i = 0; i < m; ++i) {
+                  const float t0 = (float) i / (float) m, t1 = (float) (i + 1) / (float) m;
+                  g.setColour(juce::Colour(0xff602a3a).interpolatedWith(juce::Colour(0xff2c1c28), t0).withAlpha(dimA));
+                  g.strokePath(arcPath(rm, gAng + full * t0, gAng + full * t1 + (t1 < 1.0f ? 0.012f * sgn : 0.0f)), stB(rw));
+              } }
             const float span = tAng - gAng; const float sg2 = span < 0.0f ? -1.0f : 1.0f;
             const auto cDull = juce::Colour(0xff7a2a3a), cHot = juce::Colour(0xffee2234); const int n = 28;
             if (std::abs(span) > 0.002f) for (int i = 0; i < n; ++i) {
@@ -75,11 +81,12 @@ public:
                 g.setColour(cDull.interpolatedWith(cHot, t1).withAlpha(dimA));
                 g.strokePath(arcPath(rm, gAng + span * t0, gAng + span * t1 + (t1 < 1.0f ? 0.012f * sg2 : 0.0f)), stB(rw));
             }
+            if (std::abs(span) > 0.002f) { g.setColour(juce::Colour(0xff968c96).withAlpha(0.8f * dimA)); g.drawLine(cx + (rm - rw * 0.5f) * std::sin(tAng), cy - (rm - rw * 0.5f) * std::cos(tAng), cx + (rm + rw * 0.5f) * std::sin(tAng), cy - (rm + rw * 0.5f) * std::cos(tAng), 0.8f); }
         }
-        {   // gain-reduction: orange, from the gain angle (left = reduction, same scale as the ring: 30 dB = 135 degrees), 7 px, sitting on the knob face
+        {   // gain-reduction: amber, from the gain angle (left = reduction, same scale as the ring: 30 dB = 135 degrees), 7 px, sitting on the knob face
             const float gr = (dynOn && cfg.grFn) ? cfg.grFn() : 0.0f;
             const float ang = juce::degreesToRadians(juce::jlimit(-30.0f, 30.0f, gr) / 30.0f * 135.0f);
-            if (std::abs(ang) > 0.01f) { g.setColour(juce::Colour(0xffff8a1f)); g.strokePath(arcPath(kFace + 3.5f, gAng, juce::jlimit(start, end, gAng + ang)), stB(7.0f)); }
+            if (std::abs(ang) > 0.01f) { g.setColour(juce::Colour(0xfff6ba1e)); g.strokePath(arcPath(kFace + 3.5f, gAng, juce::jlimit(start, end, gAng + ang)), stB(7.0f)); }
         }
         {   // "<|>" range handle: sits on the ring at the gain angle and turns with it
             g.saveState(); g.addTransform(juce::AffineTransform::rotation(gAng, cx, cy));
