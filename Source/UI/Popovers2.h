@@ -424,7 +424,12 @@ public:
         filter.onTextChange = [this] { refresh(); }; addAndMakeVisible(filter); close.setButtonText(juce::String::fromUTF8("\342\234\225")); addAndMakeVisible(close);
     }
     std::function<void()> onClose; static constexpr int kH = 210;
-    void refresh() { peers = fidiu::InstanceRegistry::getInstance().getPeerInstances(proc.getInstanceId()); const auto q = filter.getText().toLowerCase(); peers.erase(std::remove_if(peers.begin(), peers.end(), [&](auto& p) { return q.isNotEmpty() && !p.displayName.toLowerCase().contains(q); }), peers.end()); repaint(); }
+    void refresh() {
+        peers = fidiu::InstanceRegistry::getInstance().getPeerInstances(proc.getInstanceId()); const auto q = filter.getText().toLowerCase();
+        peers.erase(std::remove_if(peers.begin(), peers.end(), [&](auto& p) { return q.isNotEmpty() && !p.displayName.toLowerCase().contains(q); }), peers.end());
+        me.id = proc.getInstanceId(); me.displayName = proc.getInstanceDisplayName(); me.trackColour = fidiu::InstanceRegistry::getInstance().getTrackColourForId(me.id);
+        meShown = q.isEmpty() || me.displayName.toLowerCase().contains(q); repaint();
+    }
     juce::Rectangle<int> switchRect() const { return { getWidth() - 14 - 28 - 8 - 180 - 14 - 46, 10, 46, 24 }; }
     void resized() override { close.setBounds(getWidth() - 14 - 28, 10, 28, 24); filter.setBounds(getWidth() - 14 - 28 - 8 - 180, 10, 180, 24); close.onClick = [this] { if (onClose) onClose(); }; }
     void paint(juce::Graphics& g) override {
@@ -444,12 +449,19 @@ public:
         }
         g.setColour(pal().green); g.setFont(mono(11.0f)); g.drawText(juce::String((int) peers.size() + 1) + " " + tr("open", "deschise"), juce::Rectangle<int>(150, 12, 90, 18), juce::Justification::centredLeft);
         const int cw = 196, ch = 34; int x = 14, y = 46; const auto sel = proc.getSelectedMaskingPeerId();
-        for (auto& p : peers) {
-            auto r = juce::Rectangle<float>((float) x, (float) y, (float) cw - 6, (float) ch - 4); const bool s = p.id == sel;
-            g.setColour(juce::Colours::black.withAlpha(0.25f)); g.fillRoundedRectangle(r, 7.0f); g.setColour(s ? (ps.g.maskingOn.getBool() ? pal().violet : pal().green) : pal().line2); g.drawRoundedRectangle(r, 7.0f, 1.0f);
-            g.setColour(pal().text); g.setFont(uiSemi(11.5f)); g.drawText(p.displayName, r.reduced(10, 0), juce::Justification::centredLeft, true);
+        auto drawCard = [&](const fidiu::PeerInstanceInfo& p, bool isMe) {
+            auto r = juce::Rectangle<float>((float) x, (float) y, (float) cw - 6, (float) ch - 4); const bool s = !isMe && p.id == sel; const bool on = ps.g.maskingOn.getBool();
+            g.setColour(juce::Colours::black.withAlpha(0.25f)); g.fillRoundedRectangle(r, 7.0f);
+            if (isMe) { g.setColour(pal().green.withAlpha(0.10f)); g.fillRoundedRectangle(r, 7.0f); }
+            else if (s) { g.setColour(pal().violet.withAlpha(on ? 0.14f : 0.07f)); g.fillRoundedRectangle(r, 7.0f); }
+            g.setColour(isMe ? pal().green : s ? pal().violet.withAlpha(on ? 1.0f : 0.5f) : pal().line2); g.drawRoundedRectangle(r, 7.0f, (isMe || s) ? 1.5f : 1.0f);
+            const auto dot = juce::Rectangle<float>(r.getX() + 10.0f, r.getCentreY() - 4.0f, 8.0f, 8.0f);
+            if (p.trackColour != 0) { g.setColour(juce::Colour(p.trackColour)); g.fillEllipse(dot); } else { g.setColour(pal().text3.withAlpha(0.6f)); g.drawEllipse(dot.reduced(0.5f), 1.0f); }
+            g.setColour(pal().text); g.setFont(uiSemi(11.5f)); g.drawText(p.displayName, r.withTrimmedLeft(24).withTrimmedRight(6), juce::Justification::centredLeft, true);
             x += cw; if (x + cw > getWidth()) { x = 14; y += ch; }
-        }
+        };
+        if (meShown) drawCard(me, true);
+        for (auto& p : peers) drawCard(p, false);
         if (peers.empty()) { g.setColour(pal().text3); g.setFont(ui(12.0f)); g.drawText(tr("No other Split EQ instance found in this session.", "Nicio alt\304\203 instan\310\233\304\203 Split EQ \303\256n aceast\304\203 sesiune."), juce::Rectangle<int>(14, 60, getWidth() - 28, 24), juce::Justification::centredLeft); }
     }
     void mouseDown(const juce::MouseEvent& e) override {
@@ -458,6 +470,10 @@ public:
             ps.g.maskingOn.toggle(); if (ps.g.maskingOn.getBool()) { prefs().anSC = true; prefs().save(); } if (onChanged) onChanged(); repaint(); return;
         }
         const int cw = 196, ch = 34; int x = 14, y = 46;
+        if (meShown) {   // this track's own card: always shown, nothing to pick (a track is not compared with itself)
+            if (juce::Rectangle<int>(x, y, cw - 6, ch - 4).contains(e.getPosition())) return;
+            x += cw; if (x + cw > getWidth()) { x = 14; y += ch; }
+        }
         for (auto& p : peers) {
             if (juce::Rectangle<int>(x, y, cw - 6, ch - 4).contains(e.getPosition())) {
                 if (e.mods.isRightButtonDown() || e.getNumberOfClicks() > 1) fidiu::InstanceRegistry::getInstance().openInstanceEditor(p.id);
@@ -466,7 +482,7 @@ public:
             x += cw; if (x + cw > getWidth()) { x = 14; y += ch; } }
     }
 private:
-    FidiuSplitEQAudioProcessor& proc; ParamSet& ps; std::function<void()> onChanged; juce::TextEditor filter; FButton close{ "", FButton::Icon }; std::vector<fidiu::PeerInstanceInfo> peers;
+    FidiuSplitEQAudioProcessor& proc; ParamSet& ps; std::function<void()> onChanged; juce::TextEditor filter; FButton close{ "", FButton::Icon }; std::vector<fidiu::PeerInstanceInfo> peers; fidiu::PeerInstanceInfo me; bool meShown = true;
 };
 
 // ------------------------------------------------------------------------------------------------

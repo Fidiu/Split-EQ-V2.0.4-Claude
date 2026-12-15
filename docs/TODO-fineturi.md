@@ -1154,3 +1154,19 @@ Decizii:
 
 ## 15.12.2026 18:55 - Fereastra Stereo la Spectrum Grab (PluginEditor.cpp)
 - Ca inspectorul: cu `plot->grabOn()` fereastra Stereo (popKind 6) dispare cu fade 380 ms (nu se distruge) si revine dupa ce Grab-ul se termina (fade normal 90 ms); cat e ascunsa, click-urile (press-ul pe un varf) nu o inchid.
+
+## 15.12.2026 19:50 - Masking: fade vertical + extindere peste 20 kHz (NOTAT, NEIMPLEMENTAT)
+- Observatie: harta (barele coral, `PlotComponent::drawMasking` ~l.856) are opacitate constanta pe verticala (heat*0.5) si se opreste la 20 kHz: motorul calculeaza doar 10 Hz-20 kHz, iar `sampleBins` tine ultimul bin; linia punctata a perechii (dP) cade vertical la 20 kHz desi graficul merge pana la 30 kHz.
+- Plan agreat (mockup mockup-masking.png, aprobat ca directie, asteptam "Implementeaza"):
+  1. Vertical: plin de la baza graficului pana la linia de 0 dB EQ, apoi fade liniar spre 0 la marginea de sus a GRAFICULUI (nu a ferestrei: ar necesita strat separat).
+  2. Intensitate `heat^1.5 * 0.5` (taie valorile mici; tine varfurile). Implementare ieftina: imagine de 1 rand cu heat pe coloane, desenata in ~24 de felii orizontale cu opacitate descrescatoare.
+  3. Linia punctata a perechii continua orizontal peste 20 kHz (ultima valoare) pana la marginea din dreapta, fara caderea verticala.
+  4. Barele ajung peste 20 kHz cu maximul ultimilor ~5% din bini (daca apare masking la HF).
+- Vechea nota "harta prea intensa" (alpha max 0.3, prag 0.35, curba ^1.5; sigmoid peerMasking din MSR -5 dB spre 0) ramane valabila daca dupa test e inca prea lata.
+
+## Fereastra peer + card Master în Instance List (15.12.2026, ~20:15)
+- Registru: culoarea pistei gazdă (`updateTrackColour` / `getTrackColourForId`, `PeerInstanceInfo::trackColour`), citită din `updateTrackProperties` (`properties.colour`; 0 = gazda nu o trimite).
+- `PeerEditorWindow` (PluginProcessor.cpp): bară de titlu proprie (26 px) în culoarea pistei (text alb/negru după luminozitate), drag + X; deasupra (`setAlwaysOnTop`), fără buton în taskbar (`windowAppearsOnTaskbar` scos). Fără culoare de la gazdă: bară gri-închis neutră.
+- Instance List: card pentru instanța curentă (primul, contur verde, fundal verde slab, nu se poate alege), peer-ul ales cu contur violet (+fundal slab; cu masking oprit, violet 50 %), bulină în culoarea pistei pe fiecare card.
+- De verificat în FL: dacă FL trimite culoarea pistei; dacă dispare a doua iconiță din taskbar; redimensionarea ferestrei peer.
+- Backup-uri: PluginProcessor.cpp.before-peerwin, InstanceRegistry.h.before-peerwin, Popovers2.h.before-peerwin.

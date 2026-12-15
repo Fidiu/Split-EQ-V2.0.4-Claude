@@ -199,6 +199,7 @@ struct PeerInstanceInfo {
     int instanceNumber = 1;
     juce::String trackName;
     juce::String displayName;
+    juce::uint32 trackColour = 0;   // ARGB of the host mixer track, 0 = the host did not report one
 };
 
 /**
@@ -330,6 +331,26 @@ public:
         }
     }
 
+    void updateTrackColour(uint64_t id, juce::uint32 argb) {
+        std::lock_guard<std::mutex> lock(mutex);
+        for (auto& e : entries) {
+            if (e->id == id) {
+                if (e->trackColour != argb) {
+                    e->trackColour = argb;
+                    generation.fetch_add(1, std::memory_order_release);
+                }
+                break;
+            }
+        }
+    }
+
+    juce::uint32 getTrackColourForId(uint64_t id) const {
+        std::lock_guard<std::mutex> lock(mutex);
+        for (const auto& e : entries)
+            if (e->id == id) return e->trackColour;
+        return 0;
+    }
+
     static juce::String formatDisplayName(const juce::String& trackName, int instanceNumber) {
         const auto trimmed = trackName.trim();
         if (trimmed.isNotEmpty()) {
@@ -354,6 +375,7 @@ public:
             info.instanceNumber = e->instanceNumber;
             info.trackName = e->trackName;
             info.displayName = formatDisplayName(e->trackName, e->instanceNumber);
+            info.trackColour = e->trackColour;
             result.push_back(std::move(info));
         }
         return result;
@@ -664,6 +686,7 @@ private:
         uint64_t id = 0;
         int instanceNumber = 1;
         juce::String trackName;
+        juce::uint32 trackColour = 0;
         std::shared_ptr<SharedPeerAudioBuffer> audioBuffer;
         std::shared_ptr<std::atomic<bool>> alive;
         OpenEditorFn openEditor;

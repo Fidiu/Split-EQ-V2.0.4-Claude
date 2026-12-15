@@ -54,23 +54,106 @@ inline uint64_t hexToUint64(const juce::String& hex) noexcept {
     }
     return out;
 }
+// Title bar of the floating peer window: own bar in the colour of the host mixer track (when the host reports it), drag + close.
+class PeerTitleBar : public juce::Component {
+public:
+    static constexpr int kH = 26;
+    std::function<void()> onClose;
+    void setWindow(juce::Component* w) { win = w; }
+    void setTrack(const juce::String& t, juce::uint32 argb) {
+        if (t != title || argb != colour) { title = t; colour = argb; repaint(); }
+    }
+    void paint(juce::Graphics& g) override {
+        const auto bg = colour != 0 ? juce::Colour(colour).withAlpha(1.0f) : juce::Colour(0xff2a2a31);
+        g.fillAll(bg);
+        const auto fg = bg.getPerceivedBrightness() > 0.62f ? juce::Colour(0xff101014) : juce::Colours::white;
+        g.setColour(fg);
+        g.setFont(fidiu::ui::uiSemi(12.5f));
+        g.drawText(title, getLocalBounds().withTrimmedLeft(12).withTrimmedRight(kH + 6), juce::Justification::centredLeft, true);
+        const auto cb = closeRect().toFloat();
+        if (overClose) { g.setColour(fg.withAlpha(0.22f)); g.fillRoundedRectangle(cb.reduced(2.0f), 4.0f); }
+        g.setColour(fg);
+        const auto c = cb.getCentre();
+        g.drawLine(c.x - 5.0f, c.y - 5.0f, c.x + 5.0f, c.y + 5.0f, 1.6f);
+        g.drawLine(c.x - 5.0f, c.y + 5.0f, c.x + 5.0f, c.y - 5.0f, 1.6f);
+    }
+    void mouseMove(const juce::MouseEvent& e) override { setOver(closeRect().contains(e.getPosition())); }
+    void mouseExit(const juce::MouseEvent&) override { setOver(false); }
+    void mouseDown(const juce::MouseEvent& e) override {
+        closeDown = closeRect().contains(e.getPosition());
+        if (!closeDown && win != nullptr) dragger.startDraggingComponent(win, e);
+    }
+    void mouseDrag(const juce::MouseEvent& e) override {
+        if (!closeDown && win != nullptr) dragger.dragComponent(win, e, nullptr);
+    }
+    void mouseUp(const juce::MouseEvent& e) override {
+        if (closeDown && closeRect().contains(e.getPosition()) && onClose) { auto cb = onClose; cb(); }
+        closeDown = false;
+    }
+private:
+    juce::Rectangle<int> closeRect() const { return { getWidth() - kH - 2, 0, kH, kH }; }
+    void setOver(bool o) { if (o != overClose) { overClose = o; repaint(); } }
+    juce::Component* win = nullptr;
+    juce::ComponentDragger dragger;
+    juce::String title;
+    juce::uint32 colour = 0;
+    bool overClose = false, closeDown = false;
+};
+
+// Content of the peer window: title bar + the editor underneath; follows the editor when it resizes itself.
+class PeerContent : public juce::Component, private juce::ComponentListener {
+public:
+    explicit PeerContent(FidiuSplitEQAudioProcessor& p) : ed(new FidiuSplitEQAudioProcessorEditor(p)) {
+        addAndMakeVisible(bar);
+        addAndMakeVisible(*ed);
+        ed->addComponentListener(this);
+        setSize(ed->getWidth(), ed->getHeight() + PeerTitleBar::kH);
+    }
+    ~PeerContent() override { ed->removeComponentListener(this); }
+    void resized() override {
+        bar.setBounds(0, 0, getWidth(), PeerTitleBar::kH);
+        ed->setBounds(0, PeerTitleBar::kH, getWidth(), getHeight() - PeerTitleBar::kH);
+    }
+    PeerTitleBar bar;
+    std::unique_ptr<FidiuSplitEQAudioProcessorEditor> ed;
+private:
+    void componentMovedOrResized(juce::Component& c, bool, bool wasResized) override {
+        if (&c != ed.get() || !wasResized) return;
+        const int w = ed->getWidth(), h = ed->getHeight() + PeerTitleBar::kH;
+        if (w != getWidth() || h != getHeight()) setSize(w, h);
+    }
+};
+
 class PeerEditorWindow : public juce::DocumentWindow {
 public:
     PeerEditorWindow(FidiuSplitEQAudioProcessor& proc, const juce::String& title)
-        : juce::DocumentWindow(title, juce::Colour(0xff141416), juce::DocumentWindow::closeButton),
+        : juce::DocumentWindow(title, juce::Colour(0xff141416), 0, false),
           owner(proc),
           ownerAlive(proc.getAliveToken())
     {
-        setUsingNativeTitleBar(true);
+        setUsingNativeTitleBar(false);
+        setTitleBarHeight(0);
         setOpaque(true);
-        auto* ed = new FidiuSplitEQAudioProcessorEditor(owner);
-        setContentOwned(ed, true);
+        content = new PeerContent(owner);
+        content->bar.setWindow(this);
+        content->bar.onClose = [this] { closeButtonPressed(); };
+        content->bar.setTrack(title, fidiu::InstanceRegistry::getInstance().getTrackColourForId(owner.getInstanceId()));
+        setContentOwned(content, true);
         setResizable(true, false);
+        if (auto* c = content->ed->getConstrainer())
+            setResizeLimits(c->getMinimumWidth(), c->getMinimumHeight() + PeerTitleBar::kH, c->getMaximumWidth(), c->getMaximumHeight() + PeerTitleBar::kH);
+        juce::Component::addToDesktop(getDesktopWindowStyleFlags());
         const int stagger = ((proc.getInstanceNumber() - 1) % 4) * 28;
         centreWithSize(getWidth(), getHeight());
         setTopLeftPosition(getX() + stagger, getY() + stagger);
         setVisible(true);
+        setAlwaysOnTop(true);
         toFront(true);
+    }
+
+    void setTrack(const juce::String& title, juce::uint32 argb) {
+        setName(title);
+        if (content != nullptr) content->bar.setTrack(title, argb);
     }
 
     void closeButtonPressed() override {
@@ -85,10 +168,20 @@ public:
         }
     }
 
+protected:
+    int getDesktopWindowStyleFlags() const override {
+        return juce::DocumentWindow::getDesktopWindowStyleFlags() & ~juce::ComponentPeer::windowAppearsOnTaskbar;   // no second taskbar button
+    }
+
 private:
     FidiuSplitEQAudioProcessor& owner;
     std::shared_ptr<std::atomic<bool>> ownerAlive;
+    PeerContent* content = nullptr;
 };
+
+static void refreshPeerWindow(juce::DocumentWindow* w, const juce::String& title, juce::uint32 argb) {
+    if (w != nullptr) static_cast<PeerEditorWindow*>(w)->setTrack(title, argb);
+}
 } // namespace
 
 // Dynamic Range became signed (-30..+30 dB: negative = compression, positive = expansion; the Compress / Expand pills and Ceiling were removed).
@@ -213,15 +306,13 @@ void FidiuSplitEQAudioProcessor::updateTrackProperties(const TrackProperties& pr
         hostTrackName = name;
     }
     fidiu::InstanceRegistry::getInstance().updateTrackName(instanceId, name);
+    fidiu::InstanceRegistry::getInstance().updateTrackColour(instanceId, properties.colour.has_value() ? properties.colour->withAlpha(1.0f).getARGB() : 0u);
     if (juce::MessageManager::getInstanceWithoutCreating() != nullptr) {
         const auto title = "Fidiu " + getInstanceDisplayName();
         auto alive = aliveToken;
         juce::MessageManager::callAsync([this, title, alive = std::move(alive)] {
-            if (alive && alive->load(std::memory_order_acquire) && peerFloatingWindow != nullptr) {
-                if (peerFloatingWindow->getName() != title) {
-                    peerFloatingWindow->setName(title);
-                }
-            }
+            if (alive && alive->load(std::memory_order_acquire) && peerFloatingWindow != nullptr)
+                refreshPeerWindow(peerFloatingWindow.get(), title, fidiu::InstanceRegistry::getInstance().getTrackColourForId(instanceId));
         });
     }
 }
@@ -259,9 +350,7 @@ void FidiuSplitEQAudioProcessor::focusOrOpenEditorWindow() {
     }
     const auto title = "Fidiu " + getInstanceDisplayName();
     if (peerFloatingWindow != nullptr) {
-        if (peerFloatingWindow->getName() != title) {
-            peerFloatingWindow->setName(title);
-        }
+        refreshPeerWindow(peerFloatingWindow.get(), title, fidiu::InstanceRegistry::getInstance().getTrackColourForId(instanceId));
         if (!peerFloatingWindow->isVisible()) {
             peerFloatingWindow->setVisible(true);
         }
