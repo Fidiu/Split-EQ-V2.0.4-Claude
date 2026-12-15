@@ -1136,3 +1136,9 @@ Decizii:
 ## 15.12.2026 12:50 - Varianta 1: linie live doar pe banda selectata (PlotComponent.h)
 - Benzile neselectate: fara linie live (activitatea o arata arcul din jurul nodului). Banda selectata: `drawRangeBand` + `drawBandLive` = curba live PROPRIE a benzii (nu suma tuturor), deschisa 2.2 px cu halou, cu alpha care scade spre 0 unde nu difera de statica (<0.8 dB), fara linie plata pe tot graficul.
 - Combinat = bandColour (stream Transient), separate = culorile Transient/Tonal. `drawLiveLine`/`drawRibbon` raman in cod, nefolosite.
+
+## 15.12.2026 13:20 - Curba groasa = raspuns live; statica subtire; punctata in culoarea benzii (PlotComponent.h)
+- Cu dinamica activa pe orice banda: curba principala groasa (strokeSplit/strokeCurve) deseneaza `liveFullT/liveFullN` (raspunsul live total pe stream = dinamica fiecarei benzi + a celor combinate); curba statica (curT/curN) se deseneaza subtire (1 px, alpha 0.6, fara glow) dedesubt; nodurile raman pe valoarea benzii.
+- Banda selectata, Range != 0: linie punctata subtire (1.2 px) in `bandColour` prin marcajele de Range = curba statica totala + (banda la gain+range - banda statica); Transient/combinat = liniute 5/4, Tonal = puncte 1.4/3.6; Dynamics oprit = 45%.
+- Eliminate din paint: banda colorata de Range si linia live proprie (varianta 1 de la 12:50); `drawRangeBand`/`drawBandLive`/`drawLiveLine` raman in cod, nefolosite.
+- Neconfirmat de utilizator: banda colorata discreta (alpha ~0.15) - implementat FARA ea (doar linii).

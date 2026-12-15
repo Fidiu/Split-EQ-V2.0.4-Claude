@@ -284,17 +284,20 @@ public:
         const float bp = bypass ? 0.25f : 1.0f;
         {
         fidiu::ui::pp::Scope _sm(fidiu::ui::pp::SecMain);
-        if (pr.showN && pr.showT) strokeSplit(g, pl, bp * dimAll, bypass);   // one main curve that splits into Transient / Tonal only where the shape lives
-        else if (pr.showN) strokeCurve(g, curN, tonalColour(pl), 1.7f, bp * dimAll, bypass, !bypass, 0.06f);
-        else if (pr.showT) strokeCurve(g, curT, transColour(pl), 1.7f, bp * dimAll, bypass, !bypass, 0.07f);
+        // With dynamics active the THICK curve is the live response (it oscillates between the nodes and the Range markers); the static curve becomes a thin line under it and the nodes sit on that thin line
+        bool dynActive = false; for (auto& b : bv) if (b.on && (b.dTon || b.dNon)) { dynActive = true; break; }
+        const auto& mT = dynActive ? liveFullT : curT; const auto& mN = dynActive ? liveFullN : curN;
+        if (dynActive && !bypass && !pr.reducedAnim) {
+            if (pr.showN && pr.showT) strokeSplit(g, pl, bp * dimAll * 0.6f, false, curT, curN, 1.0f, false);
+            else if (pr.showN) strokeCurve(g, curN, tonalColour(pl), 1.0f, bp * dimAll * 0.6f, false, false);
+            else if (pr.showT) strokeCurve(g, curT, transColour(pl), 1.0f, bp * dimAll * 0.6f, false, false);
         }
-        // Dynamic Range band + live line: ONLY for the selected band (no live line on the other bands, their node ring shows the activity);
-        // the live line is the band's own curve (not the sum of all bands), so it always sits inside its own Range band
-        if (!bypass && !pr.reducedAnim && sel >= 0 && sel < kNumBands && isMulti(sel) && bv[(size_t) sel].on) {
-            fidiu::ui::pp::Scope _sr(fidiu::ui::pp::SecRib);
-            drawRangeBand(g, sel, pl, dimAll);
-            drawBandLive(g, sel, pl, dimAll);
+        if (pr.showN && pr.showT) strokeSplit(g, pl, bp * dimAll, bypass, mT, mN);   // one main curve that splits into Transient / Tonal only where the shape lives
+        else if (pr.showN) strokeCurve(g, mN, tonalColour(pl), 1.7f, bp * dimAll, bypass, !bypass, 0.06f);
+        else if (pr.showT) strokeCurve(g, mT, transColour(pl), 1.7f, bp * dimAll, bypass, !bypass, 0.07f);
         }
+        // Dynamic Range of the selected band: a thin dotted line in the band colour through the Range markers (Transient / combined = dashes, Tonal = dots); only the thick curve moves
+        if (!bypass && !pr.reducedAnim && sel >= 0 && sel < kNumBands && isMulti(sel) && bv[(size_t) sel].on) { fidiu::ui::pp::Scope _sr(fidiu::ui::pp::SecRib); drawRangeDots(g, sel, pl, dimAll); }
         }
         g.setOpacity(1.0f);
         drawPreview(g);
@@ -497,7 +500,7 @@ private:
     std::array<BV, kNumBands> bv;
     SpectrumAnalyzer::Snapshot snapData;
     std::array<double, kNumBands> smGrT{}, smGrN{}; double smGrMs = 0.0;   // gain reduction smoothed for display: ~15 ms attack, ~70 ms release
-    int cols = 2; std::vector<double> colF; std::vector<float> tiltA, specT, specN, specP, specPre, specPost, specPeak, dPeak, dPre, dT, dN, dO, dP, curT, curN, liveT, liveN, liveC;
+    int cols = 2; std::vector<double> colF; std::vector<float> tiltA, specT, specN, specP, specPre, specPost, specPeak, dPeak, dPre, dT, dN, dO, dP, curT, curN, liveT, liveN, liveC, liveFullT, liveFullN;
     static constexpr double kViewMaxHz = 30000.0;   // the plot reaches 30 kHz like Pro-Q 4 (no labels / grid / spectrum above 20 kHz); parameters and nodes stay within 10 Hz - 20 kHz
     double VF0 = 10.0, VF1 = kViewMaxHz, LR = std::log(kViewMaxHz / 10.0);
     float curRange = 6.0f;
@@ -568,7 +571,7 @@ private:
     void allocCols() {
         const auto p = P(); cols = std::max(2, (int) std::floor(p.getWidth() / kStep) + 1);
         for (auto* v : { &specT, &specN, &specP, &specPre, &specPost, &specPeak, &dPeak, &dPre, &dT, &dN, &dO, &dP }) v->assign((size_t) cols, -100.0f);
-        for (auto* v : { &curT, &curN, &liveT, &liveN, &liveC }) v->assign((size_t) cols, 0.0f);
+        for (auto* v : { &curT, &curN, &liveT, &liveN, &liveC, &liveFullT, &liveFullN }) v->assign((size_t) cols, 0.0f);
         calcColF();
     }
     void calcColF() {
@@ -708,6 +711,7 @@ private:
         for (int i = 0; i < cols; ++i) {
             const size_t k = (size_t) i;
             liveT[k] += curT[k]; liveN[k] += curN[k]; liveC[k] += curT[k];
+            liveFullT[k] = liveT[k] + (liveC[k] - curT[k]); liveFullN[k] = liveN[k] + (liveC[k] - curT[k]);   // full live response per stream: every band's own dynamics + the combined bands' (carried by the Transient set)
             const float t = specT[k] + tiltA[k], n = specN[k] + tiltA[k];     // raw (un-expanded) levels: the Post sum must be formed before the floor expansion
             dT[k] = softFloor(t); dN[k] = softFloor(n);
             const double pT = sT ? std::pow(10.0, (t + curT[k]) / 10.0) : 0.0, pN = sN ? std::pow(10.0, (n + curN[k]) / 10.0) : 0.0;
@@ -873,6 +877,29 @@ private:
         if (halo) { g.setColour(c.withAlpha(0.22f * alpha)); g.strokePath(line, juce::PathStrokeType(w + 2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
         g.setColour(c.withAlpha(0.95f * alpha)); g.strokePath(line, juce::PathStrokeType(w, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
+    void drawRangeDots(juce::Graphics& g, int i, const Palette&, float alpha) {
+        const auto& b = bv[(size_t) i]; if (!hasGain(b.type) || isCut(b.type)) return;
+        const bool hf = hfAnalog(); const double srate = sr(); const auto p = P();
+        const bool comb = combinedBV(b) && prefs().showT && prefs().showN;
+        const auto col = bandColour(i);
+        for (int s = 0; s < 2; ++s) {
+            if (comb && s == 1) break;
+            if ((s == 0 && !prefs().showT) || (s == 1 && !prefs().showN)) continue;
+            const bool on = s == 0 ? b.dTon : b.dNon; const double rng = s == 0 ? b.rngT : b.rngN, g0 = s == 0 ? b.tG : b.nG;
+            if (std::abs(rng) < 0.05) continue;
+            const auto& cur = s == 0 ? curT : curN; const auto& st = bandCurve(i, s, b, hf, srate);
+            const double gt = std::clamp(g0 + rng, -30.0, 30.0);
+            SPath path;
+            forCols(cols, [&](int k) {
+                const double rc = eq::magDb(b.type, b.freq, b.q, gt, b.slope, colF[(size_t) k], hf, srate);
+                pLine(path, p.getX() + (float) k * kStep, yOf(std::clamp((double) cur[(size_t) k] + (rc - (double) st[(size_t) k]), -curRange * 8.0, curRange * 8.0)));
+            });
+            if (!path.started) continue;
+            juce::Path dash; const float dl[2] = { s == 1 && !comb ? 1.4f : 5.0f, s == 1 && !comb ? 3.6f : 4.0f };
+            juce::PathStrokeType(1.2f).createDashedStroke(dash, path.path, dl, 2);
+            g.setColour(col.withAlpha(0.9f * (on ? 1.0f : 0.45f) * alpha)); g.fillPath(dash);
+        }
+    }
     // the selected band's own live curve: light, 2.2 px with a soft halo; it fades out where it does not differ from the static curve (no flat line across the plot)
     void drawBandLive(juce::Graphics& g, int i, const Palette& pl, float alpha) {
         const auto& b = bv[(size_t) i]; const bool hf = hfAnalog(); const double srate = sr(); const auto p = P();
@@ -954,17 +981,17 @@ private:
         g.setColour(c.withAlpha(0.85f * alpha)); g.strokePath(line, juce::PathStrokeType(1.25f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
     // Eventide-style split: the merged parts (T == N) are ONE main curve (theme amber, fine, little glow); where Transient and Tonal differ, the curve forks into two thinner lines.
-    void strokeSplit(juce::Graphics& g, const Palette& pl, float alpha, bool dashed) {
+    void strokeSplit(juce::Graphics& g, const Palette& pl, float alpha, bool dashed, const std::vector<float>& aT, const std::vector<float>& aN, float lwOverride = -1.0f, bool glowOn = true) {
         const bool grabDrag = drag.active() && drag.fromGrab; if (grabDrag) alpha *= 0.6f;   // Pro-Q 4: while a band is dragged out of the spectrum the EQ curve is thin and dim, so the exact gain can be read
-        const auto p = P(); const int n = std::min({ cols, (int) curT.size(), (int) curN.size() }); if (n < 2) return;
+        const auto p = P(); const int n = std::min({ cols, (int) aT.size(), (int) aN.size() }); if (n < 2) return;
         std::vector<float> yT((size_t) n), yN((size_t) n); std::vector<char> fork((size_t) n, 0);
         for (int i = 0; i < n; ++i) {
-            yT[(size_t) i] = yOf(std::clamp((double) curT[(size_t) i], -curRange * 8.0, curRange * 8.0)); yN[(size_t) i] = yOf(std::clamp((double) curN[(size_t) i], -curRange * 8.0, curRange * 8.0));
+            yT[(size_t) i] = yOf(std::clamp((double) aT[(size_t) i], -curRange * 8.0, curRange * 8.0)); yN[(size_t) i] = yOf(std::clamp((double) aN[(size_t) i], -curRange * 8.0, curRange * 8.0));
             fork[(size_t) i] = std::abs(yT[(size_t) i] - yN[(size_t) i]) > 0.3f ? 1 : 0;
         }
         std::vector<char> mark(fork);   // each fork run is extended by one column on both sides so the lines join without a gap
         for (int i = 0; i < n; ++i) if (fork[(size_t) i]) { if (i > 0) mark[(size_t) i - 1] = 1; if (i + 1 < n) mark[(size_t) i + 1] = 1; }
-        const float lwMain = grabDrag ? 1.0f : 2.0f;   // the forks have exactly the thickness of the main curve (a clean, invisible join)
+        const float lwMain = lwOverride > 0.0f ? lwOverride : (grabDrag ? 1.0f : 2.0f);   // the forks have exactly the thickness of the main curve (a clean, invisible join)
         auto xAt = [&](int i) { return p.getX() + (float) i * kStep; };
         const int stp = n > 700 ? 2 : 1;   // every 2nd column on wide plots; the first and the last column of a run are always kept (the joins stay exact)
         auto forIdx = [&](int a, int b, auto&& fn) { for (int k = a; k <= b; k += stp) fn(k); if (((b - a) % stp) != 0) fn(b); };
@@ -983,7 +1010,7 @@ private:
                 gr.addColour((double) (1.0f - f * 0.35f), c0.interpolatedWith(c1, 0.10f).withAlpha(ea + (a - ea) * 0.10f));
                 g.setGradientFill(gr);
             };
-            if (glowA > 0.0f && !dashed) { setFill(glowA * alpha, true); g.strokePath(pa, juce::PathStrokeType(lw + 2.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
+            if (glowOn && glowA > 0.0f && !dashed) { setFill(glowA * alpha, true); g.strokePath(pa, juce::PathStrokeType(lw + 2.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
             if (dashed) { g.setColour(c1.withAlpha(alpha)); juce::Path d; const float dl[2] = { 6.0f, 5.0f }; juce::PathStrokeType(lw).createDashedStroke(d, pa, dl, 2); g.fillPath(d); }
             else { setFill(alpha, false); g.strokePath(pa, juce::PathStrokeType(lw, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
         };
